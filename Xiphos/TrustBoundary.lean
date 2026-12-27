@@ -1,0 +1,10 @@
+module
+public import Xiphos.Meta.AxiomCheck
+public import Xiphos.Oracle.Random
+
+assert_axioms Xiphos.Oracle.MultiOracleComp.hits_prob_le
+assert_axioms Xiphos.Oracle.MultiOracleComp.projCollision_prob_le
+assert_axioms Xiphos.Oracle.MultiOracleComp.collision_prob_le
+assert_axioms Xiphos.Oracle.MultiOracleComp.event_prob_le_of_hit
+assert_axioms Xiphos.Oracle.MultiOracleComp.event_prob_le_of_projCollision
+assert_axioms Xiphos.Oracle.MultiOracleComp.event_prob_le_of_collision

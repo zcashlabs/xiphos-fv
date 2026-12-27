@@ -1,0 +1,23 @@
+name = "Xiphos"
+version = "0.1.0"
+defaultTargets = ["Xiphos", "MetaCheck", "CensusCheck"]
+
+[leanOptions]
+pp.unicode.fun = true
+autoImplicit = false
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.35.0"
+
+[[lean_lib]]
+name = "Xiphos"
+
+[[lean_lib]]
+name = "MetaCheck"
+globs = ["Xiphos.Meta.Tests.+"]
+
+[[lean_lib]]
+name = "CensusCheck"
+globs = ["Xiphos.CensusCheck"]
