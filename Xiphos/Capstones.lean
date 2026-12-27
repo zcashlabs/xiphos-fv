@@ -2,10 +2,6 @@ module
 
 public import Mathlib.Tactic.NormNum
 public import Xiphos.Params
-public import Xiphos.Kopis.PKE
-public import Xiphos.Spec
-public import Xiphos.Batch
-public import Xiphos.U12
 public import Xiphos.Security.Model
 public import Xiphos.Security.Game01
 public import Xiphos.Security.Game12
@@ -39,10 +35,13 @@ deployed query budgets `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)`.
   `xiphos1024_unlinkability_capstone`): `M = 10^6` diversified public-key unlinkability via two
   one-shot `(10^6 + 1)`-block Decision-MLWR hops (zero factor-of-`M` loss; `768000768` /
   `1024001024` scalar LWR samples) plus the `2 * q / 2^256` ROM `mat_seed`-hit bound.
-* **Composed IND-CCA2 + U-12 capstones** (`xiphos768_rom_ind_cca2_u12_capstone`,
-  `xiphos1024_rom_ind_cca2_u12_capstone`): bundle the concrete Game 0 → 1, Game 1 → 2 (U-12),
-  and Games 2 → 3 → 4 bounds at `M = 10^6` and `2^256`, together with the exact composed
-  classical-ROM + DFR term.
+* **Bundled per-hop IND-CCA2 + U-12 capstones** (`xiphos768_rom_ind_cca2_u12_capstone`,
+  `xiphos1024_rom_ind_cca2_u12_capstone`): state the conjunction of the three proven per-hop
+  classical-ROM bounds (Game 0 → 1, Game 1 → 2 / U-12, and Games 2 → 3 → 4) at `M = 10^6` and
+  `2^256` for separate per-hop adversaries (`A01`, `A12`, `A2`), paired with the algebraic sum
+  `rom_dfr_hop_sum_eq`. Unifying `A01`/`A12`/`A2` into a single end-to-end adversary
+  distribution chained by one `pmfDist` triangle inequality across all five games remains an
+  explicit wiring boundary.
 * **Concrete finite-security evaluations** (`xiphos768_finite_security`,
   `xiphos1024_finite_security`): numerical evaluation of the classical-ROM + DFR error terms at
   `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)` alongside the algebraic QROM DFR
@@ -58,10 +57,12 @@ deployed query budgets `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)`.
   Decision-MLWR hardness (`mlwrAdvantage`), AEAD IND-CPA (`aeadIndCpaAdvantage`) and integrity
   (`ε_aead`), Kopis honest DFR (`2⁻¹³⁶` / `2⁻¹⁶⁵`) and ciphertext spreadness (`γ`), and
   `mat_seed` secrecy (never reusing a Xiphos secret key as a Kopis key, Finding F-01).
-* **Unformalized boundary:** full superposition QROM oracle semantics (O2H / compressed-oracle
-  reductions) remain outside the classical `MultiOracleComp` kernel; the QROM terms cited in
-  `xiphos768_finite_security` and `xiphos1024_finite_security` are algebraic evaluations of the
-  published QROM FO formulas.
+* **Unformalized boundary:** (1) full superposition QROM oracle semantics (O2H /
+  compressed-oracle reductions) remain outside the classical `MultiOracleComp` kernel — the QROM
+  terms cited in `xiphos768_finite_security` and `xiphos1024_finite_security` are algebraic
+  evaluations of the published QROM FO formulas; (2) unifying the per-hop adversary interfaces
+  (`A01` in `Game01`, `A12` in `Game12`, and `A2` in `Game234`) into one single end-to-end
+  adversary distribution across Game 0 → 1 → 2 → 3 → 4 remains an explicit wiring boundary.
 -/
 
 namespace Xiphos.Capstones
@@ -393,7 +394,7 @@ theorem xiphos1024_unlinkability_capstone {Secret Matrix Sample Seed : Type*}
   have hS : (Fintype.card Seed : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by rw [hSeed]; norm_cast
   rwa [hS] at hhit
 
-/-! ## Composed classical-ROM IND-CCA2 + U-12 capstones (`M = 10^6`) -/
+/-! ## Bundled per-hop classical-ROM IND-CCA2 + U-12 capstones (`M = 10^6`) -/
 
 /-- Helper specializing `game24_combined_prob_le` to `M = 10^6`, 256-bit `Msg` and `SharedSecret`,
 and per-oracle query cap `qH`. -/
@@ -477,10 +478,10 @@ private theorem game24_concrete_256
   rw [hreassoc]
   gcongr
 
-/-- **Xiphos-768 Classical-ROM IND-CCA2 + U-12 capstone (`M = 10^6`).** Composes all three
-proven classical-ROM reduction stages at the deployed Xiphos-768 literals (`M = 10^6`,
-`768,000,000` scalar MLWR samples, 256-bit hashes/seeds `2^256`, Kopis-768 DFR `2⁻¹³⁶`,
-classical `ivk_c` exposed):
+/-- **Xiphos-768 bundled per-hop classical-ROM IND-CCA2 + U-12 capstone (`M = 10^6`).** States
+the conjunction of the three proven classical-ROM reduction hops at the deployed Xiphos-768
+literals (`M = 10^6`, `768,000,000` scalar MLWR samples, 256-bit hashes/seeds `2^256`, Kopis-768
+DFR `2⁻¹³⁶`, classical `ivk_c` exposed) for separate per-hop adversaries (`A01`, `A12`, `A2`):
 
 1. **Game 0 → Game 1** (`game01_hop_prob_le_256`): `≤ 2 * qH / 2^256`;
 2. **Game 1 → Game 2 / U-12 Zero-`s` Leakage** (`xiphos768_u12_zero_s_leakage_capstone`):
@@ -489,9 +490,13 @@ classical `ivk_c` exposed):
    MLWR with zero factor-of-`10^6` hybrid loss): bounded by the MLWR advantages +
    `6 * qH / 2^256` + `aeadIndCpaAdvantage`.
 
-Residual assumptions: Multi-Sample Decision-MLWR at `10^6` blocks (`768,000,000` samples) and
-`1` block, AEAD IND-CPA (`aeadIndCpaAdvantage`) and integrity (`ε_aead`), Kopis-768 DFR
-`2⁻¹³⁶`, and spreadness `γ`. Classical ROM only; superposition QROM is unformalized. -/
+**Wiring and residual boundaries:** This theorem is a bundled per-hop conjunction over separate
+adversaries `A01`, `A12`, `A2` rather than a single end-to-end `pmfDist` triangle inequality
+chaining one unified `CcaAdversary` across Game 0 → 1 → 2 → 3 → 4 (that cross-hop distribution
+wiring remains open). Residual assumptions: Multi-Sample Decision-MLWR at `10^6` blocks
+(`768,000,000` samples) and `1` block, AEAD IND-CPA (`aeadIndCpaAdvantage`) and integrity
+(`ε_aead`), Kopis-768 DFR `2⁻¹³⁶`, and spreadness `γ`. Classical ROM only; superposition QROM is
+unformalized. -/
 theorem xiphos768_rom_ind_cca2_u12_capstone
     {T : XiphosTypes} {Secret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
@@ -562,10 +567,12 @@ theorem xiphos768_rom_ind_cca2_u12_capstone
       challenge hSeed hSS hPkh hDFR hSpread hAead hq12 hq12Cap,
     game24_concrete_256 cfg A2 hq2Cap hMsg hSS⟩
 
-/-- **Xiphos-1024 Classical-ROM IND-CCA2 + U-12 capstone (`M = 10^6`).** Specializes all three
-proven classical-ROM reduction stages to Xiphos-1024 (`1,024,000,000` scalar MLWR samples,
-256-bit hashes/seeds `2^256`, Kopis-1024 DFR `2⁻¹⁶⁵`, classical `ivk_c` exposed). Same residual
-assumptions and classical-ROM scope as `xiphos768_rom_ind_cca2_u12_capstone`. -/
+/-- **Xiphos-1024 bundled per-hop classical-ROM IND-CCA2 + U-12 capstone (`M = 10^6`).**
+Specializes the bundled per-hop conjunction of the three proven classical-ROM reduction hops
+(`A01`, `A12`, `A2`) to Xiphos-1024 (`1,024,000,000` scalar MLWR samples, 256-bit hashes/seeds
+`2^256`, Kopis-1024 DFR `2⁻¹⁶⁵`, classical `ivk_c` exposed). Same cross-hop adversary-unification
+wiring boundary, residual assumptions, and classical-ROM scope as
+`xiphos768_rom_ind_cca2_u12_capstone`. -/
 theorem xiphos1024_rom_ind_cca2_u12_capstone
     {T : XiphosTypes} {Secret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
