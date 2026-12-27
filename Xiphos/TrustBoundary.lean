@@ -1,10 +1,178 @@
 module
+
 public import Xiphos.Meta.AxiomCheck
 public import Xiphos.Oracle.Random
+public import Xiphos.Params
+public import Xiphos.Kopis.Ring
+public import Xiphos.Kopis.PKE
+public import Xiphos.Spec
+public import Xiphos.Batch
+public import Xiphos.U12
+public import Xiphos.Security.Model
+public import Xiphos.Security.Game01
+public import Xiphos.Security.Game12
+public import Xiphos.Security.MLWR
+public import Xiphos.Security.Game234
+public import Xiphos.Security.Unlinkability
+public import Xiphos.Security.QROMBounds
+public import Xiphos.Fixtures.Vectors
+public import Xiphos.Capstones
 
+/-!
+# Xiphos Trust Boundary Census
+
+Direct axiom and computability pins for every deliverable endpoint, core correctness theorem,
+bridge equation, and computable reduction in the Xiphos formalization. Verified by `CensusCheck`
+(`Xiphos/CensusCheck.lean`) and `scripts/check_endpoint_census.sh`.
+-/
+
+-- Oracle foundation (Xiphos/Oracle/Random.lean)
 assert_axioms Xiphos.Oracle.MultiOracleComp.hits_prob_le
 assert_axioms Xiphos.Oracle.MultiOracleComp.projCollision_prob_le
 assert_axioms Xiphos.Oracle.MultiOracleComp.collision_prob_le
 assert_axioms Xiphos.Oracle.MultiOracleComp.event_prob_le_of_hit
 assert_axioms Xiphos.Oracle.MultiOracleComp.event_prob_le_of_projCollision
 assert_axioms Xiphos.Oracle.MultiOracleComp.event_prob_le_of_collision
+
+-- Parameters, domain separation, Finding F-01, Kopis ring & PKE (Xiphos/Params.lean, Kopis/*)
+assert_axioms Xiphos.allDomSeps_valid
+assert_axioms Xiphos.allDomSeps_nodup
+assert_axioms Xiphos.xiphosDomSeps_disjoint_kopisDomSeps
+assert_axioms Xiphos.f01_kopis_xiphos_matSeed_eq
+assert_axioms Xiphos.f01_kopis_pk_links_xiphos_rho
+assert_axioms Xiphos.f01_distinct_domsep_separates_queries
+assert_axioms Xiphos.f01_distinct_domsep_separates_matSeed
+assert_axioms Xiphos.Kopis.vecDot_matTranspose_mul
+assert_axioms Xiphos.Kopis.abs_compressToRpErr_le
+assert_axioms Xiphos.Kopis.abs_compressToRTErr_le
+assert_axioms Xiphos.Kopis.pkeNoiseQ_eq_shift_mul_pkeNoiseP
+assert_axioms Xiphos.Kopis.pkeDecrypt_pkeEncrypt_eq_of_noiseP_bounds
+assert_axioms Xiphos.Kopis.pkeDecrypt_pkeEncrypt_eq_of_abs_noiseP_lt
+assert_axioms Xiphos.Kopis.pkeDecrypt_pkeEncrypt_eq_of_noiseQ_bounds
+assert_axioms Xiphos.Kopis.pkeDecrypt_pkeEncrypt_eq_of_abs_noiseQ_lt
+assert_axioms Xiphos.Kopis.pkeDecrypt_pkeEncrypt_seed_eq
+assert_axioms Xiphos.Kopis.pkeDecrypt_pkeEncrypt_zero_secrets
+assert_computable Xiphos.Kopis.pkeKeyGenFromSamples +choice
+assert_computable Xiphos.Kopis.pkeEncryptFromNonce +choice
+assert_computable Xiphos.Kopis.pkeDecrypt +choice
+
+-- Xiphos Spec, Batch Decapsulation & Berik U-12 (Xiphos/Spec.lean, Batch.lean, U12.lean)
+assert_computable Xiphos.Spec.XiphosExpandSecretKey
+assert_computable Xiphos.Spec.XiphosDerivePublicKey
+assert_computable Xiphos.Spec.XiphosSkToPk
+assert_computable Xiphos.Spec.XiphosEncap
+assert_computable Xiphos.Spec.XiphosPkeDecrypt
+assert_computable Xiphos.Spec.XiphosDecap
+assert_computable Xiphos.Spec.ParamPrimitives.toPrimitives
+assert_computable Xiphos.Batch.batchPhase1
+assert_computable Xiphos.Batch.batchPhase2
+assert_computable Xiphos.Batch.batchPhase2Checked
+assert_computable Xiphos.Batch.batchDecap
+assert_computable Xiphos.U12.DraftedOrderDecap
+assert_computable Xiphos.U12.DeferredOrderStage1
+assert_computable Xiphos.U12.DeferredOrderStage2
+assert_computable Xiphos.U12.DeferredOrderDecap
+assert_axioms Xiphos.Spec.xiphosDecap_xiphosEncap_eq
+assert_axioms Xiphos.Spec.xiphosDecap_eq_some_iff
+assert_axioms Xiphos.Spec.xiphosDecap_rejects_closure_err
+assert_axioms Xiphos.Spec.xiphosDecapTrace_fallback_on_err
+assert_axioms Xiphos.Spec.xiphosDecap_rejects_mismatched_ct
+assert_axioms Xiphos.Spec.xiphosDecap_rejects_non_fo_rand
+assert_axioms Xiphos.Spec.xiphosDecap_rejects_modified_ct
+assert_axioms Xiphos.Spec.xiphosDecap_rejects_wrong_div
+assert_axioms Xiphos.Batch.batchDecap_eq_scalar_xiphosDecap
+assert_axioms Xiphos.Batch.batch_shared_phase1_independence
+assert_axioms Xiphos.Batch.batch_checked_rejects_mispaired_trial
+assert_axioms Xiphos.Batch.batch_cross_trial_isolation
+assert_axioms Xiphos.U12.deferredOrder_toResult_eq_draftedOrder
+assert_axioms Xiphos.U12.deferredOrder_stage2_implies_fo_valid
+assert_axioms Xiphos.U12.deferredOrder_stage2_iff_fo_valid
+assert_axioms Xiphos.U12.deferredOrder_botStage1_on_fo_reject
+assert_axioms Xiphos.U12.deferredOrder_botStage2_iff
+
+-- ROM Games 0 -> 1 -> 2 & Theorem 1 Zero-s Leakage (Xiphos/Security/Game01.lean, Game12.lean)
+assert_axioms Xiphos.Security.game01_eq_of_no_break
+assert_axioms Xiphos.Security.game01_hit_of_log_prob_le
+assert_axioms Xiphos.Security.game01_bad_prob_le
+assert_axioms Xiphos.Security.game01_hop_prob_le
+assert_axioms Xiphos.Security.game01_hop_prob_le_256
+assert_axioms Xiphos.Security.u12_sim_eq_real_of_no_break
+assert_axioms Xiphos.Security.u12_cca_sim_eq_real_of_no_break
+assert_axioms Xiphos.Security.game12_ctCollision_prob_le
+assert_axioms Xiphos.Security.game12_pkCollision_prob_le
+assert_axioms Xiphos.Security.game12_dfr_prob_le
+assert_axioms Xiphos.Security.decapU12Game1Suffix_prob_le
+assert_axioms Xiphos.Security.decapU12Game1Comp_unmatched_prob_le
+assert_axioms Xiphos.Security.game12_hop_prob_le
+assert_axioms Xiphos.Security.u12_zero_s_leakage_prob_le
+assert_computable Xiphos.Security.game01Reduction +choice
+assert_computable Xiphos.Security.simDecapU12 +choice
+assert_computable Xiphos.Security.simDecapU12Oracle +choice
+assert_computable Xiphos.Security.game12Reduction +choice
+assert_computable Xiphos.Security.game12CcaReduction +choice
+
+-- Multi-Sample MLWR, Games 2 -> 3 -> 4 & Unlinkability (MLWR.lean, Game234.lean, Unlinkability.lean)
+assert_axioms Xiphos.Security.mlwr_oneshot_replace_keys_prob_le
+assert_axioms Xiphos.Security.mKey_listOwCpa_prob_le
+assert_axioms Xiphos.Security.mKey_owCpa_prob_le
+assert_axioms Xiphos.Security.game23_hop_prob_le
+assert_axioms Xiphos.Security.game34_hop_prob_le
+assert_axioms Xiphos.Security.game4_aead_indCpa_prob_le
+assert_axioms Xiphos.Security.game24_combined_prob_le
+assert_axioms Xiphos.Security.game24_indCpa_tight_prob_le
+assert_axioms Xiphos.Security.game24_guess_prob_le
+assert_axioms Xiphos.Security.diversified_pk_unlinkability_prob_le
+assert_axioms Xiphos.Security.draft_3key_unlinkability_prob_le
+assert_axioms Xiphos.Security.unlinkability_matSeed_hit_prob_le
+assert_axioms Xiphos.Security.unlinkIdealView_false_eq_true
+assert_axioms Xiphos.Security.unlinkIdealAdvantage_eq_zero
+assert_axioms Xiphos.Security.f01_leaked_matSeed_links_keys
+assert_computable Xiphos.Security.mlwrScalarSamples
+assert_computable Xiphos.Security.mKeyKeysReductionCore
+assert_computable Xiphos.Security.mKeyCtReductionCore
+assert_computable Xiphos.Security.extractDisagreementQuery
+assert_computable Xiphos.Security.unlinkViewFromPair
+assert_computable Xiphos.Security.unlinkDist0Core
+assert_computable Xiphos.Security.unlinkDist1Core
+assert_computable Xiphos.Security.f01LinkabilityAttack
+assert_computable Xiphos.Security.game23Extractor +choice
+assert_computable Xiphos.Security.game23KdfExtractor +choice
+assert_computable Xiphos.Security.game23ExtractMessages +choice
+assert_computable Xiphos.Security.game23ExtractKdfSeeds +choice
+
+-- QROM DFR Crossover Bounds (Xiphos/Security/QROMBounds.lean)
+assert_axioms Xiphos.Security.QROMBounds.qrom_dfr_crossover_error_bound
+assert_axioms Xiphos.Security.QROMBounds.xiphos768_qrom_dfr_crossover_error_bound
+assert_axioms Xiphos.Security.QROMBounds.xiphos768_qrom_dfr_q48_error_bound
+assert_axioms Xiphos.Security.QROMBounds.xiphos768_qrom_dfr_q64_error_bound
+assert_axioms Xiphos.Security.QROMBounds.xiphos1024_qrom_dfr_crossover_error_bound
+assert_axioms Xiphos.Security.QROMBounds.xiphos1024_qrom_dfr_q48_error_bound
+assert_axioms Xiphos.Security.QROMBounds.xiphos1024_qrom_dfr_q64_error_bound
+
+-- Fixtures & Berik F-02/F-04/U-12 Scenarios (Xiphos/Fixtures/Vectors.lean)
+assert_axioms Xiphos.Fixtures.berik_six_after_success_scenarios
+assert_axioms Xiphos.Fixtures.f04_note_after_decrypt_0_scenario
+assert_axioms Xiphos.Fixtures.u12_botStage2_fixture_scenario
+assert_computable Xiphos.Fixtures.BrokenClosureOnlyDecap
+assert_computable Xiphos.Fixtures.BrokenClosureOnlyNoteDecap
+assert_computable Xiphos.Fixtures.fixturePrimitives
+assert_computable Xiphos.Fixtures.fixtureNoteLayer
+
+-- Deployed-Parameter Capstones & Bridge Equations (Xiphos/Capstones.lean)
+assert_axioms Xiphos.Capstones.xiphos768_param_literals
+assert_axioms Xiphos.Capstones.xiphos1024_param_literals
+assert_axioms Xiphos.Capstones.xiphos768_seed_card_eq
+assert_axioms Xiphos.Capstones.xiphos1024_seed_card_eq
+assert_axioms Xiphos.Capstones.xiphos768_samples_eq
+assert_axioms Xiphos.Capstones.xiphos1024_samples_eq
+assert_axioms Xiphos.Capstones.xiphos768_unlink_samples_eq
+assert_axioms Xiphos.Capstones.xiphos1024_unlink_samples_eq
+assert_axioms Xiphos.Capstones.rom_dfr_hop_sum_eq
+assert_axioms Xiphos.Capstones.xiphos768_u12_zero_s_leakage_capstone
+assert_axioms Xiphos.Capstones.xiphos1024_u12_zero_s_leakage_capstone
+assert_axioms Xiphos.Capstones.xiphos768_unlinkability_capstone
+assert_axioms Xiphos.Capstones.xiphos1024_unlinkability_capstone
+assert_axioms Xiphos.Capstones.xiphos768_rom_ind_cca2_u12_capstone
+assert_axioms Xiphos.Capstones.xiphos1024_rom_ind_cca2_u12_capstone
+assert_axioms Xiphos.Capstones.xiphos768_finite_security
+assert_axioms Xiphos.Capstones.xiphos1024_finite_security
