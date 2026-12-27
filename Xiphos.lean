@@ -5,6 +5,9 @@ public import Xiphos.Oracle.Random
 public import Xiphos.Params
 public import Xiphos.Kopis.Ring
 public import Xiphos.Kopis.PKE
+public import Xiphos.Kopis.Serialize
+public import Xiphos.Kopis.Spread
+public import Xiphos.Kopis.Bridge
 public import Xiphos.Spec
 public import Xiphos.Batch
 public import Xiphos.U12
@@ -17,4 +20,13 @@ public import Xiphos.Security.Unlinkability
 public import Xiphos.Security.QROMBounds
 public import Xiphos.Fixtures.Vectors
 public import Xiphos.Capstones
+public import Xiphos.Security.UnifiedROM
+public import Xiphos.QROM.Hilbert
+public import Xiphos.QROM.Oracle
+public import Xiphos.QROM.O2H
+public import Xiphos.QROM.WalshHadamard
+public import Xiphos.QROM.CompressedOracle
+public import Xiphos.QROM.FailingGracefully
+public import Xiphos.QROM.XiphosQROM
+public import Xiphos.QROM.Capstones
 public import Xiphos.TrustBoundary
