@@ -4,4 +4,5 @@ __pycache__/
 dashboard/server.log
 dashboard/gates.json
 dashboard/swarm_state.json
+benchmarks/apple_silicon_dudect/target/
 

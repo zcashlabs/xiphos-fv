@@ -411,3 +411,107 @@ All 15 statement-level mutations were executed read-only via `lake env lean --st
 | M13 | `UnifiedROM.lean` (`xiphos768Params`) | Corrupt `mlwrScalarSamples` `768000000` → `768000001` | **CAUGHT** (`unsolved goals`) |
 | M14 | `Capstones.lean` (`xiphos1024_samples_eq`) | Corrupt Xiphos-1024 sample literal `1024000000` → `1024000001` | **CAUGHT** (`omega could not prove the goal`) |
 | M15 | `MultiCompressed.lean` (`game0_hfo_replace_indep_256_prob_le` bound) | Tighten `2 * q / 2^128` → `2 * q / 2^129` (`q > 0`) | **CAUGHT** (`linarith failed to find a contradiction`) |
+
+---
+
+## 8. Wave 5 Independent Red-Team Audit (`wave5-qrom-ct`, vs. `1f61f0c`)
+
+Independent red-team verification of `Xiphos/Leakage/{ConstantTime,Stage1CT,SideChannelBridge}.lean` (`lean-ct-leakage`), `Xiphos/QROM/LiveCompressed.lean` (`qrom-live-compressed`), `benchmarks/apple_silicon_dudect/results.json` & `docs/apple-silicon-ct-report.md` (`apple-silicon-dudect`), `Xiphos.lean` / `Xiphos/TrustBoundary.lean` integration, and `docs/xiphos-security-analysis.md` (`docs-wave5`). Zero edits made by the auditor to any `.lean` file, `README.md`, `docs/xiphos-security-analysis.md`, `docs/apple-silicon-ct-report.md`, or `benchmarks/`.
+
+**Wave 5 verdict:** **PASS — zero blocking defects, zero forbidden tokens, zero missing public docstrings, 6/6 CI & differential gates green (`lake build --wfail` in `1.59s`), `596` direct `TrustBoundary.lean` pins (`+87` vs. `1f61f0c`, `0` pruned, `181/181` endpoints pinned), all 24 checked headline theorems on standard Lean axioms only, 15/15 fresh read-only scratch mutation tests caught (69/69 cumulative Waves 1–5), and 100% numeric agreement between `results.json` and `docs/apple-silicon-ct-report.md`.** Non-blocking modeling/hygiene observations are recorded honestly in §8.4.
+
+### 8.1 CI & Differential Gates (6/6 PASS)
+
+| Gate | Command | Result |
+|---|---|---|
+| Default-target build | `/usr/bin/time -p lake build --wfail` (`Xiphos`, `MetaCheck`, `CensusCheck`) | **PASS** (3,097 jobs, 0 warnings, 0 errors; **`real 1.59s`**, `user 1.03s`, `sys 2.10s` warm) |
+| Endpoint census | `./scripts/check_endpoint_census.sh` | **PASS** (`endpoint census: 181 endpoint declaration(s), all pinned.`) |
+| `@[csimp]` census | `./scripts/check_csimp_census.sh` | **PASS** (`csimp census: 0 csimp declaration(s), all covered.`) |
+| No umbrella imports | `./scripts/check_no_umbrella_imports.sh` | **PASS** (0 violations) |
+| Build coverage | `./scripts/check_build_coverage.sh` | **PASS** (`3 target(s)` agree with CI; `47 module(s), all covered by the default targets.`) |
+| Rust differential vectors | `python3 scripts/check_rust_vectors.py --require-ref` | **PASS** (`vectors/xiphos768.json` SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`, 10 pks & 20 cts round-tripped, `vendor/kopis/src/{consts,pke,ser}.rs` matched) |
+
+**Unchanged-surface verification vs. `1f61f0c`:** `git diff --stat 1f61f0c -- README.md Xiphos/Oracle Xiphos/Meta Xiphos/Security Xiphos/Kopis Xiphos/Fixtures` is **completely empty** (0 lines changed).
+
+### 8.2 Exact LOC & `TrustBoundary.lean` Pin Diff (`1f61f0c` → `wave5-qrom-ct`)
+
+| File | `1f61f0c` | `wave5-qrom-ct` | Delta |
+|---|---:|---:|---:|
+| `Xiphos/Leakage/ConstantTime.lean` | 0 | 523 | +523 |
+| `Xiphos/Leakage/Stage1CT.lean` | 0 | 1,085 | +1,085 |
+| `Xiphos/Leakage/SideChannelBridge.lean` | 0 | 666 | +666 |
+| `Xiphos/QROM/LiveCompressed.lean` | 0 | 4,073 | +4,073 |
+| `Xiphos/TrustBoundary.lean` | 587 | 683 | +96 |
+| All other non-test `Xiphos/**/*.lean` files | 29,822 | 29,822 | 0 |
+| **TOTAL non-test `Xiphos/` (excl. `Meta/Tests`)** | **30,409** | **36,852** | **+6,443** |
+| **TOTAL incl. `Xiphos/Meta/Tests/` (578L, 4 files)** | **30,987** | **37,430** | **+6,443** |
+
+- `Xiphos.lean` diff vs. `1f61f0c`: `+4` imports (`LiveCompressed`, `ConstantTime`, `Stage1CT`, `SideChannelBridge`).
+- **`TrustBoundary.lean` pin accounting (`fv-preflight` §1.5):** **509 → 596** (**`+87` added, `0` pruned, `0` `+native`**, **181/181** semantic endpoints pinned):
+
+| Category | `1f61f0c` | Pruned | Added (`LiveCompressed`) | Added (`Leakage`) | `wave5-qrom-ct` |
+|---|---:|---:|---:|---:|---:|
+| `assert_axioms` | 342 | 0 | +25 | +33 | **400** |
+| `assert_computable` | 167 | 0 | 0 | +29 | **196** |
+| `+native(...)` | 0 | 0 | 0 | 0 | **0** |
+| **Total direct pins** | **509** | **0** | **+25** | **+62** | **596** |
+
+- **Axiom verification (`#print axioms`, 24 headline Wave 5 theorems via `lake env lean --stdin`):**
+  - No axioms: `Xiphos.Leakage.IsCT.bind`.
+  - `[propext]`: `sym_decrypt_select_isCT`, `stage1_u12_isCT`.
+  - `[propext, Quot.sound]`: `branching_aead_not_isCT`, `stage1U12CT_val_eq`.
+  - `[propext, Classical.choice, Quot.sound]`: `kopis768_stage1_u12_isCT`, `kopis1024_stage1_u12_isCT`, `leakage_augmented_rom_ind_cca2_prob_le`, `leakage_augmented_qrom_ind_cca2_prob_le`, `branching_closure_recovers_pc_oracle`, `branching_closure_distinguishes_behind_botStage1`, `decompAllLift_slice3_dynamic_rel_prob_le`, `interactive_compressed3_slice3_extract_tight_error_bound`, `sum_fo_extract_disturbance_tight_le_gammaSpreadError`, `liveDB_equiv_uniform_interactiveProb`, `measProb_liveAncillaDB_eq_liveDB`, `xiphos_game0Live_to_game1Live_prob_le`, `probGame0Live_eq_avg_foReprog`, `xiphos_live_coll_proj_prob_le`, `xiphos_live_unextracted_valid_ct_prob_le`, `live_decap_vs_sim_trichotomy`, `compressed_mFfpNg_hit_prob_le`, `xiphos_live_qrom_u12_zero_s_leakage_prob_le`, `xiphos_live_qrom_ind_cca2_u12_prob_le`.
+- **Forbidden-token sweep across 38 core library files (code-only, comments stripped; excl. `Meta/`, `CensusCheck.lean`, `TrustBoundary.lean`):** **0 hits** for `sorry`, `admit`, `axiom`, `native_decide`, `@[csimp]`, `@[extern]`, `@[implemented_by]`, `unsafe`, `partial`, `opaque`, `maxHeartbeats`, `set_option linter.*`, and umbrella imports.
+- **Docstrings & `proof-comment-style` sweep across the 4 new Wave 5 files:**
+  - **Missing public docstrings:** **0** (all 87 new `TrustBoundary.lean` pins documented).
+  - **Missing private docstrings:** **0** in `ConstantTime.lean`, `Stage1CT.lean`, and `SideChannelBridge.lean`; **7** in `LiveCompressed.lean` (`decompSubset_kernel_symm`, `decompSubset_kernel_real`, `dbPartitionEquiv`, `decompSubsetLift_apply_merge`, `prod_stdDecompMat_mul_self`, `genSliceCollInv_liftRight2`, `genSliceCollInv_routeDyn`).
+  - **Mechanical red flags (`§[0-9]`, `Step [0-9]`, stale prose, unspaced em-dashes, `Fiat-Shamir`):** **0 hits**.
+
+### 8.3 Empirical Apple Silicon M5 Ultra Cross-Check (`results.json` vs. Report)
+
+Independently parsed `benchmarks/apple_silicon_dudect/results.json` and cross-checked every metric against `docs/apple-silicon-ct-report.md` and `docs/xiphos-security-analysis.md` §5.2:
+
+- **Hardware / timer / `DIT` probe:** Apple M5 Ultra (`aarch64` macOS), `cntfrq_el0 = 1,000,000,000 Hz`, `mach_timebase_info = 125 / 3` (`~41.667 ns`, 24 MHz underlying clock quantization caveat disclosed verbatim), cross-check `wall = 3.943 ms / cntvct = 3.943 ms / mach = 3.943 ms`; EL0 `MSR DIT, #1` **permitted** (`exit_code = 0`, `signal = None`, `0x0000000000000000 → 0x0000000001000000 → 0x0000000000000000`, opcodes `mrs x0, DIT` / `msr DIT, x8` confirmed).
+- **Exact `dudect` numbers verified against `results.json`:**
+  - `null_ctrl_aa_random_vs_random` (500k, `DIT=0`): `full_t = +1.599`, `max |t| = 2.068` (`−0.170 ns`) — PASS.
+  - `pos_ctrl_broken_u12_perturbed_vs_flipped` (500k, `DIT=0`): `full_t = +109.227`, **`max |t| = 1,440.437` (`+294.787 ns`)** — FAIL (expected positive control, `10000136c: cbz w8`).
+  - `proper_sym_select_valid_vs_invalid` (2M, `DIT=0` / `DIT=1`): `max |t| = 2.214` (`+0.053 ns`) / `3.038` (`+0.086 ns`) — PASS / PASS.
+  - Primary U-12 PC oracle (`perturbed` vs `flipped`): initial 2M `DIT=0` `max |t| = 10.692` (`+0.600 ns`), `dit1` 2M `4.245` (`−0.207 ns`); diagnostic replicates all PASS (`DIT=0`: `2.546`, `2.226`, `2.101`, swapped `3.005`; `DIT=1`: `2.397`, `1.876`, `3.185`) vs. 2M A/A noise floor `9.696` (`DIT=0`) / `1.792` (`DIT=1`).
+  - `honest` vs `random` (no-`memcpy` wrapper, 4/4 replicated): **`DIT=0` `max |t| = 148.015`, `168.983`, `165.419`, `165.538` (`−10.599` to `−12.641 ns`)** → **real hardware timing leak**; **`DIT=1` `5.246` (`−0.281 ns`), `2.724`, `2.323`, `2.161`** → collapses to noise when `MSR DIT, #1` is enabled (specific M5 Ultra unit not yet isolated).
+  - `verify_honest_vs_rand_with_memcpy_dit1` (1M, `DIT=1`): `max |t| = 113.921` (`+12.662 ns`) — caller-side `Option::from` 564B `memcpy` (`b.ne` post-accept).
+- **Mach-O release disassembly (`apple-silicon-dudect`, 752,792 bytes):** `any_udiv_sdiv_in_crypto_symbols = 0`; `hot_indirect_branches = 0` across all 4 targets; `_audit_sym_decrypt_select_564` (1,675 insns / 42 cond br / 19 `csel` / **0 secret branches**); `_audit_xiphos_decap_u12_proper_no_memcpy` (10,894 insns / 156 cond br / 29 `csel` / **0 secret branches**); `_audit_xiphos_decap_u12_proper` (10,905 insns / 158 cond br / 29 `csel` / **0 secret branches inside `decap`**); `_audit_xiphos_decap_u12_broken` (10,746 insns / 158 cond br / 17 `csel` / **1 secret branch** in `sym_decrypt_branching`).
+
+### 8.4 Red-Team Semantic Audit & Non-Blocking Hygiene Notes
+
+1. **`Xiphos/Leakage/{ConstantTime,Stage1CT,SideChannelBridge}.lean`:**
+   - `IsCT f := ∀ pub sec₁ sec₂, (f pub sec₁).2 = (f pub sec₂).2` is non-vacuous and genuinely refuted by `branching_aead_not_isCT` on `symDecryptBranching`.
+   - `stage1_u12_isCT`, `stage1U12CT_val_eq`, and `kopis{768,1024}_stage1_u12_isCT` faithfully cover the Stage-1 U-12 control flow, and `leakage_augmented_{rom,qrom}_ind_cca2_prob_le` achieve genuinely **0 extra advantage** by offline simulation (`stripUnifiedLeakAdv` / `stripLeakInteractiveQAdv`, exact `(qRO, qD)` preserved).
+   - `branching_closure_recovers_pc_oracle` and `branching_closure_distinguishes_behind_botStage1` genuinely expose the 1-bit `aeadTagValid` oracle behind `.botStage1` before FO re-encryption.
+   - *Non-blocking scope observations:* (a) `polyMapCT`, `polyMulCT`, `compressToR10CT`, and `fixedCostOpCT` run a fixed-bound dummy loop emitting public indices, discard its accumulator, and return the pure mathematical result (`polyMulCoeffCT` genuinely computes the convolution via `ctSelect`, proved in `polyMulCoeffCT_fst`); (b) `symDecryptSelect` calls `B.computeTag`/`B.chacha20Decrypt` directly inside `CTComp.bind` under public-length cost models (`poly1305Cost`, `chacha20Cost`); (c) `toGame01LeakComp`/`probGame0Avg3Leak` accept `actualLeak` as a callback parameter (shown satisfied by `stage1U12CT` via `stage1_u12_ct_satisfies_rom_leak_eq`); (d) `leakage_augmented_qrom_ind_cca2_prob_le` transfers across `CompressedClosureFoResidual` (`MultiCompressed.lean`), **not** `LiveClosureFoResidual` (`LiveCompressed.lean`) — accurately disclosed in `docs/xiphos-security-analysis.md` §5.1; (e) `_checkNote` in `stage1U12BranchingCT` is unused.
+2. **`Xiphos/QROM/LiveCompressed.lean` (`4,073` LOC) & Honest QROM Residual Status:**
+   - **Genuinely closed internally (zero vacuity, zero circularity):** `decompAllLift_slice3_dynamic_rel_prob_le` (exact factor `1`, `target` independent of slice 3), tight `suffixFOQueryCount` DFMS22 extraction (`norm_comm_dbSliceRelProj_threeStep_le`, `interactive_compressed3_slice3_extract_tight_error_bound`, `sum_fo_extract_disturbance_tight_le_gammaSpreadError`), live execution (`runInteractiveLiveDB`, `decompAllLift_runInteractiveLiveDB`, `validCompState_runInteractiveLiveDB`, `liveDB_equiv_uniform_interactiveProb`, `xiphosThreeStageLiveOracle_run_eq`), ancilla-compiled `compO m` execution (`runInteractiveLiveAncillaDB`, `measProb_liveAncillaDB_eq_liveDB`, `liveAncMeasProb_eq_avg`, `probGame1Live_eq_avgCompDom3`), live `hCollLive` (`xiphos_live_coll_proj_prob_le` with exact compute+uncompute budgets `A.qRO .H_ct + 2 * qD` and `A.qRO .H_pk + 2 * qD`), live Hop 0 → 1 (`xiphos_game0Live_to_game1Live_prob_le`), Game 0 `H_FO(m*, pkh*)` reprogramming/decoupling wiring (`probGame0Live_eq_avg_foReprog`, `game0Live_hfo_decouple_*`), single-round dynamic unqueried-`H_FO` bound (`xiphos_live_unextracted_valid_ct_prob_le`, exact factor `1`), 3-case trichotomy (`live_decap_vs_sim_trichotomy`), and compressed-DB `M-FFP-NG` hit bound (`compressed_mFfpNg_hit_prob_le`).
+   - **Honestly isolated residual (`LiveClosureFoResidual`):** `hExtLive` (multi-round adaptive `unextractedValidCt` / `unpublishedDivForge` / `ε_ik` / `γ`-spread / `aeadForge` coupling) and `hFfpLive` (multi-round reduction from compressed-DB `.ffpWitness` events to non-interactive standard-basis `MFfpNgAdversary`), with `probExtLive : Bool → ℝ` structurally unconstrained.
+   - *Non-blocking hygiene observations:* unused `have _ := hpub` in `xiphos_live_unextracted_valid_ct_prob_le`, trivial `w.fails = w.fails` conjunct in `live_decap_vs_sim_trichotomy`, and the 7 missing private docstrings listed in §8.2.
+3. **`docs/apple-silicon-ct-report.md` arithmetic nit (non-blocking):** The §4 intro states `18 additional diagnostic experiments (32M extra traces)` while the actual sum in `results.json` is `diag_replicates` (10 × 2M = 20M) + `dit_verify` (1 × 2M + 7 × 1M = 9M) = **29M** extra traces; §4A writes `16M additional traces` for `perturbed` vs `flipped` while the 7 diagnostic `perturbed` vs `flipped` runs sum to **14M** extra traces (18M total including the initial 2M `DIT=0` and 2M `DIT=1` runs). All individual experiment statistics match `results.json` verbatim.
+
+### 8.5 Wave 5 Read-Only Scratch Mutation Test Log (15/15 Caught; 69/69 Cumulative)
+
+All 15 mutations were executed read-only via `lake env lean --stdin` (zero working-tree edits or reverts; initial draft attempts of `W5-M10`/`M12`/`M13` with missing `open Xiphos.Security` and `W5-M16` hitting `synthInstanceFailed` were discarded and excluded so every recorded catch below is a genuine kernel/type rejection):
+
+| ID | Target | Mutation | Kernel Rejection |
+|---|---|---|---|
+| W5-M01 | `Stage1CT.lean` (`stage1U12CT`) | Insert 1-bit `branchIf innerOpt.isSome` into Stage 1 and assert `IsCT` | **CAUGHT** (`Tactic rfl failed` on distinct `.branch` trace) |
+| W5-M02 | `Stage1CT.lean` (`symDecryptBranching`) | Assert `symDecryptBranching toyAeadCTBundle` satisfies `IsCT` with `symDecryptSelectTrace` | **CAUGHT** (`unsolved goals`) |
+| W5-M03 | `Stage1CT.lean` (`branching_aead_not_isCT`) | Derive `False` by claiming `symDecryptBranching toyAeadCTBundle` is `IsCT` | **CAUGHT** (`unsolved goals`) |
+| W5-M04 | `Stage1CT.lean` (`stage1U12CT_val_eq`) | Replace `DeferredOrderStage1` RHS with `.okStage1 ops.zeroPlaintext` | **CAUGHT** (`Tactic rfl failed`) |
+| W5-M05 | `Stage1CT.lean` (`sym_decrypt_select_val_eq_branching`) | Claim `(symDecryptSelect toyAeadCTBundle k ()).1 = some ()` for all `k` | **CAUGHT** (`unsolved goals`) |
+| W5-M06 | `ConstantTime.lean` (`ctSelect`) | Replace `ctSelect` with `branchIf cond` and assert `IsCT` | **CAUGHT** (`unsolved goals`) |
+| W5-M07 | `SideChannelBridge.lean` (`unifiedGame0LeakDist_eq_strip`) | Drop `hct` hypothesis via `by intro; rfl` | **CAUGHT** (`Tactic rfl failed: Expected the goal to be a binary relation`) |
+| W5-M08 | `SideChannelBridge.lean` (`branching_closure_distinguishes_behind_botStage1`) | Assert `cGood` and `cBad` yield identical `traceTookValidTagBranch` behind `.botStage1` | **CAUGHT** (`unsolved goals`) |
+| W5-M09 | `SideChannelBridge.lean` (`stripLeakAdv_queryBound`) | Weaken query budget `qD + 1` → `qD` for `decQuery` | **CAUGHT** (`Application type mismatch`) |
+| W5-M10 | `LiveCompressed.lean` (`xiphos_live_coll_proj_prob_le`) | Drop `+ 2 * qD` ancilla collision budget on `H_ct` and `H_pk` | **CAUGHT** (`Type mismatch`) |
+| W5-M11 | `LiveCompressed.lean` (`xiphos_live_unextracted_valid_ct_prob_le`) | Tighten `(2 ^ γ)⁻¹` → `(2 ^ (γ + 1))⁻¹` | **CAUGHT** (`linarith failed to find a contradiction`) |
+| W5-M12 | `LiveCompressed.lean` (`compressed_mFfpNg_hit_prob_le`) | Tighten leading factor `8` → `4` | **CAUGHT** (`Type mismatch`) |
+| W5-M13 | `LiveCompressed.lean` (`xiphos_live_qrom_u12_zero_s_leakage_prob_le`) | Drop `+ 2 * qD` from `closureFoSimBound` collision budgets | **CAUGHT** (`Type mismatch`) |
+| W5-M14 | `LiveCompressed.lean` (`interactive_compressed3_slice3_extract_tight_error_bound`) | Tighten `suffixFOQueryCount` factor `8` → `4` | **CAUGHT** (`Type mismatch`) |
+| W5-M15 | `SideChannelBridge.lean` (`probGame0Avg3Leak_eq_strip`) | Drop `hct` hypothesis on interactive QROM transfer via `by intro; rfl` | **CAUGHT** (`Tactic rfl failed: Expected the goal to be a binary relation`) |

@@ -34,6 +34,10 @@ public import Xiphos.QROM.Capstones
 public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
 public import Xiphos.QROM.MultiCompressed
+public import Xiphos.QROM.LiveCompressed
+public import Xiphos.Leakage.ConstantTime
+public import Xiphos.Leakage.Stage1CT
+public import Xiphos.Leakage.SideChannelBridge
 
 /-!
 # Xiphos Trust Boundary Census
@@ -585,3 +589,95 @@ assert_axioms Xiphos.QROM.xiphos_full_interactive_qrom_u12_zero_s_leakage_prob_l
 assert_axioms Xiphos.QROM.xiphos_full_interactive_qrom_ind_cca2_u12_prob_le
 assert_axioms Xiphos.QROM.xiphos768_full_interactive_qrom_capstone
 assert_axioms Xiphos.QROM.xiphos1024_full_interactive_qrom_capstone
+
+-- Live-Database Compressed Oracle QROM (Xiphos/QROM/LiveCompressed.lean)
+assert_axioms Xiphos.QROM.decompAllLift_slice3_dynamic_rel_prob_le
+assert_axioms Xiphos.QROM.interactive_compressed3_slice3_extract_tight_error_bound
+assert_axioms Xiphos.QROM.sum_fo_extract_disturbance_tight_le_gammaSpreadError
+assert_axioms Xiphos.QROM.decompAllLift_runInteractiveLiveDB
+assert_axioms Xiphos.QROM.validCompState_runInteractiveLiveDB
+assert_axioms Xiphos.QROM.liveDB_equiv_uniform_interactiveProb
+assert_axioms Xiphos.QROM.xiphosThreeStageLiveOracle_run_eq
+assert_axioms Xiphos.QROM.decompAllLift_liveAncStateAt
+assert_axioms Xiphos.QROM.measProb_liveAncillaDB_eq_liveDB
+assert_axioms Xiphos.QROM.live_compressed3_coll1_prob_le
+assert_axioms Xiphos.QROM.live_compressed3_coll2_prob_le
+assert_axioms Xiphos.QROM.live_compressed3_noColl_proj_prob_le
+assert_axioms Xiphos.QROM.liveAncMeasProb_sub_noColl_le
+assert_axioms Xiphos.QROM.liveAncMeasProb_eq_avg
+assert_axioms Xiphos.QROM.probGame1Live_eq_avgCompDom3
+assert_axioms Xiphos.QROM.xiphos_game0Live_to_game1Live_prob_le
+assert_axioms Xiphos.QROM.probGame0Live_eq_avg_foReprog
+assert_axioms Xiphos.QROM.game0Live_hfo_decouple_semiclassical_prob_le
+assert_axioms Xiphos.QROM.game0Live_hfo_decouple_hidden_msg_prob_le
+assert_axioms Xiphos.QROM.xiphos_live_coll_proj_prob_le
+assert_axioms Xiphos.QROM.xiphos_live_unextracted_valid_ct_prob_le
+assert_axioms Xiphos.QROM.live_decap_vs_sim_trichotomy
+assert_axioms Xiphos.QROM.compressed_mFfpNg_hit_prob_le
+assert_axioms Xiphos.QROM.xiphos_live_qrom_u12_zero_s_leakage_prob_le
+assert_axioms Xiphos.QROM.xiphos_live_qrom_ind_cca2_u12_prob_le
+
+-- Stage-1 Constant-Time Leakage & Side-Channel Bridge (Xiphos/Leakage/*.lean)
+assert_computable Xiphos.Leakage.ctSelect
+assert_computable Xiphos.Leakage.ctSelectComp
+assert_computable Xiphos.Leakage.branchIf
+assert_computable Xiphos.Leakage.memLoad
+assert_computable Xiphos.Leakage.memLoadFn
+assert_computable Xiphos.Leakage.fixedLoop
+assert_computable Xiphos.Leakage.ctEq
+assert_computable Xiphos.Leakage.ctEqBytes
+assert_computable Xiphos.Leakage.publicTrace
+assert_computable Xiphos.Leakage.symDecryptSelectMasked
+assert_computable Xiphos.Leakage.symDecryptSelect
+assert_computable Xiphos.Leakage.symDecryptBranching
+assert_computable Xiphos.Leakage.stage1U12CoreCT
+assert_computable Xiphos.Leakage.stage1U12CT
+assert_computable Xiphos.Leakage.polyMulCT +choice
+assert_computable Xiphos.Leakage.vecDotCT +choice
+assert_computable Xiphos.Leakage.matVecMulCT +choice
+assert_computable Xiphos.Leakage.compressToR10CT
+assert_computable Xiphos.Leakage.compressToRTCT
+assert_computable Xiphos.Leakage.decodeMsgPolyCT
+assert_computable Xiphos.Leakage.kopis768CodecCT +choice
+assert_computable Xiphos.Leakage.kopis1024CodecCT +choice
+assert_computable Xiphos.Leakage.kopisStage1CTOps +choice
+assert_computable Xiphos.Leakage.stripLeakAdv +choice
+assert_computable Xiphos.Leakage.stripUnifiedLeakAdv +choice
+assert_computable Xiphos.Leakage.compileCcaLeakGame0 +choice
+assert_computable Xiphos.Leakage.enrichTranscript
+assert_computable Xiphos.Leakage.stripLeakInteractiveQAdv +choice
+assert_computable Xiphos.Leakage.stage1U12BranchingCT
+
+assert_axioms Xiphos.Leakage.IsCT.bind
+assert_axioms Xiphos.Leakage.IsCT.fixedLoop
+assert_axioms Xiphos.Leakage.not_isCT_of_branch_diff
+assert_axioms Xiphos.Leakage.sym_decrypt_select_isCT
+assert_axioms Xiphos.Leakage.sym_decrypt_select_masked_isCT
+assert_axioms Xiphos.Leakage.sym_decrypt_select_val_eq_branching
+assert_axioms Xiphos.Leakage.branching_aead_not_isCT
+assert_axioms Xiphos.Leakage.stage1_u12_core_isCT
+assert_axioms Xiphos.Leakage.stage1_u12_isCT
+assert_axioms Xiphos.Leakage.stage1U12CT_val_eq
+assert_axioms Xiphos.Leakage.polyMulCoeffCT_fst
+assert_axioms Xiphos.Leakage.polyMulCT_isCT
+assert_axioms Xiphos.Leakage.vecDotCT_fst
+assert_axioms Xiphos.Leakage.matVecMulCT_fst
+assert_axioms Xiphos.Leakage.kopisDerivePkCT_fst
+assert_axioms Xiphos.Leakage.kopisDerivePkCT_ct
+assert_axioms Xiphos.Leakage.kopisPkeEncryptCT_fst
+assert_axioms Xiphos.Leakage.kopisPkeEncryptCT_ct
+assert_axioms Xiphos.Leakage.kopisPkeDecryptCT_fst
+assert_axioms Xiphos.Leakage.kopisPkeDecryptCT_ct
+assert_axioms Xiphos.Leakage.kopis_stage1_u12_val_eq
+assert_axioms Xiphos.Leakage.kopis_stage1_u12_isCT
+assert_axioms Xiphos.Leakage.kopis768_stage1_u12_isCT
+assert_axioms Xiphos.Leakage.kopis1024_stage1_u12_isCT
+assert_axioms Xiphos.Leakage.stripLeakAdv_queryBound
+assert_axioms Xiphos.Leakage.compileCcaLeakGame0_eq_strip
+assert_axioms Xiphos.Leakage.unifiedGame0LeakDist_eq_strip
+assert_axioms Xiphos.Leakage.leakage_augmented_rom_ind_cca2_prob_le
+assert_axioms Xiphos.Leakage.interactiveProbLeak_eq_strip
+assert_axioms Xiphos.Leakage.probGame0Avg3Leak_eq_strip
+assert_axioms Xiphos.Leakage.leakage_augmented_qrom_ind_cca2_prob_le
+assert_axioms Xiphos.Leakage.branching_closure_recovers_pc_oracle
+assert_axioms Xiphos.Leakage.branching_closure_distinguishes_behind_botStage1
