@@ -298,3 +298,116 @@ All 15 mutations were executed read-only via `lake env lean --stdin` (zero worki
 | M13 | qrom-core | `Xiphos/QROM/CompressedOracle.lean` | Halve `8 * q^3` → `4 * q^3` in `qrom_collision_prob_le` | **CAUGHT** (unsolved goals) |
 | M14 | qrom-xiphos | `Xiphos/QROM/MultiOracle.lean` | Off-by-one `k.val < r.val` → `k.val ≤ r.val` in `hybridClassicalOracle` | **CAUGHT** (unsolved goals) |
 | M15 | qrom-xiphos | `Xiphos/QROM/InteractiveQROM.lean` | Zero out `2 * ε_ik` in `xiphos768_interactive_qrom_capstone` | **CAUGHT** (`linarith` failure) |
+
+---
+
+## 7. Wave 4B Independent Red-Team Audit (`helium-elegance`, vs. `2b2a0ff` & `82374de`)
+
+Independent verification of `qrom-discharge-bridge` (`Xiphos/QROM/MultiCompressed.lean`), `rom-architecture` (`Xiphos/Security/UnifiedROM.lean`, `Xiphos/Capstones.lean`), `Xiphos.lean` / `Xiphos/TrustBoundary.lean` integration, and `docs-sync` (`docs/xiphos-security-analysis.md`). Zero edits made by the auditor to any `.lean` file, `Xiphos.lean`, `Xiphos/TrustBoundary.lean`, `README.md`, or `docs/xiphos-security-analysis.md`.
+
+### 7.1 CI & Differential Gates (6/6 PASS)
+
+| Gate | Command | Result |
+|---|---|---|
+| Default-target build | `/usr/bin/time -p lake build --wfail` (`Xiphos`, `MetaCheck`, `CensusCheck`) | **PASS** (3,093 jobs, 0 warnings, 0 errors; **`real 1.72s`**, `user 1.04s`, `sys 2.19s` warm) |
+| Endpoint census | `./scripts/check_endpoint_census.sh` | **PASS** (`endpoint census: 166 endpoint declaration(s), all pinned.`) |
+| `@[csimp]` census | `./scripts/check_csimp_census.sh` | **PASS** (`csimp census: 0 csimp declaration(s), all covered.`) |
+| No umbrella imports | `./scripts/check_no_umbrella_imports.sh` | **PASS** (0 violations) |
+| Build coverage | `./scripts/check_build_coverage.sh` | **PASS** (`3 target(s)` agree with CI; `43 module(s), all covered by the default targets.`) |
+| Rust differential vectors | `python3 scripts/check_rust_vectors.py --require-ref` | **PASS** (`vectors/xiphos768.json` SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`, 10 pks & 20 cts round-tripped, `vendor/kopis/src/{consts,pke,ser}.rs` matched) |
+
+### 7.2 Exact Before/After LOC Comparison (`82374de` → `2b2a0ff` → Wave 4B)
+
+Only 4 non-test `.lean` files changed vs. `2b2a0ff` (plus `Xiphos.lean` `+1` import and `docs/xiphos-security-analysis.md`; `README.md` verified **0 diff** vs. `2b2a0ff`):
+
+| File | `82374de` | `2b2a0ff` | Wave 4B | vs. `2b2a0ff` | vs. `82374de` |
+|---|---:|---:|---:|---:|---:|
+| `Xiphos/QROM/MultiCompressed.lean` | 0 | 0 | 2,622 | **+2,622** | **+2,622** |
+| `Xiphos/Security/UnifiedROM.lean` | 6,323 | 5,921 | 4,754 | **−1,167 (−19.7%)** | **−1,569 (−24.8%)** |
+| `Xiphos/Capstones.lean` | 756 | 728 | 469 | **−259 (−35.6%)** | **−287 (−38.0%)** |
+| `Xiphos/TrustBoundary.lean` | 568 | 568 | 587 | +19 | +19 |
+| All other 34 non-test `Xiphos/` files | 30,266 | 21,977 | 21,977 | 0 | −8,289 |
+| **TOTAL non-test `Xiphos/` (excl. `Meta/Tests`)** | **37,913** | **29,194** | **30,409** | **+1,215 (+4.2%)** | **−7,504 (−19.8%)** |
+| **TOTAL incl. `Xiphos/Meta/Tests/` (578L)** | **38,491** | **29,772** | **30,987** | **+1,215** | **−7,504** |
+
+- Non-test declarations: **1,083** theorems/lemmas, **789** defs/abbrevs/structures/inductives across 38 non-test modules under `Xiphos/`.
+- `Xiphos.lean` diff vs. `2b2a0ff`: single added line `public import Xiphos.QROM.MultiCompressed`.
+
+### 7.3 Exact `Xiphos/TrustBoundary.lean` Pin Diff vs. `2b2a0ff` (`fv-preflight` §1.5)
+
+Total direct pins: **493 → 509** (**342 `assert_axioms`** + **167 `assert_computable`**, **0 `+native`**, **166/166** semantic endpoints pinned).
+
+**Removed / pruned pins (2):**
+
+| Removed Pin | `fv-preflight` §1.5 Justification |
+|---|---|
+| `assert_axioms Xiphos.Capstones.xiphos768_rom_ind_cca2_u12_capstone` | Superseded Wave 1 multi-adversary duplicate wrapper (`A01`/`A12`/`A2` un-wired across hops); replaced by strictly stronger single-adversary `Xiphos.Security.xiphos768_unified_rom_capstone` (same `768,000,000` MLWR samples, `2^256` spaces, `δ_768 = 2⁻¹³⁶`, plus explicit AEAD INT-CTXT for `dq.ctX = ct*`). |
+| `assert_axioms Xiphos.Capstones.xiphos1024_rom_ind_cca2_u12_capstone` | Superseded Wave 1 multi-adversary duplicate wrapper; replaced by strictly stronger single-adversary `Xiphos.Security.xiphos1024_unified_rom_capstone` (same `1,024,000,000` MLWR samples, `2^256` spaces, `δ_1024 = 2⁻¹⁶⁵`, plus explicit AEAD INT-CTXT). |
+
+**Added pins (18, all `assert_axioms` on `Xiphos.QROM.MultiCompressed`):**
+
+1. `Xiphos.QROM.interactive_compressed3_equiv_uniform`
+2. `Xiphos.QROM.xiphosComp3_equiv_uniform`
+3. `Xiphos.QROM.interactive_compressed3_coll1_prob_le`
+4. `Xiphos.QROM.interactive_compressed3_coll2_prob_le`
+5. `Xiphos.QROM.interactive_compressed3_noColl_proj_prob_le`
+6. `Xiphos.QROM.interactive_compressed3_slice3_extract_error_bound`
+7. `Xiphos.QROM.unqueried_fo_enc_prob_le`
+8. `Xiphos.QROM.xiphosComp3_noColl_proj_prob_le`
+9. `Xiphos.QROM.xiphosComp3_fo_extract_error_bound`
+10. `Xiphos.QROM.game0_hfo_replace_indep_semiclassical_prob_le`
+11. `Xiphos.QROM.game0_hfo_replace_indep_hidden_msg_prob_le`
+12. `Xiphos.QROM.game0_hfo_replace_indep_256_prob_le`
+13. `Xiphos.QROM.xiphos_game0Avg3_to_game1Avg3_prob_le`
+14. `Xiphos.QROM.xiphos_game1Avg3_to_noCollAvg3_prob_le`
+15. `Xiphos.QROM.xiphos_full_interactive_qrom_u12_zero_s_leakage_prob_le`
+16. `Xiphos.QROM.xiphos_full_interactive_qrom_ind_cca2_u12_prob_le`
+17. `Xiphos.QROM.xiphos768_full_interactive_qrom_capstone`
+18. `Xiphos.QROM.xiphos1024_full_interactive_qrom_capstone`
+
+Headline axiom verification (`#print axioms`): `xiphos768_full_interactive_qrom_capstone`, `xiphos1024_full_interactive_qrom_capstone`, `xiphos_game1Avg3_to_noCollAvg3_prob_le`, `interactive_compressed3_equiv_uniform`, `xiphos768_unified_rom_capstone`, and `xiphos1024_unified_rom_capstone` depend **solely** on `[propext, Classical.choice, Quot.sound]`.
+
+### 7.4 Deep Red-Team Audit: `MultiCompressed.lean`, `UnifiedROM.lean`, `Capstones.lean`, and Docs
+
+1. **Refactored `UnifiedROM.lean` (`4,754L`) & `Capstones.lean` (`469L`) — zero theorem-strength regressions:**
+   - `UnifiedROM.lean`: **0** public declarations removed, **0** added, **0** statement changes vs. `2b2a0ff` (and `82374de`); the sole regex header hit (`queryPubPkhFin_runRandom_bind_eq`) was confirmed byte-identical in type signature (pattern-matching theorem body).
+   - `Capstones.lean`: **0** signature changes on surviving declarations; removed only the 3 public decls (`xiphos768_rom_ind_cca2_u12_capstone`, `xiphos1024_rom_ind_cca2_u12_capstone`, and 1-line alias `pmfDist_le_of_outerMeasure`) plus 2 private wrappers (`game24_concrete_256`, `rom_ind_cca2_u12_capstone_of`).
+2. **`MultiCompressed.lean` (`2,622L`) — genuinely discharged vs. explicit residuals (no vacuity, no circularity):**
+   - **Verified discharged internally (sound, non-vacuous):**
+     - `CompDom3` / `XiphosCompDom3` disjoint-union domain reuses `CompressedOracle.lean` directly on a single `DB (XiphosCompDom3 T) m` state (zero duplicated Hilbert-space proofs).
+     - `routeOracleTo3_compO_restores_clean` proves the ancilla `(a, b)` cleanly returns to `(Sum.inl x₁₀, 0#m)` after every routed `compO m` call; `interactive_compressed3_equiv_uniform` and `xiphosComp3_equiv_uniform` establish exact purification equivalence with uniform `(H_ct, H_pk, H_FO)`.
+     - `commutator_sliceCollision_bound` handles populated slice cardinality `k`, `none` vs. `some v` cases, and exact commutation outside `Set.range emb`; `interactive_compressed3_coll{1,2}_prob_le`, `noColl_or_proj_disturb_le` (using `liftAdvOp_comm_dbPropProj`), and `xiphos_game1Avg3_to_noCollAvg3_prob_le` close **`hCollStep`** unconditionally on the single `CompDom3` state (`≤ 8 * q_ct^3 / 2^m + 8 * q_pk^3 / 2^m`).
+     - `avg_foReprog_eq_avg_unif` proves `(r*, H) ↦ (H(m*, pkh*), foReprog H m* pkh* r*)` is an exact involution, so Game 2's uniform-`r*` reprogramming matches Game 1's unprogrammed uniform `H_FO` with **zero `hGame1AvgMatch` hypothesis**.
+     - `buildGame23Avg3Data`, `buildGame34Avg3Data`, and `buildInteractiveAeadAdvAvg3` wire Hops 2→3, 3→4, and Game 4 AEAD with exact boundary equalities; `noncomputable` appears exclusively on proof-side Hilbert-space states, real-valued probabilities, and `Classical.choose` maximizing-witness reductions (`fv-preflight` §3 compliant).
+   - **Honest red-team caveats & remaining residuals (transparently recorded):**
+     - **`CompressedClosureFoResidual` (`hExtResidual`, `hFfpResidual`):** Still explicitly residual, and `probExt : Bool → ℝ` is structurally unconstrained (together the two fields assert `|probNoCollAvg3 - probGame2Avg3| ≤ ε_ik + gammaSpreadError + aeadForge + 2 * (qD + 1) * mFfpNgAdvantage`). In `probGame0Avg3`, `probGame1Avg3`, and `probGame2Avg3`, classical `O_dec` is held fixed on `E.baseTables` while quantum `(H_ct, H_pk, H_FO)` are uniform/compressed. The legacy `InteractiveClosureFoBridge` in `InteractiveQROM.lean` remains untouched with all three fields (`hCollStep`, `hExtStep`, `hFfpStep`).
+     - **Game 0 `H_FO(m*, pkh*)` decoupling (standalone, not wired into `probGame0Avg3`):** `game0_hfo_replace_indep_semiclassical_prob_le` proves a sound triangle bound for arbitrary `pv`, `O_coupled`, and `O_indep` (the theorem does not enforce that `O_coupled` reads `foReprog` vs. `O_indep` reading `H_base`, and `pv` is fixed), while `game0_hfo_replace_indep_hidden_msg_prob_le` / `_256_` assume `pv` and `O_dec` do not depend on `m*`. Neither is wired into `probGame0Avg3` because `E.gameRealSampleDist` abstracts challenge-ciphertext sampling rather than deriving `instC` from `pkeEncrypt (H_FO(m*, pkh*))`.
+     - **Conservative query-count parameter in `sum_fo_extract_disturbance_le_gammaSpreadError`:** `suffix3QueryCount` counts all `CompDom3` queries (`H_ct + H_pk + H_FO`) strictly after round `start`; accordingly `hq : ∀ r, qSuf r ≤ qFO` requires `qFO` to bound total 3-oracle suffix queries rather than `H_FO`-only suffix queries (sound as stated, though slightly looser than exploiting `dbSliceRelProj_compO_comm_of_outside`).
+     - **Minor prose precision note in `docs/xiphos-security-analysis.md`:** Table A6 concisely writes that `MultiCompressed.lean` "discharges ... Game 0 `H_FO(m*, pkh*)` decoupling"; §4.2 item 6 accurately qualifies those as standalone theorems (`pv` fixed / independent of `m*`). Zero overclaiming on `CompressedClosureFoResidual` or `InteractiveClosureFoBridge`. `README.md` verified untouched.
+3. **Forbidden tokens & docstrings (`fv-preflight` §2 & §5, `proof-comment-style`):**
+   - **Forbidden tokens across 35 core library files (code-only, comments stripped):** **0 hits** (`sorry`, `admit`, `axiom`, `native_decide`, `@[csimp]`, `@[extern]`, `@[implemented_by]`, `unsafe`, `partial`, `opaque`, umbrella imports, `set_option linter.*`, `maxHeartbeats`). One benign prose mention of `` `sorry` `` occurs in `MultiCompressed.lean:2099` docstring.
+   - **Public docstrings across 34 core library files (excl. `TrustBoundary.lean`):** **0 missing** (all 18 new `TrustBoundary.lean` pins documented).
+   - **Private helpers without immediately preceding docstrings (Wave 4B touched files — flagged per `fv-preflight` §5, non-blocking for census):** `MultiCompressed.lean`: **6** (`foldUnitaries_cast_eq'`, `runSeqAux_liftAdvOp_eq_purifiedStateAux`, `sliceCollInv_liftRight2`, `routeOracleTo3_compO_restores_clean`, `sliceCollInv_routed_step`, `full_interactive_qrom_256_bound`); `UnifiedROM.lean`: **52** (increased from 4 in Wave 4A due to newly extracted private helpers); `Capstones.lean`: **1** (`u12_zero_s_leakage_capstone_of`, down from 2).
+   - **Mechanical `proof-comment-style` red-flag grep (`MultiCompressed`, `UnifiedROM`, `Capstones`):** **0 hits** for `§[0-9]`, `Step [0-9]`, unspaced em-dashes, `Fiat-Shamir`, and stale process prose.
+
+### 7.5 Wave 4B Read-Only Scratch Mutation Test Log (15/15 Caught; 54/54 Cumulative)
+
+All 15 statement-level mutations were executed read-only via `lake env lean --stdin` (zero working-tree edits or reverts; initial `M04`/`M08`/`M09` attempts with missing `local instance`s were discarded and re-run cleanly with proper instances / direct assertions so every recorded catch reflects a genuine mathematical/type rejection):
+
+| ID | Target | Mutation | Kernel Rejection |
+|---|---|---|---|
+| M01 | `MultiCompressed.lean` (`compDom3TableEquiv`) | Route slice 2 to `.inr ∘ .inr` instead of `.inr ∘ .inl` | **CAUGHT** (`Application type mismatch`) |
+| M02 | `MultiCompressed.lean` (`interactive_compressed3_coll1_prob_le`) | Tighten `8 * q₁ ^ 3` → `4 * q₁ ^ 3` | **CAUGHT** (`Type mismatch`) |
+| M03 | `MultiCompressed.lean` (`interactive_compressed3_coll2_prob_le`) | Tighten `8 * q₂ ^ 3` → `4 * q₂ ^ 3` | **CAUGHT** (`Type mismatch`) |
+| M04 | `MultiCompressed.lean` (`xiphosComp3_noColl_proj_prob_le`) | Drop `qromCollBound (A.qRO .H_pk) m` term | **CAUGHT** (`Type mismatch`) |
+| M05 | `MultiCompressed.lean` (`interactive_compressed3_slice3_extract_error_bound`) | Tighten `8 * qSuf` → `4 * qSuf` | **CAUGHT** (`Type mismatch`) |
+| M06 | `MultiCompressed.lean` (`unqueried_fo_enc_prob_le`) | Tighten `(2 ^ γ)⁻¹` → `(2 ^ (γ + 1))⁻¹` | **CAUGHT** (`Application type mismatch`) |
+| M07 | `MultiCompressed.lean` (`sum_fo_extract_disturbance_le_gammaSpreadError`) | Drop `hq : ∀ r, qSuf r ≤ qFO` hypothesis | **CAUGHT** (`omega could not prove the goal`) |
+| M08 | `MultiCompressed.lean` (`game0_hfo_replace_indep_semiclassical_prob_le`) | Drop `∑ r, roundDisagreeProb ...` term | **CAUGHT** (`Type mismatch`) |
+| M09 | `MultiCompressed.lean` (`xiphos_full_interactive_qrom_u12_zero_s_leakage_prob_le`) | Drop `qromCollBound` terms from `closureFoSimBound` | **CAUGHT** (`Type mismatch`) |
+| M10 | `MultiCompressed.lean` (`xiphos_game1Avg3_to_noCollAvg3_prob_le`) | Drop `qromCollBound (A.qRO .H_ct) m` term | **CAUGHT** (`Type mismatch`) |
+| M11 | `MultiCompressed.lean` (`xiphos768_qrom_bridge_eq`) | Corrupt Xiphos-768 sample literal `768000000` → `768000001` | **CAUGHT** (`omega could not prove the goal`) |
+| M12 | `MultiCompressed.lean` (`foReprog`) | Assert `foReprog` reprograms an arbitrary non-target message `m2` | **CAUGHT** (`unsolved goals`) |
+| M13 | `UnifiedROM.lean` (`xiphos768Params`) | Corrupt `mlwrScalarSamples` `768000000` → `768000001` | **CAUGHT** (`unsolved goals`) |
+| M14 | `Capstones.lean` (`xiphos1024_samples_eq`) | Corrupt Xiphos-1024 sample literal `1024000000` → `1024000001` | **CAUGHT** (`omega could not prove the goal`) |
+| M15 | `MultiCompressed.lean` (`game0_hfo_replace_indep_256_prob_le` bound) | Tighten `2 * q / 2^128` → `2 * q / 2^129` (`q > 0`) | **CAUGHT** (`linarith failed to find a contradiction`) |

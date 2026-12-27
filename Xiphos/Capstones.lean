@@ -35,17 +35,12 @@ deployed query budgets `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)`.
   `xiphos1024_unlinkability_capstone`): `M = 10^6` diversified public-key unlinkability via two
   one-shot `(10^6 + 1)`-block Decision-MLWR hops (zero factor-of-`M` loss; `768000768` /
   `1024001024` scalar LWR samples) plus the `2 * q / 2^256` ROM `mat_seed`-hit bound.
-* **Bundled per-hop IND-CCA2 + U-12 capstones** (`xiphos768_rom_ind_cca2_u12_capstone`,
-  `xiphos1024_rom_ind_cca2_u12_capstone`): state the conjunction of the three proven per-hop
-  classical-ROM bounds (Game 0 → 1, Game 1 → 2 / U-12, and Games 2 → 3 → 4) at `M = 10^6` and
-  `2^256` for separate per-hop adversaries (`A01`, `A12`, `A2`), paired with the algebraic sum
-  `rom_dfr_hop_sum_eq`. Unifying `A01`/`A12`/`A2` into a single end-to-end adversary
-  distribution chained by one `pmfDist` triangle inequality across all five games remains an
-  explicit wiring boundary.
 * **Concrete finite-security evaluations** (`xiphos768_finite_security`,
-  `xiphos1024_finite_security`): numerical evaluation of the classical-ROM + DFR error terms at
-  `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)` alongside the algebraic QROM DFR
-  evaluations from `Xiphos.Security.QROMBounds`.
+  `xiphos1024_finite_security`, paired with `rom_dfr_hop_sum_eq`): numerical evaluation of the
+  per-hop classical-ROM + DFR baseline at `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)`
+  alongside the algebraic QROM DFR evaluations from `Xiphos.Security.QROMBounds`. Single-adversary
+  end-to-end classical-ROM IND-CCA2 + U-12 capstones live in `Xiphos.Security.UnifiedROM`
+  (`xiphos768_unified_rom_capstone`, `xiphos1024_unified_rom_capstone`).
 
 ## Proven vs. residual assumptions and unformalized boundary
 
@@ -57,12 +52,10 @@ deployed query budgets `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)`.
   Decision-MLWR hardness (`mlwrAdvantage`), AEAD IND-CPA (`aeadIndCpaAdvantage`) and integrity
   (`ε_aead`), Kopis honest DFR (`2⁻¹³⁶` / `2⁻¹⁶⁵`) and ciphertext spreadness (`γ`), and
   `mat_seed` secrecy (never reusing a Xiphos secret key as a Kopis key, Finding F-01).
-* **Unformalized boundary:** (1) full superposition QROM oracle semantics (O2H /
+* **Unformalized boundary:** full superposition QROM oracle semantics (O2H /
   compressed-oracle reductions) remain outside the classical `MultiOracleComp` kernel — the QROM
   terms cited in `xiphos768_finite_security` and `xiphos1024_finite_security` are algebraic
-  evaluations of the published QROM FO formulas; (2) unifying the per-hop adversary interfaces
-  (`A01` in `Game01`, `A12` in `Game12`, and `A2` in `Game234`) into one single end-to-end
-  adversary distribution across Game 0 → 1 → 2 → 3 → 4 remains an explicit wiring boundary.
+  evaluations of the published QROM FO formulas.
 -/
 
 namespace Xiphos.Capstones
@@ -170,16 +163,6 @@ theorem ennreal_pow_mul_inv_pow {a b : ℕ} (hab : a ≤ b) :
   conv_lhs => rw [hba, pow_add, ENNReal.mul_inv (Or.inl hne0) (Or.inl htop), ← mul_assoc,
     ENNReal.mul_inv_cancel hne0 htop, one_mul]
 
-/-- Convert a two-sided `toOuterMeasure` bound on `{y | y.1 ∈ {true}}` into a `pmfDist` bound on
-`.map Prod.fst`. -/
-theorem pmfDist_le_of_outerMeasure {β : Type*} (p q : PMF (Bool × β)) {ε : ℝ≥0∞}
-    (h1 : p.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} ≤
-      q.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} + ε)
-    (h2 : q.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} ≤
-      p.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} + ε) :
-    pmfDist (p.map Prod.fst) (q.map Prod.fst) ≤ ε :=
-  pmfDist_le_of_outerMeasure' p q h1 h2
-
 /-- Natural-number monotonicity helper specializing `u12_zero_s_leakage_prob_le` to uniform
 per-oracle query cap `qH`, 256-bit oracle ranges, and literal DFR `δ_DFR`. -/
 private theorem u12_bound_mono {T : XiphosTypes} {M qH qD : ℕ}
@@ -239,7 +222,7 @@ private theorem u12_zero_s_leakage_capstone_of {T : XiphosTypes} (alg : XiphosAl
       (qD : ℝ≥0∞) * (ε_aead + γ + ((3 * qH + qD + 10 ^ 6 : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) := by
   have h := u12_zero_s_leakage_prob_le alg s pubKeys pubPkh hinjPk hinjPkh ivkC challenge
     hDFR hSpread hAead hq ({true} : Set Bool)
-  exact (pmfDist_le_of_outerMeasure _ _ h.1 h.2).trans
+  exact (pmfDist_le_of_outerMeasure' _ _ h.1 h.2).trans
     (u12_bound_mono hqRO hSeed hSS hPkh)
 
 /-! ## Theorem 1 capstones: Berik U-12 Zero-`s` Leakage at deployed parameters -/
@@ -375,252 +358,11 @@ theorem xiphos1024_unlinkability_capstone {Secret Matrix Sample Seed : Type*}
         2 * (queriedSeeds.length : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) :=
   ⟨xiphos1024_unlink_samples_eq, unlinkability_capstone_of cfg A hSeed queriedSeeds⟩
 
-/-! ## Bundled per-hop classical-ROM IND-CCA2 + U-12 capstones (`M = 10^6`) -/
-
-private theorem game24_concrete_256
-    {T : XiphosTypes} {Secret Matrix Sample CtU CtMask CtTag : Type}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
-    [Fintype CtTag] [Nonempty CtTag]
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag (10 ^ 6))
-    (A : Game2Adversary T (10 ^ 6)) {qH : ℕ} (hqA : ∀ i, A.q i ≤ qH)
-    (hMsg : Fintype.card T.Msg = 2 ^ 256) (hSS : Fintype.card T.SharedSecret = 2 ^ 256) :
-    pmfDist (game2Dist cfg A false) (game2Dist cfg A true) ≤
-      (mlwrAdvantage cfg.pke.keyCfg (10 ^ 6)
-          (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A false)) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1
-          (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A false)) +
-       mlwrAdvantage cfg.pke.keyCfg (10 ^ 6)
-          (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A true)) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1
-          (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A true))) +
-      (mlwrAdvantage cfg.pke.keyCfg (10 ^ 6) (game34KeysDist cfg A false) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A false) +
-       mlwrAdvantage cfg.pke.keyCfg (10 ^ 6) (game34KeysDist cfg A true) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A true)) +
-      6 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-      aeadIndCpaAdvantage cfg.aeadScheme (game4AeadAdversary cfg A) := by
-  have h := game24_combined_prob_le cfg A
-  rw [show (Fintype.card T.Msg : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 by rw [hMsg]; norm_cast,
-      show (Fintype.card T.SharedSecret : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 by rw [hSS]; norm_cast] at h
-  have h1 := hqA .H_FO; have h2 := hqA .H_ss; have h3 := hqA .H_KDF
-  have hrom :
-      2 * ((A.q .H_FO + A.q .H_ss : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-        2 * (A.q .H_KDF : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
-      6 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) := by
-    rw [← ENNReal.add_div]; gcongr
-    exact_mod_cast (show 2 * (A.q .H_FO + A.q .H_ss) + 2 * A.q .H_KDF ≤ 6 * qH by omega)
-  refine h.trans <| (le_of_eq (by ac_rfl)).trans (add_le_add_left (add_le_add_right hrom _) _)
-
-private theorem rom_ind_cca2_u12_capstone_of
-    {T : XiphosTypes} {Secret Matrix Sample CtU CtMask CtTag : Type}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
-    [Fintype CtTag] [Nonempty CtTag]
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag (10 ^ 6))
-    (s : T.SecretVec) (pubKeys : Fin (10 ^ 6) → T.Div × T.Pk) (pubPkh : Fin (10 ^ 6) → T.PkHash)
-    (hinjPk : Function.Injective fun j => (pubKeys j).2) (hinjPkh : Function.Injective pubPkh)
-    (challenge : DecapQuery T) {dfrExp : ℕ} {γ ε_aead : ℝ≥0∞}
-    (hSeed : Fintype.card T.Seed = 2 ^ 256) (hMsg : Fintype.card T.Msg = 2 ^ 256)
-    (hSS : Fintype.card T.SharedSecret = 2 ^ 256) (hPkh : Fintype.card T.PkHash = 2 ^ 256)
-    (hDFR : ∀ (j : Fin (10 ^ 6)) (m : T.Msg),
-      (uniform T.FoRand).toOuterMeasure
-        {r | cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤
-        ((2 : ℝ≥0∞) ^ dfrExp)⁻¹)
-    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
-      (uniform T.FoRand).toOuterMeasure {r | cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
-    (hAead : ∀ (c : T.AeadCt),
-      (uniform T.AeadKey).toOuterMeasure {k | (cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
-    {qH qD : ℕ} {A01 : MultiOracleComp (xiphosOracleSpec T) Bool} {q01 : XiphosOracleId → ℕ}
-    (hq01 : A01.QueryBound q01) (hq01Cap : ∀ i, q01 i ≤ qH)
-    (initLog01 : T.Seed → T.Seed → (xiphosOracleSpec T).Log)
-    (hinit01 : ∀ matSeed z x, x ∉ Game01BadKeys T matSeed z →
-      (initLog01 matSeed z).dlookup x = none)
-    {A12 : CcaAdversary T Bool} {qRO : XiphosOracleId → ℕ}
-    (hq12 : CcaQueryBound A12 qRO qD) (hq12Cap : ∀ i, qRO i ≤ qH)
-    (A2 : Game2Adversary T (10 ^ 6)) (hq2Cap : ∀ i, A2.q i ≤ qH) :
-    pmfDist
-      (((uniform T.Seed).bind fun matSeed =>
-          (uniform T.Seed).bind fun z => A01.runRandom (initLog01 matSeed z)).map Prod.fst)
-      ((A01.runRandom []).map Prod.fst) ≤
-      2 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ∧
-    pmfDist
-      (((uniform T.Seed).bind fun unpubSeed =>
-          (compileCcaGame1 cfg.alg s pubKeys unpubSeed cfg.ivkC challenge A12).runRandom
-            (setupPubPkLog pubKeys pubPkh)).map Prod.fst)
-      (((compileCcaGame2 cfg.alg pubKeys pubPkh cfg.ivkC challenge A12 []).runRandom
-          (setupPubPkLog pubKeys pubPkh)).map Prod.fst) ≤
-      (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-      (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ +
-      (qD : ℝ≥0∞) * (ε_aead + γ + ((3 * qH + qD + 10 ^ 6 : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) ∧
-    pmfDist (game2Dist cfg A2 false) (game2Dist cfg A2 true) ≤
-      (mlwrAdvantage cfg.pke.keyCfg (10 ^ 6)
-          (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 false)) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1
-          (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 false)) +
-       mlwrAdvantage cfg.pke.keyCfg (10 ^ 6)
-          (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 true)) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1
-          (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 true))) +
-      (mlwrAdvantage cfg.pke.keyCfg (10 ^ 6) (game34KeysDist cfg A2 false) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A2 false) +
-       mlwrAdvantage cfg.pke.keyCfg (10 ^ 6) (game34KeysDist cfg A2 true) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A2 true)) +
-      6 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-      aeadIndCpaAdvantage cfg.aeadScheme (game4AeadAdversary cfg A2) := by
-  have h01 := game01_hop_prob_le_256 hq01 (hq01Cap .H_div) (hq01Cap .H_fb) hSeed
-    initLog01 hinit01 ({true} : Set Bool)
-  exact ⟨pmfDist_le_of_outerMeasure _ _ h01.1 h01.2,
-    u12_zero_s_leakage_capstone_of cfg.alg s pubKeys pubPkh hinjPk hinjPkh cfg.ivkC
-      challenge hSeed hSS hPkh hDFR hSpread hAead hq12 hq12Cap,
-    game24_concrete_256 cfg A2 hq2Cap hMsg hSS⟩
-
-/-- **Xiphos-768 bundled per-hop classical-ROM IND-CCA2 + U-12 capstone (`M = 10^6`).**
-Conjunction of the three per-hop reductions over separate adversaries (`A01`, `A12`, `A2`) at
-Xiphos-768 literals (`768,000,000` samples, `2^256`, `δ_768 = 2⁻¹³⁶`). See `UnifiedROM.lean` for
-the single-adversary end-to-end bound. Classical ROM only. -/
-theorem xiphos768_rom_ind_cca2_u12_capstone
-    {T : XiphosTypes} {Secret Matrix Sample CtU CtMask CtTag : Type}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
-    [Fintype CtTag] [Nonempty CtTag]
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag (10 ^ 6))
-    (s : T.SecretVec) (pubKeys : Fin (10 ^ 6) → T.Div × T.Pk) (pubPkh : Fin (10 ^ 6) → T.PkHash)
-    (hinjPk : Function.Injective fun j => (pubKeys j).2)
-    (hinjPkh : Function.Injective pubPkh)
-    (challenge : DecapQuery T)
-    {γ ε_aead : ℝ≥0∞}
-    (hSeed : Fintype.card T.Seed = 2 ^ 256)
-    (hMsg : Fintype.card T.Msg = 2 ^ 256)
-    (hSS : Fintype.card T.SharedSecret = 2 ^ 256)
-    (hPkh : Fintype.card T.PkHash = 2 ^ 256)
-    (hDFR : ∀ (j : Fin (10 ^ 6)) (m : T.Msg),
-      (uniform T.FoRand).toOuterMeasure
-        {r | cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤
-        ((2 : ℝ≥0∞) ^ 136)⁻¹)
-    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
-      (uniform T.FoRand).toOuterMeasure {r | cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
-    (hAead : ∀ (c : T.AeadCt),
-      (uniform T.AeadKey).toOuterMeasure {k | (cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
-    {qH qD : ℕ}
-    {A01 : MultiOracleComp (xiphosOracleSpec T) Bool} {q01 : XiphosOracleId → ℕ}
-    (hq01 : A01.QueryBound q01) (hq01Cap : ∀ i, q01 i ≤ qH)
-    (initLog01 : T.Seed → T.Seed → (xiphosOracleSpec T).Log)
-    (hinit01 : ∀ matSeed z x, x ∉ Game01BadKeys T matSeed z →
-      (initLog01 matSeed z).dlookup x = none)
-    {A12 : CcaAdversary T Bool} {qRO : XiphosOracleId → ℕ}
-    (hq12 : CcaQueryBound A12 qRO qD) (hq12Cap : ∀ i, qRO i ≤ qH)
-    (A2 : Game2Adversary T (10 ^ 6)) (hq2Cap : ∀ i, A2.q i ≤ qH) :
-    mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6) = 768000000 ∧
-      pmfDist
-        (((uniform T.Seed).bind fun matSeed =>
-            (uniform T.Seed).bind fun z => A01.runRandom (initLog01 matSeed z)).map Prod.fst)
-        ((A01.runRandom []).map Prod.fst) ≤
-        2 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ∧
-      pmfDist
-        (((uniform T.Seed).bind fun unpubSeed =>
-            (compileCcaGame1 cfg.alg s pubKeys unpubSeed cfg.ivkC challenge A12).runRandom
-              (setupPubPkLog pubKeys pubPkh)).map Prod.fst)
-        (((compileCcaGame2 cfg.alg pubKeys pubPkh cfg.ivkC challenge A12 []).runRandom
-            (setupPubPkLog pubKeys pubPkh)).map Prod.fst) ≤
-        (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-        (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
-        (qD : ℝ≥0∞) * (ε_aead + γ + ((3 * qH + qD + 10 ^ 6 : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) ∧
-      pmfDist (game2Dist cfg A2 false) (game2Dist cfg A2 true) ≤
-        (mlwrAdvantage cfg.pke.keyCfg (10 ^ 6)
-            (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 false)) +
-         mlwrAdvantage cfg.pke.encMlwrConfig 1
-            (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 false)) +
-         mlwrAdvantage cfg.pke.keyCfg (10 ^ 6)
-            (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 true)) +
-         mlwrAdvantage cfg.pke.encMlwrConfig 1
-            (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 true))) +
-        (mlwrAdvantage cfg.pke.keyCfg (10 ^ 6) (game34KeysDist cfg A2 false) +
-         mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A2 false) +
-         mlwrAdvantage cfg.pke.keyCfg (10 ^ 6) (game34KeysDist cfg A2 true) +
-         mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A2 true)) +
-        6 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-        aeadIndCpaAdvantage cfg.aeadScheme (game4AeadAdversary cfg A2) :=
-  ⟨xiphos768_samples_eq,
-    rom_ind_cca2_u12_capstone_of cfg s pubKeys pubPkh hinjPk hinjPkh challenge
-      hSeed hMsg hSS hPkh hDFR hSpread hAead hq01 hq01Cap initLog01 hinit01 hq12 hq12Cap A2 hq2Cap⟩
-
-/-- **Xiphos-1024 bundled per-hop classical-ROM IND-CCA2 + U-12 capstone (`M = 10^6`).**
-Specializes `rom_ind_cca2_u12_capstone_of` to Xiphos-1024 (`1,024,000,000` samples, `2^256`,
-`δ_1024 = 2⁻¹⁶⁵`). See `UnifiedROM.lean` for the single-adversary end-to-end bound. Classical ROM
-only. -/
-theorem xiphos1024_rom_ind_cca2_u12_capstone
-    {T : XiphosTypes} {Secret Matrix Sample CtU CtMask CtTag : Type}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
-    [Fintype CtTag] [Nonempty CtTag]
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag (10 ^ 6))
-    (s : T.SecretVec) (pubKeys : Fin (10 ^ 6) → T.Div × T.Pk) (pubPkh : Fin (10 ^ 6) → T.PkHash)
-    (hinjPk : Function.Injective fun j => (pubKeys j).2)
-    (hinjPkh : Function.Injective pubPkh)
-    (challenge : DecapQuery T)
-    {γ ε_aead : ℝ≥0∞}
-    (hSeed : Fintype.card T.Seed = 2 ^ 256)
-    (hMsg : Fintype.card T.Msg = 2 ^ 256)
-    (hSS : Fintype.card T.SharedSecret = 2 ^ 256)
-    (hPkh : Fintype.card T.PkHash = 2 ^ 256)
-    (hDFR : ∀ (j : Fin (10 ^ 6)) (m : T.Msg),
-      (uniform T.FoRand).toOuterMeasure
-        {r | cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤
-        ((2 : ℝ≥0∞) ^ 165)⁻¹)
-    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
-      (uniform T.FoRand).toOuterMeasure {r | cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
-    (hAead : ∀ (c : T.AeadCt),
-      (uniform T.AeadKey).toOuterMeasure {k | (cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
-    {qH qD : ℕ}
-    {A01 : MultiOracleComp (xiphosOracleSpec T) Bool} {q01 : XiphosOracleId → ℕ}
-    (hq01 : A01.QueryBound q01) (hq01Cap : ∀ i, q01 i ≤ qH)
-    (initLog01 : T.Seed → T.Seed → (xiphosOracleSpec T).Log)
-    (hinit01 : ∀ matSeed z x, x ∉ Game01BadKeys T matSeed z →
-      (initLog01 matSeed z).dlookup x = none)
-    {A12 : CcaAdversary T Bool} {qRO : XiphosOracleId → ℕ}
-    (hq12 : CcaQueryBound A12 qRO qD) (hq12Cap : ∀ i, qRO i ≤ qH)
-    (A2 : Game2Adversary T (10 ^ 6)) (hq2Cap : ∀ i, A2.q i ≤ qH) :
-    mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6) = 1024000000 ∧
-      pmfDist
-        (((uniform T.Seed).bind fun matSeed =>
-            (uniform T.Seed).bind fun z => A01.runRandom (initLog01 matSeed z)).map Prod.fst)
-        ((A01.runRandom []).map Prod.fst) ≤
-        2 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ∧
-      pmfDist
-        (((uniform T.Seed).bind fun unpubSeed =>
-            (compileCcaGame1 cfg.alg s pubKeys unpubSeed cfg.ivkC challenge A12).runRandom
-              (setupPubPkLog pubKeys pubPkh)).map Prod.fst)
-        (((compileCcaGame2 cfg.alg pubKeys pubPkh cfg.ivkC challenge A12 []).runRandom
-            (setupPubPkLog pubKeys pubPkh)).map Prod.fst) ≤
-        (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-        (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
-        (qD : ℝ≥0∞) * (ε_aead + γ + ((3 * qH + qD + 10 ^ 6 : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) ∧
-      pmfDist (game2Dist cfg A2 false) (game2Dist cfg A2 true) ≤
-        (mlwrAdvantage cfg.pke.keyCfg (10 ^ 6)
-            (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 false)) +
-         mlwrAdvantage cfg.pke.encMlwrConfig 1
-            (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 false)) +
-         mlwrAdvantage cfg.pke.keyCfg (10 ^ 6)
-            (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 true)) +
-         mlwrAdvantage cfg.pke.encMlwrConfig 1
-            (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A2 true))) +
-        (mlwrAdvantage cfg.pke.keyCfg (10 ^ 6) (game34KeysDist cfg A2 false) +
-         mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A2 false) +
-         mlwrAdvantage cfg.pke.keyCfg (10 ^ 6) (game34KeysDist cfg A2 true) +
-         mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A2 true)) +
-        6 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-        aeadIndCpaAdvantage cfg.aeadScheme (game4AeadAdversary cfg A2) :=
-  ⟨xiphos1024_samples_eq,
-    rom_ind_cca2_u12_capstone_of cfg s pubKeys pubPkh hinjPk hinjPkh challenge
-      hSeed hMsg hSS hPkh hDFR hSpread hAead hq01 hq01Cap initLog01 hinit01 hq12 hq12Cap A2 hq2Cap⟩
-
 /-! ## Concrete finite-security numerical bounds -/
 
-/-- Algebraic bridge identity combining the per-hop classical-ROM + DFR terms from
-`xiphos768_rom_ind_cca2_u12_capstone` / `xiphos1024_rom_ind_cca2_u12_capstone` across both
+/-- Algebraic bridge identity combining the per-hop classical-ROM + DFR error terms across both
 challenge bits `b = false, true` (`2×` Game 0 → 1, `2×` Game 1 → 2 ROM/DFR, plus Games 2 → 3 → 4
-ROM terms) into the single expression evaluated by `xiphos768_finite_security` and
+ROM terms) into the baseline expression evaluated by `xiphos768_finite_security` and
 `xiphos1024_finite_security`. -/
 theorem rom_dfr_hop_sum_eq (qH qD M : ℕ) (δ : ℝ≥0∞) :
     2 * (2 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) +
@@ -660,9 +402,9 @@ private theorem ennreal_rom_plus_dfr_le {qH qD M dfrExp outExp : ℕ}
   exact (add_le_add hterm1 hterm2).trans (le_of_eq hhalf)
 
 /-- **Xiphos-768 finite-security numerical bounds (`M = 10^6`, `δ_768 = 2⁻¹³⁶`, `2^256`).**
-Evaluates the combined classical-ROM + DFR error terms from `xiphos768_rom_ind_cca2_u12_capstone`
-(summed across both challenge bits `b = false, true`) at two deployed classical query profiles,
-together with the algebraic QROM DFR evaluations from `Xiphos.Security.QROMBounds`:
+Evaluates the per-hop classical-ROM + DFR baseline error terms (summed across both challenge bits
+`b = false, true`) at two deployed classical query profiles, together with the algebraic QROM DFR
+evaluations from `Xiphos.Security.QROMBounds`:
 
 1. At `(qH = 2^48, qD = 2^32, M = 10^6)`: classical-ROM + DFR total is at most `2⁻⁸⁶`
    (dominated by `2 * qH * δ_768 = 2⁻⁸⁷`; pure ROM terms `< 2⁻¹⁷²`).
@@ -693,9 +435,8 @@ theorem xiphos768_finite_security :
   · exact ennreal_rom_plus_dfr_le (by norm_num) (by norm_num)
 
 /-- **Xiphos-1024 finite-security numerical bounds (`M = 10^6`, `δ_1024 = 2⁻¹⁶⁵`, `2^256`).**
-Evaluates the combined classical-ROM + DFR error terms from `xiphos1024_rom_ind_cca2_u12_capstone`
-at two deployed classical query profiles, together with the algebraic QROM DFR evaluations from
-`Xiphos.Security.QROMBounds`:
+Evaluates the per-hop classical-ROM + DFR baseline error terms at two deployed classical query
+profiles, together with the algebraic QROM DFR evaluations from `Xiphos.Security.QROMBounds`:
 
 1. At `(qH = 2^48, qD = 2^32, M = 10^6)`: classical-ROM + DFR total is at most `2⁻¹¹⁵`
    (dominated by `2 * qH * δ_1024 = 2⁻¹¹⁶`; pure ROM terms `< 2⁻¹⁷²`).

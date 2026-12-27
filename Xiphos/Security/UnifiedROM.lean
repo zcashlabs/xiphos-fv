@@ -69,10 +69,16 @@ open scoped ENNReal
 
 /-! ## General `PMF`, `runRandom`, and birthday utilities -/
 
-private abbrev unified_pmf_le_one {β : Type*} (p : PMF β) (s : Set β) : p.toOuterMeasure s ≤ 1 :=
-  pmf_toOuterMeasure_le_one p s
+private theorem two_dirs_of_bad_eq_one {a b c d e : ℝ≥0∞}
+    (ha : a ≤ 1) (hb : b ≤ 1) (hbad : c = 1 ∨ d = 1) :
+    a ≤ b + c + d + e ∧ b ≤ a + c + d + e := by
+  rcases hbad with rfl | rfl
+  · exact ⟨((ha.trans le_add_self).trans (le_add_right le_rfl)).trans (le_add_right le_rfl),
+           ((hb.trans le_add_self).trans (le_add_right le_rfl)).trans (le_add_right le_rfl)⟩
+  · exact ⟨((ha.trans (le_add_self)).trans (le_add_right le_rfl)),
+           ((hb.trans (le_add_self)).trans (le_add_right le_rfl))⟩
 
-private theorem two_dirs_bind_le {α : Type*} {β₁ β₂ : Type*} (P : PMF α)
+private theorem two_dirs_bind_le {α β₁ β₂ : Type*} (P : PMF α)
     (f : α → PMF β₁) (g h1 h2 : α → PMF β₂)
     (Ef : Set β₁) (Eg Eh1 Eh2 : Set β₂) (c : ℝ≥0∞)
     (hstep : ∀ a ∈ P.support,
@@ -84,35 +90,32 @@ private theorem two_dirs_bind_le {α : Type*} {β₁ β₂ : Type*} (P : PMF α)
       (P.bind h2).toOuterMeasure Eh2 + c ∧
     (P.bind g).toOuterMeasure Eg ≤ (P.bind f).toOuterMeasure Ef + (P.bind h1).toOuterMeasure Eh1 +
       (P.bind h2).toOuterMeasure Eh2 + c := by
-  have h1dir :
-      (P.bind f).toOuterMeasure Ef ≤ (P.bind g).toOuterMeasure Eg + (P.bind h1).toOuterMeasure Eh1 +
-        (P.bind h2).toOuterMeasure Eh2 + c := by
+  have dir (u : α → PMF β₁) (v : α → PMF β₂) (Eu : Set β₁) (Ev : Set β₂)
+      (h : ∀ a ∈ P.support, (u a).toOuterMeasure Eu ≤ (v a).toOuterMeasure Ev +
+        (h1 a).toOuterMeasure Eh1 + (h2 a).toOuterMeasure Eh2 + c) :
+      (P.bind u).toOuterMeasure Eu ≤ (P.bind v).toOuterMeasure Ev +
+        (P.bind h1).toOuterMeasure Eh1 + (P.bind h2).toOuterMeasure Eh2 + c := by
     rw [PMF.toOuterMeasure_bind_apply]
-    calc ∑' a, P a * (f a).toOuterMeasure Ef
-        ≤ ∑' a, P a * ((g a).toOuterMeasure Eg + (h1 a).toOuterMeasure Eh1 +
-            (h2 a).toOuterMeasure Eh2 + c) :=
-          ENNReal.tsum_le_tsum fun a => by
-            by_cases ha : a ∈ P.support
-            · exact mul_le_mul_right (hstep a ha).1 _
-            · have hz : P a = 0 := by simpa [PMF.mem_support_iff] using ha
-              simp [hz]
-      _ = _ := by
-          simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
-  have h2dir :
-      (P.bind g).toOuterMeasure Eg ≤ (P.bind f).toOuterMeasure Ef + (P.bind h1).toOuterMeasure Eh1 +
-        (P.bind h2).toOuterMeasure Eh2 + c := by
-    rw [PMF.toOuterMeasure_bind_apply]
-    calc ∑' a, P a * (g a).toOuterMeasure Eg
-        ≤ ∑' a, P a * ((f a).toOuterMeasure Ef + (h1 a).toOuterMeasure Eh1 +
-            (h2 a).toOuterMeasure Eh2 + c) :=
-          ENNReal.tsum_le_tsum fun a => by
-            by_cases ha : a ∈ P.support
-            · exact mul_le_mul_right (hstep a ha).2 _
-            · have hz : P a = 0 := by simpa [PMF.mem_support_iff] using ha
-              simp [hz]
-      _ = _ := by
-          simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
-  exact ⟨h1dir, h2dir⟩
+    refine (ENNReal.tsum_le_tsum fun a => by
+      by_cases ha : a ∈ P.support
+      · exact mul_le_mul_right (h a ha) _
+      · have hz : P a = 0 := by simpa [PMF.mem_support_iff] using ha
+        simp [hz]).trans_eq ?_
+    simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
+  exact ⟨dir f g Ef Eg fun a ha => (hstep a ha).1,
+    let dir' (u : α → PMF β₂) (v : α → PMF β₁) (Eu : Set β₂) (Ev : Set β₁)
+        (h : ∀ a ∈ P.support, (u a).toOuterMeasure Eu ≤ (v a).toOuterMeasure Ev +
+          (h1 a).toOuterMeasure Eh1 + (h2 a).toOuterMeasure Eh2 + c) :
+        (P.bind u).toOuterMeasure Eu ≤ (P.bind v).toOuterMeasure Ev +
+          (P.bind h1).toOuterMeasure Eh1 + (P.bind h2).toOuterMeasure Eh2 + c := by
+      rw [PMF.toOuterMeasure_bind_apply]
+      refine (ENNReal.tsum_le_tsum fun a => by
+        by_cases ha : a ∈ P.support
+        · exact mul_le_mul_right (h a ha) _
+        · have hz : P a = 0 := by simpa [PMF.mem_support_iff] using ha
+          simp [hz]).trans_eq ?_
+      simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
+    dir' g f Eg Ef fun a ha => (hstep a ha).2⟩
 
 private theorem swap_pkh_cth_aead {T : XiphosTypes} {β : Type*}
     (f : T.AeadKey → T.PkHash → T.CtHash → PMF β) :
@@ -121,12 +124,9 @@ private theorem swap_pkh_cth_aead {T : XiphosTypes} {β : Type*}
         (uniform T.AeadKey).bind fun k => f k pkh cth) =
     ((uniform T.AeadKey).bind fun k =>
       (uniform T.PkHash).bind fun pkh =>
-        (uniform T.CtHash).bind fun cth => f k pkh cth) := by
-  calc _ = ((uniform T.PkHash).bind fun pkh =>
-            (uniform T.AeadKey).bind fun k =>
-              (uniform T.CtHash).bind fun cth => f k pkh cth) := by
-        congr 1; funext pkh; exact PMF.bind_comm _ _ _
-    _ = _ := PMF.bind_comm _ _ _
+        (uniform T.CtHash).bind fun cth => f k pkh cth) :=
+  (congrArg ((uniform T.PkHash).bind ·) (funext fun _ => PMF.bind_comm _ _ _)).trans
+    (PMF.bind_comm _ _ _)
 
 private theorem pure_if_checkNote_log_eq {T : XiphosTypes} (alg : XiphosAlg T)
     (ivkC : T.ClassicalIvk) (epk : T.Epk) (pt : T.Plaintext) (p : Prop) [Decidable p]
@@ -138,13 +138,14 @@ private theorem pure_if_checkNote_log_eq {T : XiphosTypes} (alg : XiphosAlg T)
         else MultiOracleComp.pure U12Outcome.botStage1).runRandom log).support) :
     log' = log := by
   split_ifs at h
-  · cases hcn : alg.checkNote ivkC epk pt with
-    | none => rw [hcn] at h; exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2
-    | some n => rw [hcn] at h; exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2
+  · cases hcn : alg.checkNote ivkC epk pt <;> rw [hcn] at h <;>
+      exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2
   · exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2
 
-/-- Convert a two-sided `toOuterMeasure` bound on `{y | y.1.1 ∈ {true}}` into a `pmfDist` bound on
-`.map (fun y => y.1.1)` directly. -/
+private theorem pmf_toOuterMeasure_eq_map_bool {γ : Type*} (P : PMF γ) (f : γ → Bool) :
+    P.toOuterMeasure {y | f y = true} = (P.map f) true :=
+  pmf_toOuterMeasure_eq_map_true P f
+
 private theorem pmfDist_map_fst1_le {β γ : Type*} (p q : PMF ((Bool × β) × γ)) {ε : ℝ≥0∞}
     (h1 : p.toOuterMeasure {y | y.1.1 ∈ ({true} : Set Bool)} ≤
       q.toOuterMeasure {y | y.1.1 ∈ ({true} : Set Bool)} + ε)
@@ -158,12 +159,24 @@ private theorem pmfDist_map_fst1_le {β γ : Type*} (p q : PMF ((Bool × β) × 
   rw [hp, hq] at h1 h2
   exact max_le (tsub_le_iff_left.mpr h1) (tsub_le_iff_left.mpr h2)
 
-/-- Pointwise lifting of `pmfDist` across a bind with a bad-domain subset `B`. -/
 private theorem pmfDist_bind_split_le {α : Type*} (μ : PMF α) (f g : α → PMF Bool)
     (B : Set α) {ε : ℝ≥0∞} (hgood : ∀ a, a ∉ B → pmfDist (f a) (g a) ≤ ε) :
     pmfDist (μ.bind f) (μ.bind g) ≤ μ.toOuterMeasure B + ε :=
   (pmfDist_bind_split_sum_le μ f g B (fun _ => ε) fun a _ ha => hgood a ha).trans
     (by rw [pmf_tsum_mul_const])
+
+private theorem pmfDist_bind_const_le {α : Type*} (μ : PMF α) (f g : α → PMF Bool) {ε : ℝ≥0∞}
+    (h : ∀ a, pmfDist (f a) (g a) ≤ ε) :
+    pmfDist (μ.bind f) (μ.bind g) ≤ ε :=
+  (pmfDist_bind_le μ f g (fun _ => ε) h).trans (by rw [pmf_tsum_mul_const])
+
+private theorem pmf_toOuterMeasure_inter_support {α : Type*} (P : PMF α) (S : Set α) :
+    P.toOuterMeasure S = P.toOuterMeasure (S ∩ P.support) := by
+  rw [PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply]
+  refine tsum_congr fun y => ?_
+  by_cases hy : y ∈ P.support
+  · by_cases hS : y ∈ S <;> simp [hS, hy]
+  · simp [show P y = 0 by simpa [PMF.mem_support_iff] using hy]
 
 /-- Birthday bound for injectivity of a uniform `M`-tuple over a finite nonempty type `α`: a
 uniform draw `f : Fin M → α` fails to be injective with probability at most `C(M, 2) / |α|`. -/
@@ -172,88 +185,60 @@ theorem uniform_not_injective_le {M : ℕ} {α : Type*} [Fintype α] [Nonempty �
       ((M.choose 2 : ℕ) : ℝ≥0∞) / Fintype.card α := by
   induction M with
   | zero =>
-    have hemp : ({f : Fin 0 → α | ¬ Function.Injective f}) = ∅ := by
-      ext f
-      simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_not]
-      intro i; exact Fin.elim0 i
-    rw [hemp]
-    simp
+    have : {f : Fin 0 → α | ¬ Function.Injective f} = ∅ :=
+      Set.eq_empty_of_forall_notMem fun _ hf => hf fun i => Fin.elim0 i
+    simp [this]
   | succ m ih =>
-    have hsplit := uniform_fin_succ_split (M := m) (α := α)
     have hsub : {f : Fin (m + 1) → α | ¬ Function.Injective f} ⊆
         (fun f => (Fin.init f, f (Fin.last m))) ⁻¹'
           ({p : (Fin m → α) × α | ¬ Function.Injective p.1} ∪
            {p : (Fin m → α) × α | p.2 ∈ Set.range p.1}) := by
       intro f hf
       by_cases hinit : Function.Injective (Fin.init f)
-      · right
-        by_contra hmem
-        apply hf
-        intro i j
+      · right; by_contra hmem; apply hf; intro i j
         refine Fin.lastCases ?_ (fun i' => ?_) i
-        · refine Fin.lastCases (fun _ => rfl) (fun j' hij => ?_) j
-          exfalso; exact hmem ⟨j', hij.symm⟩
-        · refine Fin.lastCases (fun hij => ?_) (fun j' hij => ?_) j
-          · exfalso; exact hmem ⟨i', hij⟩
-          · exact congrArg Fin.castSucc (hinit hij)
-      · left; exact hinit
-    have hmap : ((uniform (Fin (m + 1) → α)).map
-          (fun f => (Fin.init f, f (Fin.last m)))).toOuterMeasure
-        ({p : (Fin m → α) × α | ¬ Function.Injective p.1} ∪
-         {p : (Fin m → α) × α | p.2 ∈ Set.range p.1}) ≤
-        ((m.choose 2 : ℕ) : ℝ≥0∞) / Fintype.card α + (m : ℝ≥0∞) / Fintype.card α := by
-      rw [hsplit]
-      refine (MeasureTheory.measure_union_le _ _).trans (add_le_add ?_ ?_)
-      · rw [PMF.toOuterMeasure_bind_apply]
-        have h1 : ∑' g, (uniform (Fin m → α)) g *
-            ((uniform α).map fun x => (g, x)).toOuterMeasure
-              {p : (Fin m → α) × α | ¬ Function.Injective p.1} =
-            (uniform (Fin m → α)).toOuterMeasure {g | ¬ Function.Injective g} := by
-          rw [PMF.toOuterMeasure_apply]
-          refine tsum_congr fun g => ?_
-          rw [PMF.toOuterMeasure_map_apply]
-          by_cases hg : ¬ Function.Injective g
-          · have huniv : ((fun x => (g, x)) ⁻¹'
-                {p : (Fin m → α) × α | ¬ Function.Injective p.1}) = Set.univ := by
-              ext x; simp [hg]
-            rw [huniv, Set.indicator_of_mem (show g ∈ {g | ¬ Function.Injective g} from hg),
-              (PMF.toOuterMeasure_apply_eq_one_iff _ _).mpr (Set.subset_univ _), mul_one]
-          · have hemp : ((fun x => (g, x)) ⁻¹'
-                {p : (Fin m → α) × α | ¬ Function.Injective p.1}) = ∅ := by
-              ext x; simp [hg]
-            rw [hemp, Set.indicator_of_notMem (show g ∉ {g | ¬ Function.Injective g} from hg)]
-            simp
-        rw [h1]
-        exact ih
-      · rw [PMF.toOuterMeasure_bind_apply]
-        calc ∑' g, (uniform (Fin m → α)) g *
-              ((uniform α).map fun x => (g, x)).toOuterMeasure
-                {p : (Fin m → α) × α | p.2 ∈ Set.range p.1}
-            ≤ ∑' g, (uniform (Fin m → α)) g * ((m : ℝ≥0∞) / Fintype.card α) := by
-              refine ENNReal.tsum_le_tsum fun g => ?_
-              rw [PMF.toOuterMeasure_map_apply]
-              have hpre : ((fun x => (g, x)) ⁻¹'
-                  {p : (Fin m → α) × α | p.2 ∈ Set.range p.1}) = Set.range g := rfl
-              rw [hpre, uniform_apply_set]
-              have hcard : (Set.range g).ncard ≤ m := by
-                classical
-                have h1 : Set.range g = (Finset.univ.image g : Set α) := by
-                  ext x; simp
-                rw [h1, Set.ncard_coe_finset]
-                exact Finset.card_image_le.trans (by simp)
-              gcongr
-          _ = (m : ℝ≥0∞) / Fintype.card α := by
-              rw [ENNReal.tsum_mul_right, (uniform (Fin m → α)).tsum_coe, one_mul]
+        · exact Fin.lastCases (fun _ => rfl) (fun j' hij => (hmem ⟨j', hij.symm⟩).elim) j
+        · exact Fin.lastCases (fun hij => (hmem ⟨i', hij⟩).elim)
+            (fun j' hij => congrArg Fin.castSucc (hinit hij)) j
+      · exact Or.inl hinit
     calc (uniform (Fin (m + 1) → α)).toOuterMeasure {f | ¬ Function.Injective f}
-        ≤ (uniform (Fin (m + 1) → α)).toOuterMeasure
-            ((fun f => (Fin.init f, f (Fin.last m))) ⁻¹'
-              ({p : (Fin m → α) × α | ¬ Function.Injective p.1} ∪
-               {p : (Fin m → α) × α | p.2 ∈ Set.range p.1})) :=
-          (uniform (Fin (m + 1) → α)).toOuterMeasure.mono hsub
-      _ = ((uniform (Fin (m + 1) → α)).map
-            (fun f => (Fin.init f, f (Fin.last m)))).toOuterMeasure _ :=
-          (PMF.toOuterMeasure_map_apply ..).symm
-      _ ≤ ((m.choose 2 : ℕ) : ℝ≥0∞) / Fintype.card α + (m : ℝ≥0∞) / Fintype.card α := hmap
+        ≤ ((uniform (Fin (m + 1) → α)).map
+            (fun f => (Fin.init f, f (Fin.last m)))).toOuterMeasure _ := by
+          rw [PMF.toOuterMeasure_map_apply]
+          exact (uniform (Fin (m + 1) → α)).toOuterMeasure.mono hsub
+      _ ≤ ((m.choose 2 : ℕ) : ℝ≥0∞) / Fintype.card α + (m : ℝ≥0∞) / Fintype.card α := by
+          rw [uniform_fin_succ_split (M := m) (α := α)]
+          refine (MeasureTheory.measure_union_le _ _).trans (add_le_add ?_ ?_)
+          · rw [PMF.toOuterMeasure_bind_apply]
+            have h1 : ∑' g, (uniform (Fin m → α)) g *
+                ((uniform α).map fun x => (g, x)).toOuterMeasure
+                  {p : (Fin m → α) × α | ¬ Function.Injective p.1} =
+                (uniform (Fin m → α)).toOuterMeasure {g | ¬ Function.Injective g} := by
+              rw [PMF.toOuterMeasure_apply]; refine tsum_congr fun g => ?_
+              rw [PMF.toOuterMeasure_map_apply]
+              by_cases hg : ¬ Function.Injective g
+              · simp [hg, show (fun x : α => (g, x)) ⁻¹'
+                    {p : (Fin m → α) × α | ¬ Function.Injective p.1} = Set.univ by ext; simp [hg],
+                  (PMF.toOuterMeasure_apply_eq_one_iff _ _).mpr (Set.subset_univ _)]
+              · simp [hg, show (fun x : α => (g, x)) ⁻¹'
+                    {p : (Fin m → α) × α | ¬ Function.Injective p.1} = ∅ by ext; simp [hg]]
+            exact h1.le.trans ih
+          · rw [PMF.toOuterMeasure_bind_apply]
+            have hle : ∑' g, (uniform (Fin m → α)) g *
+                ((uniform α).map fun x => (g, x)).toOuterMeasure
+                  {p : (Fin m → α) × α | p.2 ∈ Set.range p.1} ≤
+                ∑' g, (uniform (Fin m → α)) g * ((m : ℝ≥0∞) / Fintype.card α) :=
+              ENNReal.tsum_le_tsum fun g => by
+                rw [PMF.toOuterMeasure_map_apply]
+                change (uniform (Fin m → α)) g * (uniform α).toOuterMeasure (Set.range g) ≤ _
+                rw [uniform_apply_set]
+                have hcard : (Set.range g).ncard ≤ m := by
+                  classical
+                  rw [show Set.range g = (Finset.univ.image g : Set α) by ext; simp,
+                    Set.ncard_coe_finset]
+                  exact Finset.card_image_le.trans (by simp)
+                gcongr
+            exact hle.trans_eq (pmf_tsum_mul_const _ _)
       _ = (((m + 1).choose 2 : ℕ) : ℝ≥0∞) / Fintype.card α := by
           rw [← ENNReal.add_div, Nat.choose_succ_succ, Nat.choose_one_right, add_comm]
           simp [Nat.cast_add]
@@ -263,6 +248,56 @@ section RunRandomExtras
 variable {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι] [Fintype ι]
   [∀ i, DecidableEq (spec.domain i)] [∀ i, Fintype (spec.range i)]
   [∀ i, Nonempty (spec.range i)] {α : Type*}
+
+omit [Fintype ι] [∀ i, Fintype (spec.range i)] [∀ i, Nonempty (spec.range i)] in
+private theorem dlookup_append_eq (l₁ l₂ : spec.Log) (x : spec.Query) :
+    (l₁ ++ l₂).dlookup x = match l₁.dlookup x with | some r => some r | none => l₂.dlookup x := by
+  induction l₁ with
+  | nil => rfl
+  | cons e rest ih =>
+    obtain ⟨k, v⟩ := e
+    by_cases hxk : x = k
+    · subst hxk; simp [List.dlookup_cons_eq]
+    · simp only [List.cons_append, List.dlookup, Ne.symm hxk, ↓reduceDIte]; exact ih
+
+omit [Fintype ι] in
+private theorem runRandom_query_step {i : ι} {t : spec.domain i}
+    {k : spec.range i → MultiOracleComp spec α} {log log' : spec.Log} {a : α}
+    (h : (a, log') ∈ ((MultiOracleComp.query i t k).runRandom log).support) :
+    ∃ r l1, (a, log') ∈ ((k r).runRandom l1).support ∧
+      ⟨⟨i, t⟩, r⟩ ∈ l1 ∧ log ⊆ l1 ∧ (∀ e ∈ l1, e ∈ log ∨ e = ⟨⟨i, t⟩, r⟩) := by
+  rw [MultiOracleComp.runRandom] at h
+  cases hlook : log.dlookup ⟨i, t⟩ with
+  | some r =>
+    rw [hlook] at h
+    exact ⟨r, log, h, List.of_mem_dlookup hlook, List.Subset.refl _, fun _ he => Or.inl he⟩
+  | none =>
+    rw [hlook] at h
+    obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+    exact ⟨r, ⟨⟨i, t⟩, r⟩ :: log, hr, List.mem_cons_self,
+      List.subset_cons_self _ _, fun _ he => (List.mem_cons.mp he).symm⟩
+
+omit [Fintype ι] in
+private theorem dlookup_of_runRandom_support {C : MultiOracleComp spec α}
+    {log log' : spec.Log} {a : α} (h : (a, log') ∈ (C.runRandom log).support)
+    {k : spec.Query} {v : spec.range k.1} (hl : log.dlookup k = some v) :
+    log'.dlookup k = some v := by
+  induction C generalizing log with
+  | pure _ => exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2 ▸ hl
+  | query i t fn ih =>
+    rw [MultiOracleComp.runRandom] at h
+    split at h
+    · exact ih _ h hl
+    · rename_i hnone
+      obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+      have hne : k ≠ ⟨i, t⟩ := by rintro rfl; rw [hnone] at hl; cases hl
+      exact ih r hr (by simp only [List.dlookup, Ne.symm hne, ↓reduceDIte]; exact hl)
+
+omit [DecidableEq ι] [Fintype ι] [∀ i, DecidableEq (spec.domain i)]
+  [∀ i, Fintype (spec.range i)] [∀ i, Nonempty (spec.range i)] in
+private theorem hasCollision_mono {i : ι} {l₁ l₂ : spec.Log}
+    (hsub : l₁ ⊆ l₂) (h : l₁.HasCollision i) : l₂.HasCollision i :=
+  let ⟨x, y, r, hne, hx, hy⟩ := h; ⟨x, y, r, hne, hsub hx, hsub hy⟩
 
 omit [Fintype ι] in
 /-- Identical-until-bad coupling on newly queried keys `Q`: if `log₀` and `log₁` agree outside `K`
@@ -277,78 +312,36 @@ theorem runRandom_identical_until_bad_keys_le {A : MultiOracleComp spec α}
       (A.runRandom log₁).toOuterMeasure {y | ∃ x ∈ K, x ∈ y.2.keys} := by
   induction A generalizing log₀ log₁ with
   | pure a =>
-    have hnot : (a, log₀) ∉ {y : α × spec.Log | ∃ x ∈ Q, x ∈ y.2.keys} := by
-      rintro ⟨x, hx, hmem⟩
-      exact hQ0 x hx hmem
+    have hnot : (a, log₀) ∉ {y : α × spec.Log | ∃ x ∈ Q, x ∈ y.2.keys} :=
+      fun ⟨x, hx, hm⟩ => hQ0 x hx hm
     rw [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply, ite_eq_right hnot]
     exact zero_le
   | query i t k ih =>
+    have hmem_one (S : Set spec.Query) (hS : (⟨i, t⟩ : spec.Query) ∈ S) :
+        ((MultiOracleComp.query i t k).runRandom log₁).toOuterMeasure
+          {y | ∃ x ∈ S, x ∈ y.2.keys} = 1 := by
+      rw [PMF.toOuterMeasure_apply_eq_one_iff]
+      rintro ⟨a, log'⟩ hsupp
+      obtain ⟨r, l1, h1, hrm, hsub, -⟩ := runRandom_query_step hsupp
+      exact ⟨⟨i, t⟩, hS, List.mem_keys_of_mem (runRandom_log_subset h1 hrm)⟩
     by_cases hK : (⟨i, t⟩ : spec.Query) ∈ K
-    · have hone : ((MultiOracleComp.query i t k).runRandom log₁).toOuterMeasure
-          {y | ∃ x ∈ K, x ∈ y.2.keys} = 1 := by
-        rw [PMF.toOuterMeasure_apply_eq_one_iff]
-        rintro ⟨a, log'⟩ hsupp
-        refine ⟨⟨i, t⟩, hK, ?_⟩
-        rw [MultiOracleComp.runRandom] at hsupp
-        split at hsupp
-        · rename_i r hr
-          exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hr))
-        · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-          exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
-      rw [hone]
-      exact (unified_pmf_le_one _ _).trans le_add_self
+    · rw [hmem_one K hK]; exact (pmf_toOuterMeasure_le_one _ _).trans le_add_self
     · by_cases hQ : (⟨i, t⟩ : spec.Query) ∈ Q
-      · have hone : ((MultiOracleComp.query i t k).runRandom log₁).toOuterMeasure
-            {y | ∃ x ∈ Q, x ∈ y.2.keys} = 1 := by
-          rw [PMF.toOuterMeasure_apply_eq_one_iff]
-          rintro ⟨a, log'⟩ hsupp
-          refine ⟨⟨i, t⟩, hQ, ?_⟩
-          rw [MultiOracleComp.runRandom] at hsupp
-          split at hsupp
-          · rename_i r hr
-            exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hr))
-          · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-            exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
-        rw [hone]
-        exact (unified_pmf_le_one _ _).trans (le_add_right le_rfl)
-      · have hlook := hagree ⟨i, t⟩ hK
-        simp only [MultiOracleComp.runRandom]
-        rw [hlook]
-        cases h : log₁.dlookup ⟨i, t⟩ with
+      · rw [hmem_one Q hQ]; exact (pmf_toOuterMeasure_le_one _ _).trans (le_add_right le_rfl)
+      · simp only [MultiOracleComp.runRandom]; rw [hagree ⟨i, t⟩ hK]
+        cases log₁.dlookup ⟨i, t⟩ with
         | some r => exact ih r hagree hQ0 hQ1
         | none =>
-          have hagree' (r : spec.range i) : ∀ x, x ∉ K →
-              (⟨⟨i, t⟩, r⟩ :: log₀).dlookup x = (⟨⟨i, t⟩, r⟩ :: log₁).dlookup x := by
-            intro x hx
-            by_cases hxt : x = ⟨i, t⟩
+          rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply,
+            PMF.toOuterMeasure_bind_apply, ← ENNReal.tsum_add]
+          refine ENNReal.tsum_le_tsum fun r => ?_
+          rw [← mul_add]
+          refine mul_le_mul_right (ih r (fun x hx => ?_) ?_ ?_) _
+          · by_cases hxt : x = ⟨i, t⟩
             · subst hxt; simp
             · simp [List.dlookup, hagree x hx]
-          have hQ0' (r : spec.range i) : ∀ x ∈ Q, x ∉ (⟨⟨i, t⟩, r⟩ :: log₀).keys := by
-            intro x hx hmem
-            rcases List.mem_cons.mp hmem with rfl | hmem'
-            · exact hQ hx
-            · exact hQ0 x hx hmem'
-          have hQ1' (r : spec.range i) : ∀ x ∈ Q, x ∉ (⟨⟨i, t⟩, r⟩ :: log₁).keys := by
-            intro x hx hmem
-            rcases List.mem_cons.mp hmem with rfl | hmem'
-            · exact hQ hx
-            · exact hQ1 x hx hmem'
-          set U := uniform (spec.range i)
-          calc (U.bind fun r => (k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₀)).toOuterMeasure
-                {y | ∃ x ∈ Q, x ∈ y.2.keys}
-              = ∑' r, U r * ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₀)).toOuterMeasure
-                  {y | ∃ x ∈ Q, x ∈ y.2.keys} := PMF.toOuterMeasure_bind_apply ..
-            _ ≤ ∑' r, (U r * ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₁)).toOuterMeasure
-                    {y | ∃ x ∈ Q, x ∈ y.2.keys} +
-                  U r * ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₁)).toOuterMeasure
-                    {y | ∃ x ∈ K, x ∈ y.2.keys}) := by
-                refine ENNReal.tsum_le_tsum fun r => ?_
-                rw [← mul_add]
-                have hs := ih r (hagree' r) (hQ0' r) (hQ1' r)
-                gcongr
-            _ = _ := by
-                rw [ENNReal.tsum_add, ← PMF.toOuterMeasure_bind_apply,
-                  ← PMF.toOuterMeasure_bind_apply]
+          · intro x hx hm; exact (List.mem_cons.mp hm).elim (fun h => hQ (by simpa [h] using hx)) (hQ0 x hx)
+          · intro x hx hm; exact (List.mem_cons.mp hm).elim (fun h => hQ (by simpa [h] using hx)) (hQ1 x hx)
 
 /-- Birthday collision bound from a duplicate-free initial log `log` containing no collision of
 oracle `i`: running a computation with budget `q` from `log` produces a collision of oracle `i`
@@ -358,7 +351,7 @@ theorem runRandom_collision_prob_le_of_init {A : MultiOracleComp spec α} {q : �
     (hno : ¬ log.HasCollision i) :
     (A.runRandom log).toOuterMeasure {y | y.2.HasCollision i} ≤
       ((log.count i + q i).choose 2 : ℝ≥0∞) / Fintype.card (spec.range i) := by
-  let bad : (l : spec.Log) → (x : spec.Query) → Set (spec.range x.1) :=
+  let bad : spec.Log → (x : spec.Query) → Set (spec.range x.1) :=
     fun l x => {r | ∃ h : x.1 = i, (h ▸ r) ∈ l.answers i}
   let ε : ι → ℕ → ℝ≥0∞ := fun j n => if j = i then (n : ℝ≥0∞) / Fintype.card (spec.range j) else 0
   have hbad (l : spec.Log) (x : spec.Query) :
@@ -366,16 +359,11 @@ theorem runRandom_collision_prob_le_of_init {A : MultiOracleComp spec α} {q : �
     obtain ⟨j, t⟩ := x
     by_cases hj : j = i
     · subst hj
-      have hset : bad l ⟨j, t⟩ = l.answers j := Set.ext fun r => by simp [bad]
-      rw [hset, uniform_apply_set]
-      simp only [ε, ↓reduceIte]
-      gcongr
-      exact_mod_cast l.ncard_answers_le j
+      rw [show bad l ⟨j, t⟩ = l.answers j by ext; simp [bad], uniform_apply_set]
+      simp only [ε, ↓reduceIte]; gcongr; exact_mod_cast l.ncard_answers_le j
     · simp [bad, ε, hj]
   have hlogNo : ¬ log.Hits bad := by
-    intro hhit
-    apply hno
-    clear hno
+    intro hhit; apply hno; clear hno
     induction log with
     | nil => cases hhit
     | cons e rest ih =>
@@ -383,10 +371,8 @@ theorem runRandom_collision_prob_le_of_init {A : MultiOracleComp spec α} {q : �
       obtain ⟨hnotmem, hndRest⟩ := List.nodupKeys_cons.mp hnodup
       rcases hhit with ⟨hj, y, hy⟩ | hrest
       · subst hj
-        have hxy : x ≠ y := by
-          rintro rfl
-          exact hnotmem (List.mem_keys_of_mem hy)
-        exact ⟨x, y, r, hxy, List.mem_cons_self, List.mem_cons_of_mem _ hy⟩
+        exact ⟨x, y, r, fun h => hnotmem (h ▸ List.mem_keys_of_mem hy),
+          List.mem_cons_self, List.mem_cons_of_mem _ hy⟩
       · obtain ⟨x', y', r', hne, hx', hy'⟩ := ih hndRest hrest
         exact ⟨x', y', r', hne, List.mem_cons_of_mem _ hx', List.mem_cons_of_mem _ hy'⟩
   have hhits (l : spec.Log) (h : l.HasCollision i) : l.Hits bad := by
@@ -407,13 +393,11 @@ theorem runRandom_collision_prob_le_of_init {A : MultiOracleComp spec α} {q : �
     _ = ∑ n ∈ range (q i), ((log.count i + n : ℕ) : ℝ≥0∞) / Fintype.card (spec.range i) := by
         simp [ε, sum_ite_irrel]
     _ ≤ ((log.count i + q i).choose 2 : ℝ≥0∞) / Fintype.card (spec.range i) := by
-        simp_rw [div_eq_mul_inv]
-        rw [← sum_mul, ← Nat.cast_sum]
-        gcongr
-        exact_mod_cast (show ∑ n ∈ range (q i), (log.count i + n) ≤ (log.count i + q i).choose 2 by
-          have hsum : ∑ n ∈ range (log.count i + q i), n = (log.count i + q i).choose 2 := by
-            rw [sum_range_id, Nat.choose_two_right]
-          rw [← hsum, sum_range_add]
+        simp_rw [div_eq_mul_inv]; rw [← sum_mul, ← Nat.cast_sum]; gcongr
+        exact_mod_cast (by
+          rw [← (by rw [sum_range_id, Nat.choose_two_right] :
+                ∑ n ∈ range (log.count i + q i), n = (log.count i + q i).choose 2),
+            sum_range_add]
           exact Nat.le_add_left _ _)
 
 /-- Target-hit bound for a single oracle `i`: starting from a log containing no `i` entries, a
@@ -424,17 +408,14 @@ theorem runRandom_single_target_hit_prob_le {A : MultiOracleComp spec α} {q : �
     (hzero : ∀ t, ⟨⟨i, t⟩, target⟩ ∉ log) :
     (A.runRandom log).toOuterMeasure {y | ∃ t, ⟨⟨i, t⟩, target⟩ ∈ y.2} ≤
       (q i : ℝ≥0∞) / Fintype.card (spec.range i) := by
-  let bad : (l : spec.Log) → (x : spec.Query) → Set (spec.range x.1) :=
+  let bad : spec.Log → (x : spec.Query) → Set (spec.range x.1) :=
     fun _ x => {r | ∃ h : x.1 = i, (h ▸ r) = target}
   let ε : ι → ℕ → ℝ≥0∞ := fun j _ => if j = i then (1 : ℝ≥0∞) / Fintype.card (spec.range j) else 0
   have hbad (l : spec.Log) (x : spec.Query) :
       (uniform (spec.range x.1)).toOuterMeasure (bad l x) ≤ ε x.1 (l.count x.1) := by
     obtain ⟨j, t⟩ := x
     by_cases hj : j = i
-    · subst hj
-      have hset : bad l ⟨j, t⟩ = {target} := Set.ext fun r => by simp [bad]
-      rw [hset, uniform_apply_set]
-      simp [ε]
+    · subst hj; rw [show bad l ⟨j, t⟩ = {target} by ext; simp [bad], uniform_apply_set]; simp [ε]
     · simp [bad, ε, hj]
   have hlogNo : ¬ log.Hits bad := by
     induction log with
@@ -442,17 +423,15 @@ theorem runRandom_single_target_hit_prob_le {A : MultiOracleComp spec α} {q : �
     | cons e rest ih =>
       obtain ⟨⟨j, x⟩, r⟩ := e
       rintro (⟨hj, hr⟩ | hrest)
-      · subst hj; subst hr
-        exact hzero x List.mem_cons_self
+      · subst hj; subst hr; exact hzero x List.mem_cons_self
       · exact ih (fun t ht => hzero t (List.mem_cons_of_mem _ ht)) hrest
   have hhits (l : spec.Log) (h : ∃ t, ⟨⟨i, t⟩, target⟩ ∈ l) : l.Hits bad := by
     induction l with
     | nil => obtain ⟨_, ht⟩ := h; cases ht
     | cons e rest ih =>
       obtain ⟨t, ht⟩ := h
-      rcases List.mem_cons.mp ht with rfl | ht'
-      · exact Or.inl ⟨rfl, rfl⟩
-      · exact Or.inr (ih ⟨t, ht'⟩)
+      exact (List.mem_cons.mp ht).elim (fun h => by subst h; exact Or.inl ⟨rfl, rfl⟩)
+        (fun ht' => Or.inr (ih ⟨t, ht'⟩))
   calc (A.runRandom log).toOuterMeasure {y | ∃ t, ⟨⟨i, t⟩, target⟩ ∈ y.2}
       ≤ (A.runRandom log).toOuterMeasure {y | y.2.Hits bad} :=
         (A.runRandom log).toOuterMeasure.mono fun y hy => hhits y.2 hy
@@ -540,9 +519,7 @@ theorem initLog01_outside_badKeys {T : XiphosTypes} {M : ℕ} (diversifiers : Fi
   intro hmem
   obtain ⟨e, he, hxe⟩ := List.mem_map.mp hmem
   obtain ⟨j, -, rfl⟩ := List.mem_map.mp he
-  apply hx
-  left
-  exact ⟨diversifiers j, hxe.symm⟩
+  exact hx (Or.inl ⟨diversifiers j, hxe.symm⟩)
 
 /-- Per-oracle query budget for `toGame01Comp` derived from `(qRO, qD)`. -/
 def game01Budget (qRO : XiphosOracleId → ℕ) (qD : ℕ) : XiphosOracleId → ℕ
@@ -585,6 +562,17 @@ def simDecapUnitBudget : XiphosOracleId → ℕ
   | .H_ct | .H_ss | .H_KDF => 1
   | _ => 0
 
+private theorem pure_checkNote_qb {T : XiphosTypes} (alg : XiphosAlg T)
+    (ivkC : T.ClassicalIvk) (epk : T.Epk) (pt : T.Plaintext) (p : Prop) [Decidable p] :
+    (if p then match alg.checkNote ivkC epk pt with
+        | none => MultiOracleComp.pure (spec := xiphosOracleSpec T) U12Outcome.botStage2
+        | some n => MultiOracleComp.pure (spec := xiphosOracleSpec T) (U12Outcome.note n)
+      else MultiOracleComp.pure (spec := xiphosOracleSpec T) U12Outcome.botStage1).QueryBound
+      (fun _ => 0) := by
+  split_ifs
+  · cases alg.checkNote ivkC epk pt <;> exact MultiOracleComp.QueryBound.pure _ _
+  · exact MultiOracleComp.QueryBound.pure _ _
+
 /-- `decapU12Game1Suffix` makes at most 1 query to `H_div`, `H_pk`, and `H_FO`. -/
 theorem decapU12Game1Suffix_queryBound {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
@@ -593,23 +581,15 @@ theorem decapU12Game1Suffix_queryBound {T : XiphosTypes} {M : ℕ} (alg : Xiphos
       (fun i => match i with | .H_div | .H_pk | .H_FO => 1 | _ => 0) := by
   dsimp only [decapU12Game1Suffix]
   cases findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
-  | some jh =>
-    refine (MultiOracleComp.QueryBound.query fun pkhJ =>
-      MultiOracleComp.QueryBound.query fun rPrime =>
-        by split_ifs
-           · cases alg.checkNote ivkC q.epk pt <;>
-               exact MultiOracleComp.QueryBound.pure _ (fun _ => 0)
-           · exact MultiOracleComp.QueryBound.pure _ (fun _ => 0)).mono fun j => ?_
-    cases j <;> simp [Function.update]
+  | some _ =>
+    refine (MultiOracleComp.QueryBound.query fun _ =>
+      MultiOracleComp.QueryBound.query fun _ => pure_checkNote_qb alg ivkC q.epk pt _).mono
+      fun j => by cases j <;> simp [Function.update]
   | none =>
-    refine (MultiOracleComp.QueryBound.query fun rhoD =>
-      MultiOracleComp.QueryBound.query fun pkhD =>
-        MultiOracleComp.QueryBound.query fun rPrime =>
-          by split_ifs
-             · cases alg.checkNote ivkC q.epk pt <;>
-                 exact MultiOracleComp.QueryBound.pure _ (fun _ => 0)
-             · exact MultiOracleComp.QueryBound.pure _ (fun _ => 0)).mono fun j => ?_
-    cases j <;> simp [Function.update]
+    refine (MultiOracleComp.QueryBound.query fun _ =>
+      MultiOracleComp.QueryBound.query fun _ =>
+        MultiOracleComp.QueryBound.query fun _ => pure_checkNote_qb alg ivkC q.epk pt _).mono
+      fun j => by cases j <;> simp [Function.update]
 
 /-- `decapU12Game1Comp` satisfies `QueryBound decap1UnitBudget`. -/
 theorem decapU12Game1Comp_queryBound {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
@@ -618,13 +598,13 @@ theorem decapU12Game1Comp_queryBound {T : XiphosTypes} {M : ℕ} (alg : XiphosAl
     (decapU12Game1Comp alg s pubKeys unpubSeed ivkC q).QueryBound decap1UnitBudget := by
   dsimp only [decapU12Game1Comp]
   let qsuf : XiphosOracleId → ℕ := fun i => match i with | .H_div | .H_pk | .H_FO => 1 | _ => 0
-  refine (MultiOracleComp.QueryBound.query fun cth =>
-    MultiOracleComp.QueryBound.query fun ssX =>
-      MultiOracleComp.QueryBound.query (q := qsuf) fun kEnc => ?_).mono fun j => ?_
-  · cases alg.aeadDecrypt kEnc q.aeadCt with
-    | none => exact MultiOracleComp.QueryBound.pure _ qsuf
-    | some pt => exact decapU12Game1Suffix_queryBound alg s pubKeys unpubSeed ivkC q _ pt
-  · cases j <;> simp [Function.update, decap1UnitBudget, qsuf]
+  refine (MultiOracleComp.QueryBound.query fun _ =>
+    MultiOracleComp.QueryBound.query fun _ =>
+      MultiOracleComp.QueryBound.query (q := qsuf) fun kEnc => by
+        cases alg.aeadDecrypt kEnc q.aeadCt with
+        | none => exact MultiOracleComp.QueryBound.pure _ qsuf
+        | some pt => exact decapU12Game1Suffix_queryBound alg s pubKeys unpubSeed ivkC q _ pt).mono
+    fun j => by cases j <;> simp [Function.update, decap1UnitBudget, qsuf]
 
 /-- `compileCcaGame1` satisfies `QueryBound (ccaGame1Budget qRO qD)` whenever `A` satisfies
 `CcaQueryBound A qRO qD`. -/
@@ -636,17 +616,16 @@ theorem compileCcaGame1_queryBound {T : XiphosTypes} {M : ℕ} {α : Type} (alg 
     (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge A).QueryBound
       (ccaGame1Budget qRO qD) := by
   induction hq with
-  | pure a qRO qD => exact MultiOracleComp.QueryBound.pure a _
-  | @roQuery i t k qRO qD _ ih =>
-    refine (MultiOracleComp.QueryBound.query fun r => ih r).mono fun j => ?_
-    cases i <;> cases j <;> simp [Function.update, ccaGame1Budget]
-  | @decQuery dq k qRO qD _ ih =>
+  | pure a _ _ => exact MultiOracleComp.QueryBound.pure a _
+  | @roQuery i _ _ _ _ _ ih =>
+    exact (MultiOracleComp.QueryBound.query ih).mono fun j => by
+      cases i <;> cases j <;> simp [Function.update, ccaGame1Budget]
+  | @decQuery dq _ _ _ _ ih =>
     dsimp only [compileCcaGame1]
     split_ifs
-    · refine (ih .botStage1).mono fun j => ?_
-      cases j <;> simp [ccaGame1Budget]
-    · refine ((decapU12Game1Comp_queryBound alg s pubKeys unpubSeed ivkC dq).bind ih).mono fun j => ?_
-      cases j <;> simp [decap1UnitBudget, ccaGame1Budget] <;> omega
+    · exact (ih .botStage1).mono fun j => by cases j <;> simp [ccaGame1Budget]
+    · exact ((decapU12Game1Comp_queryBound alg s pubKeys unpubSeed ivkC dq).bind ih).mono
+        fun j => by cases j <;> simp [decap1UnitBudget, ccaGame1Budget] <;> omega
 
 /-- Computable Game 0 → Game 1 adapter wiring `UnifiedCcaAdversary A` into
 `Game01.game01_hop_prob_le`. Performs the five challenge RO evaluations (`H_pk`, `H_FO`, `H_ct`,
@@ -679,13 +658,13 @@ theorem toGame01Comp_queryBound {T : XiphosTypes} {Sample CtU CtMask CtTag : Typ
     (mStar : T.Msg) (b : Bool) (A : UnifiedCcaAdversary T M) :
     (toGame01Comp ucfg s rho unpubSeed mStar b A).QueryBound (game01Budget A.qRO A.qD) := by
   dsimp only [toGame01Comp]
-  refine (MultiOracleComp.QueryBound.query fun pkhStar =>
-    MultiOracleComp.QueryBound.query fun rStar =>
-    MultiOracleComp.QueryBound.query fun cthStar =>
-    MultiOracleComp.QueryBound.query fun ssStar =>
-    MultiOracleComp.QueryBound.query fun kStar =>
-      compileCcaGame1_queryBound _ _ _ _ _ _ (A.queryBound _)).mono fun j => ?_
-  cases j <;> simp [Function.update, game01Budget, ccaGame1Budget]
+  refine (MultiOracleComp.QueryBound.query fun _ =>
+    MultiOracleComp.QueryBound.query fun _ =>
+    MultiOracleComp.QueryBound.query fun _ =>
+    MultiOracleComp.QueryBound.query fun _ =>
+    MultiOracleComp.QueryBound.query fun _ =>
+      compileCcaGame1_queryBound _ _ _ _ _ _ (A.queryBound _)).mono fun j => by
+    cases j <;> simp [Function.update, game01Budget, ccaGame1Budget]
 
 /-- Computable Game 1 → Game 2 adapter extracting the `CcaAdversary` fed to
 `Game12.game12_hop_prob_le` / `u12_zero_s_leakage_prob_le`. -/
@@ -719,8 +698,8 @@ theorem queryPubPkhFin_queryBound {T : XiphosTypes} :
     refine (MultiOracleComp.QueryBound.query fun (pkhLast : T.PkHash) =>
       (queryPubPkhFin_queryBound m (Fin.init pks)).bind fun pkhInit =>
         MultiOracleComp.QueryBound.pure (α := Fin (m + 1) → T.PkHash)
-          (Fin.snoc (α := fun _ => T.PkHash) pkhInit pkhLast) (fun _ => 0)).mono fun j => ?_
-    cases j <;> simp [Function.update]
+          (Fin.snoc (α := fun _ => T.PkHash) pkhInit pkhLast) (fun _ => 0)).mono
+      fun j => by cases j <;> simp [Function.update]
 
 /-- `simDecapU12Comp` satisfies `QueryBound simDecapUnitBudget`. -/
 theorem simDecapU12Comp_queryBound {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
@@ -731,18 +710,14 @@ theorem simDecapU12Comp_queryBound {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg 
   dsimp only [simDecapU12Comp]
   cases findRecordedFo? alg pubKeys pubPkh q.ctX advFoLog with
   | none => exact MultiOracleComp.QueryBound.pure _ _
-  | some p =>
-    refine (MultiOracleComp.QueryBound.query fun cth =>
-      MultiOracleComp.QueryBound.query fun ssX =>
-        MultiOracleComp.QueryBound.query (q := fun _ => 0) fun kEnc => ?_).mono fun j => ?_
-    · cases alg.aeadDecrypt kEnc q.aeadCt with
-      | none => exact MultiOracleComp.QueryBound.pure _ _
-      | some pt =>
-        dsimp only
-        split_ifs
-        · cases alg.checkNote ivkC q.epk pt <;> exact MultiOracleComp.QueryBound.pure _ _
-        · exact MultiOracleComp.QueryBound.pure _ _
-    · cases j <;> simp [Function.update, simDecapUnitBudget]
+  | some _ =>
+    refine (MultiOracleComp.QueryBound.query fun _ =>
+      MultiOracleComp.QueryBound.query fun _ =>
+      MultiOracleComp.QueryBound.query (q := fun _ => 0) fun kEnc => by
+        cases alg.aeadDecrypt kEnc q.aeadCt with
+        | none => exact MultiOracleComp.QueryBound.pure _ _
+        | some pt => exact pure_checkNote_qb alg ivkC q.epk pt _).mono
+      fun j => by cases j <;> simp [Function.update, simDecapUnitBudget]
 
 /-- `compileCcaGame2` makes at most `qRO .H_ct + qD`, `qRO .H_ss + qD`, `qRO .H_KDF + qD` queries
 to `H_ct, H_ss, H_KDF` and at most `qRO` to `H_div, H_fb, H_pk, H_FO`. -/
@@ -754,25 +729,23 @@ theorem compileCcaGame2_queryBound {T : XiphosTypes} {M : ℕ} {α : Type} (alg 
     (compileCcaGame2 alg pubKeys pubPkh ivkC challenge A advFoLog).QueryBound
       (game2Budget 0 qRO qD) := by
   induction hq generalizing advFoLog with
-  | pure a qRO qD => exact MultiOracleComp.QueryBound.pure a _
-  | @roQuery i t k qRO qD _ ih =>
+  | pure a _ _ => exact MultiOracleComp.QueryBound.pure a _
+  | @roQuery i t _ _ _ _ ih =>
     cases i with
     | H_FO =>
       obtain ⟨m, pkh⟩ := t
-      refine (MultiOracleComp.QueryBound.query fun r => ih r ((m, pkh, r) :: advFoLog)).mono fun j => ?_
-      cases j <;> simp [Function.update, game2Budget]
+      exact (MultiOracleComp.QueryBound.query fun r => ih r ((m, pkh, r) :: advFoLog)).mono
+        fun j => by cases j <;> simp [Function.update, game2Budget]
     | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF =>
-      all_goals
-        refine (MultiOracleComp.QueryBound.query fun r => ih r advFoLog).mono fun j => ?_
-        cases j <;> simp [Function.update, game2Budget]
-  | @decQuery dq k qRO qD _ ih =>
+      exact (MultiOracleComp.QueryBound.query fun r => ih r advFoLog).mono
+        fun j => by cases j <;> simp [Function.update, game2Budget]
+  | @decQuery dq _ _ _ _ ih =>
     dsimp only [compileCcaGame2]
     split_ifs
-    · refine (ih .botStage1 advFoLog).mono fun j => ?_
-      cases j <;> simp [game2Budget]
-    · refine ((simDecapU12Comp_queryBound alg pubKeys pubPkh ivkC advFoLog dq).bind
-        (fun out => ih out advFoLog)).mono fun j => ?_
-      cases j <;> simp [simDecapUnitBudget, game2Budget] <;> omega
+    · exact (ih .botStage1 advFoLog).mono fun j => by cases j <;> simp [game2Budget]
+    · exact ((simDecapU12Comp_queryBound alg pubKeys pubPkh ivkC advFoLog dq).bind
+        fun out => ih out advFoLog).mono
+        fun j => by cases j <;> simp [simDecapUnitBudget, game2Budget] <;> omega
 
 /-- Computable Game 2 computation wiring `UnifiedCcaAdversary A` into `Game234`: first queries
 `H_pk` on all `M` published keys to build `pubPkh`, then executes `compileCcaGame2` (zero access
@@ -789,10 +762,9 @@ theorem toGame2Comp_queryBound {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (A : UnifiedCcaAdversary T M) (view : PublicView T M) :
     (toGame2Comp alg A view).QueryBound (game2Budget M A.qRO A.qD) := by
   dsimp only [toGame2Comp]
-  refine ((queryPubPkhFin_queryBound M view.pubKeys).bind fun pubPkh =>
+  exact ((queryPubPkhFin_queryBound M view.pubKeys).bind fun pubPkh =>
     compileCcaGame2_queryBound alg _ pubPkh view.ivkC view.challenge (A.queryBound view) []).mono
-    fun j => ?_
-  cases j <;> simp [game2Budget]
+    fun j => by cases j <;> simp [game2Budget]
 
 /-- Computable Game 2 → Game 3 → Game 4 adapter producing a `Game2Adversary T M` from a single
 `UnifiedCcaAdversary T M`. -/
@@ -803,6 +775,14 @@ def toGame2Adversary {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
   queryBound := toGame2Comp_queryBound alg A
 
 /-! ## Challenge-ciphertext guard, forgery collector, and direct-hit detector -/
+
+/-- Update the direct challenge-message hit bit on a single random-oracle query `(i, t)`. -/
+private def chalHitUpdate {T : XiphosTypes} (mStar : T.Msg) (i : XiphosOracleId)
+    (t : (xiphosOracleSpec T).domain i) (hit : Bool) : Bool :=
+  match i, t with
+  | .H_FO, (m, _) => hit || decide (m = mStar)
+  | .H_ss, (m, _) => hit || decide (m = mStar)
+  | _, _ => hit
 
 /-- Computable wrapper answering every decryption query with `dq.ctX = challenge.ctX` directly
 with `.botStage1`. -/
@@ -849,9 +829,9 @@ theorem guardCtStarCollect_queryBound {T : XiphosTypes} (challenge : DecapQuery 
     (hq : CcaQueryBound A qRO qD) (acc : List T.AeadCt) :
     CcaQueryBound (guardCtStarCollect challenge A acc) qRO qD := by
   induction hq generalizing acc with
-  | pure a qRO qD => exact CcaQueryBound.pure _ qRO qD
+  | pure _ qRO qD => exact CcaQueryBound.pure _ qRO qD
   | roQuery _ ih => exact CcaQueryBound.roQuery fun r => ih r acc
-  | @decQuery dq k qRO qD _ ih =>
+  | @decQuery dq _ _ _ _ ih =>
     dsimp only [guardCtStarCollect]
     by_cases hct : dq.ctX = challenge.ctX
     · simp only [hct, ↓reduceIte]
@@ -890,19 +870,23 @@ def detectDirectChalHit {T : XiphosTypes} {α : Type} (mStar : T.Msg) :
   | .decQuery dq k, hit =>
     .decQuery dq fun out => detectDirectChalHit mStar (k out) hit
 
+private theorem detectDirectChalHit_roQuery {T : XiphosTypes} {α : Type} (mStar : T.Msg)
+    (i : XiphosOracleId) (t : (xiphosOracleSpec T).domain i)
+    (k : (xiphosOracleSpec T).range i → CcaAdversary T α) (hit : Bool) :
+    detectDirectChalHit mStar (.roQuery i t k) hit =
+      .roQuery i t fun r => detectDirectChalHit mStar (k r) (chalHitUpdate mStar i t hit) := by
+  cases i <;> rfl
+
 /-- `detectDirectChalHit` preserves `CcaQueryBound`. -/
 theorem detectDirectChalHit_queryBound {T : XiphosTypes} {α : Type} (mStar : T.Msg)
     {A : CcaAdversary T α} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
     (hq : CcaQueryBound A qRO qD) (hit : Bool) :
     CcaQueryBound (detectDirectChalHit mStar A hit) qRO qD := by
   induction hq generalizing hit with
-  | pure a qRO qD => exact CcaQueryBound.pure hit qRO qD
-  | @roQuery i t k qRO qD _ ih =>
-    cases i with
-    | H_FO => exact CcaQueryBound.roQuery fun r => ih r _
-    | H_ss => exact CcaQueryBound.roQuery fun ss => ih ss _
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals exact CcaQueryBound.roQuery fun r => ih r hit
+  | pure _ qRO qD => exact CcaQueryBound.pure hit qRO qD
+  | @roQuery i t k _ _ _ ih =>
+    rw [detectDirectChalHit_roQuery]
+    exact CcaQueryBound.roQuery fun r => ih r (chalHitUpdate mStar i t hit)
   | decQuery _ ih => exact CcaQueryBound.decQuery fun out => ih out hit
 
 /-! ## The five unified games (all driven by one `UnifiedCcaAdversary A`) -/
@@ -974,20 +958,14 @@ theorem unified_game01_hop_prob_le
     pmfDist (unifiedGame0Dist ucfg A b) (unifiedGame1Dist ucfg A b) ≤
       ((A.qRO .H_div + A.qD + A.qRO .H_fb : ℕ) : ℝ≥0∞) / Fintype.card T.Seed := by
   unfold unifiedGame0Dist unifiedGame1Dist
-  let B : ℝ≥0∞ := ((A.qRO .H_div + A.qD + A.qRO .H_fb : ℕ) : ℝ≥0∞) / Fintype.card T.Seed
-  refine (pmfDist_bind_le _ _ _ (fun _ => B) fun s =>
-    (pmfDist_bind_le _ _ _ (fun _ => B) fun rho =>
-      (pmfDist_bind_le _ _ _ (fun _ => B) fun unpubSeed =>
-        (pmfDist_bind_le _ _ _ (fun _ => B) fun mStar => ?_).trans
-          (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-        (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-      (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-    (by simp only [pmf_tsum_mul_const]; exact le_rfl)
+  refine pmfDist_bind_const_le _ _ _ fun s =>
+    pmfDist_bind_const_le _ _ _ fun rho =>
+      pmfDist_bind_const_le _ _ _ fun unpubSeed =>
+        pmfDist_bind_const_le _ _ _ fun mStar => ?_
   have h := game01_hop_prob_le (toGame01Comp_queryBound ucfg s rho unpubSeed mStar b A)
     (initLog01 ucfg.cfg.diversifiers rho)
     (initLog01_outside_badKeys ucfg.cfg.diversifiers rho) ({true} : Set Bool)
-  have hdist := pmfDist_le_of_outerMeasure' _ _ h.1 h.2
-  simpa [B, game01Budget, Nat.cast_add, add_assoc] using hdist
+  simpa [game01Budget, Nat.cast_add, add_assoc] using pmfDist_le_of_outerMeasure' _ _ h.1 h.2
 
 /-- **Unified Game 2 → Game 3 hop (`unified_game23_hop_prob_le`).** Directly wires
 `toGame2Adversary` into `Game234.game23_hop_prob_le` and `MLWR.mKey_listOwCpa_prob_le` (zero
@@ -1005,9 +983,9 @@ theorem unified_game23_hop_prob_le
       ((A.qRO .H_FO + A.qRO .H_ss + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Msg +
       ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret := by
   let A2 := toGame2Adversary ucfg.cfg.alg A
-  have h23 := game23_hop_prob_le ucfg.cfg A2 b
-  have how := mKey_listOwCpa_prob_le ucfg.cfg.pke (game23OwCpaAdversary ucfg.cfg A2 b)
-  refine h23.trans ((add_le_add_left how _).trans ?_)
+  refine (game23_hop_prob_le ucfg.cfg A2 b).trans
+    ((add_le_add_left (mKey_listOwCpa_prob_le ucfg.cfg.pke (game23OwCpaAdversary ucfg.cfg A2 b))
+      _).trans ?_)
   simp [A2, toGame2Adversary, game2Budget, game23OwCpaAdversary, add_assoc]
 
 /-- **Unified Game 3 → Game 4 hop (`unified_game34_hop_prob_le`).** Directly wires
@@ -1028,46 +1006,27 @@ def pkLog {T : XiphosTypes} {m : ℕ} (pks : Fin m → T.Pk) (pkhs : Fin m → T
     (xiphosOracleSpec T).Log :=
   (List.finRange m).map fun j => ⟨⟨.H_pk, pks j⟩, pkhs j⟩
 
-/-- `pkLog` has no duplicate keys whenever `pks` is injective. -/
 private theorem pkLog_nodupKeys {T : XiphosTypes} {m : ℕ} (pks : Fin m → T.Pk)
     (pkhs : Fin m → T.PkHash) (hinj : Function.Injective pks) :
     (pkLog pks pkhs).NodupKeys := by
   rw [List.NodupKeys, pkLog, List.keys, List.map_map]
-  refine List.Nodup.map ?_ (List.nodup_finRange m)
-  intro j₁ j₂ heq
-  exact hinj (eq_of_heq (Sigma.mk.inj heq).2)
+  exact List.Nodup.map (fun _ _ h => hinj (eq_of_heq (Sigma.mk.inj h).2)) (List.nodup_finRange m)
 
-/-- Lookup in `pkLog` for a key `pks j` returns `some (pkhs j)` when `pks` is injective. -/
 private theorem pkLog_dlookup_self {T : XiphosTypes} {m : ℕ} (pks : Fin m → T.Pk)
     (pkhs : Fin m → T.PkHash) (hinj : Function.Injective pks) (j : Fin m) :
     (pkLog pks pkhs).dlookup ⟨.H_pk, pks j⟩ = some (pkhs j) :=
   Option.mem_def.mp (List.mem_dlookup (pkLog_nodupKeys pks pkhs hinj)
     (List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩))
 
-/-- Lookup in `pkLog` for any query not of the form `⟨.H_pk, pks j⟩` returns `none`. -/
 private theorem pkLog_dlookup_none {T : XiphosTypes} {m : ℕ} (pks : Fin m → T.Pk)
     (pkhs : Fin m → T.PkHash) (x : (xiphosOracleSpec T).Query)
     (hx : ∀ j : Fin m, x ≠ ⟨.H_pk, pks j⟩) :
     (pkLog pks pkhs).dlookup x = none := by
   rw [List.dlookup_eq_none]
-  intro hmem
+  rintro hmem
   obtain ⟨e, he, hxe⟩ := List.mem_map.mp hmem
   obtain ⟨j, -, rfl⟩ := List.mem_map.mp he
   exact hx j hxe.symm
-
-/-- `dlookup` on an appended log checks the prefix first, falling back to the suffix on `none`. -/
-private theorem dlookup_append_eq {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
-    [∀ i, DecidableEq (spec.domain i)] (l₁ l₂ : spec.Log) (x : spec.Query) :
-    (l₁ ++ l₂).dlookup x = match l₁.dlookup x with | some r => some r | none => l₂.dlookup x := by
-  induction l₁ with
-  | nil => rfl
-  | cons e rest ih =>
-    obtain ⟨k, v⟩ := e
-    by_cases hxk : x = k
-    · subst hxk; simp [List.dlookup_cons_eq]
-    · have hkx : k ≠ x := Ne.symm hxk
-      simp only [List.cons_append, List.dlookup, hkx, ↓reduceDIte]
-      exact ih
 
 /-- Running `queryPubPkhFin m pks >>= cont` from any log disjoint from `{⟨.H_pk, pks j⟩}` equals
 sampling `pubPkh ← uniform (Fin m → T.PkHash)` and running `cont pubPkh` from
@@ -1081,25 +1040,16 @@ theorem queryPubPkhFin_runRandom_bind_eq {T : XiphosTypes} :
         (uniform (Fin m → T.PkHash)).bind fun pubPkh =>
           ((cont pubPkh).runRandom (pkLog pks pubPkh ++ log)).map Prod.fst
   | 0, pks, _, log, _, cont => by
-    have huniq : ∀ f : Fin 0 → T.PkHash, f = Fin.elim0 := fun f => funext fun i => Fin.elim0 i
-    ext b
-    rw [PMF.bind_apply, tsum_fintype]
-    have hsum : ∑ pubPkh : Fin 0 → T.PkHash,
-        (uniform (Fin 0 → T.PkHash)) pubPkh *
-          (((cont pubPkh).runRandom (pkLog pks pubPkh ++ log)).map Prod.fst) b =
-        (((cont Fin.elim0).runRandom (pkLog pks Fin.elim0 ++ log)).map Prod.fst) b := by
-      rw [Finset.sum_eq_single Fin.elim0]
-      · simp [uniform_apply]
-      · intro f _ hf; exact absurd (huniq f) hf
-      · intro h; exact absurd (Finset.mem_univ _) h
-    rw [hsum]
-    rfl
+    ext b; rw [PMF.bind_apply, tsum_fintype]
+    rw [Finset.sum_eq_single Fin.elim0]
+    · simp [uniform_apply]; rfl
+    · intro f _ hf; exact absurd (funext fun i => Fin.elim0 i) hf
+    · intro h; exact absurd (Finset.mem_univ _) h
   | m + 1, pks, hinj, log, hdisj, cont => by
-    have hinjInit : Function.Injective (Fin.init pks) := fun i j hij =>
-      Fin.castSucc_injective m (hinj hij)
+    have hinjInit : Function.Injective (Fin.init pks) := fun _ _ h => Fin.castSucc_injective m (hinj h)
     have hbind : (queryPubPkhFin (m + 1) pks >>= cont) =
         .query .H_pk (pks (Fin.last m)) fun pkhLast =>
-          (queryPubPkhFin m (Fin.init pks)) >>= fun pkhInit =>
+          queryPubPkhFin m (Fin.init pks) >>= fun pkhInit =>
             cont (Fin.snoc (α := fun _ => T.PkHash) pkhInit pkhLast) := by
       dsimp only [queryPubPkhFin, Bind.bind, MultiOracleComp.bind]
       congr 1; funext pkhLast
@@ -1107,12 +1057,9 @@ theorem queryPubPkhFin_runRandom_bind_eq {T : XiphosTypes} :
           (f : (Fin m → T.PkHash) → Fin (m + 1) → T.PkHash)
           (g : (Fin (m + 1) → T.PkHash) → MultiOracleComp (xiphosOracleSpec T) Bool),
           (c.bind fun x => MultiOracleComp.pure (f x)).bind g = c.bind fun x => g (f x) := by
-        intro c f g
-        induction c with
-        | pure a => rfl
-        | query i t k ih =>
-          dsimp only [MultiOracleComp.bind]
-          congr 1; funext r; exact ih r
+        intro c f g; induction c with
+        | pure _ => rfl
+        | query _ _ _ ih => dsimp only [MultiOracleComp.bind]; congr 1; funext r; exact ih r
       exact hassoc _ _ _
     rw [hbind]
     simp only [MultiOracleComp.runRandom, hdisj (Fin.last m), PMF.map_bind]
@@ -1127,42 +1074,33 @@ theorem queryPubPkhFin_runRandom_bind_eq {T : XiphosTypes} :
           (⟨⟨.H_pk, pks (Fin.last m)⟩, pkhLast⟩ :: log).dlookup ⟨.H_pk, Fin.init pks j⟩ = none := by
         intro j
         have hne : (⟨.H_pk, Fin.init pks j⟩ : (xiphosOracleSpec T).Query) ≠
-            ⟨.H_pk, pks (Fin.last m)⟩ := by
-          intro h
-          have heq := eq_of_heq (Sigma.mk.inj h).2
-          exact (Fin.castSucc_lt_last j).ne (hinj heq)
-        simp only [List.dlookup, Ne.symm hne, ↓reduceDIte]
-        exact hdisj j.castSucc
+            ⟨.H_pk, pks (Fin.last m)⟩ := fun h =>
+          (Fin.castSucc_lt_last j).ne (hinj (eq_of_heq (Sigma.mk.inj h).2))
+        simp only [List.dlookup, Ne.symm hne, ↓reduceDIte]; exact hdisj j.castSucc
       rw [queryPubPkhFin_runRandom_bind_eq m (Fin.init pks) hinjInit _ hdisj']
-      refine congrArg ((uniform (Fin m → T.PkHash)).bind ·) (funext fun pkhInit => ?_)
-      refine runRandom_fst_congr _ fun x => ?_
-      rw [dlookup_append_eq (spec := xiphosOracleSpec T),
-        dlookup_append_eq (spec := xiphosOracleSpec T)]
+      refine congrArg ((uniform (Fin m → T.PkHash)).bind ·) (funext fun pkhInit =>
+        runRandom_fst_congr _ fun x => ?_)
+      rw [dlookup_append_eq (l₁ := pkLog _ _), dlookup_append_eq (l₁ := pkLog _ _)]
       by_cases hlast : x = ⟨.H_pk, pks (Fin.last m)⟩
       · subst hlast
         have hnotInit : ∀ j : Fin m, (⟨.H_pk, pks (Fin.last m)⟩ : (xiphosOracleSpec T).Query) ≠
-            ⟨.H_pk, Fin.init pks j⟩ := by
-          intro j h
-          exact (Fin.castSucc_lt_last j).ne (hinj (eq_of_heq (Sigma.mk.inj h).2).symm)
+            ⟨.H_pk, Fin.init pks j⟩ := fun j h =>
+          (Fin.castSucc_lt_last j).ne (hinj (eq_of_heq (Sigma.mk.inj h).2).symm)
         rw [pkLog_dlookup_none _ _ _ hnotInit, List.dlookup_cons_eq,
           pkLog_dlookup_self pks _ hinj (Fin.last m)]
         simp [Fin.snoc_last]
       · by_cases hex : ∃ j : Fin m, x = ⟨.H_pk, Fin.init pks j⟩
         · obtain ⟨j, rfl⟩ := hex
-          rw [pkLog_dlookup_self (Fin.init pks) pkhInit hinjInit j]
-          have hself := pkLog_dlookup_self pks
-            (Fin.snoc (α := fun _ => T.PkHash) pkhInit pkhLast) hinj j.castSucc
-          rw [show Fin.init pks j = pks j.castSucc from rfl, hself]
+          rw [pkLog_dlookup_self (Fin.init pks) pkhInit hinjInit j,
+            show Fin.init pks j = pks j.castSucc from rfl,
+            pkLog_dlookup_self pks (Fin.snoc (α := fun _ => T.PkHash) pkhInit pkhLast) hinj j.castSucc]
           simp [Fin.snoc_castSucc]
         · have hnotInit : ∀ j : Fin m, x ≠ ⟨.H_pk, Fin.init pks j⟩ := fun j h => hex ⟨j, h⟩
-          have hnotAll : ∀ j : Fin (m + 1), x ≠ ⟨.H_pk, pks j⟩ := by
-            intro j
-            exact Fin.lastCases hlast (fun j' => hnotInit j') j
-          rw [pkLog_dlookup_none _ _ _ hnotInit, pkLog_dlookup_none _ _ _ hnotAll]
+          rw [pkLog_dlookup_none _ _ _ hnotInit,
+            pkLog_dlookup_none _ _ _ (fun j => Fin.lastCases hlast hnotInit j)]
           simp only [List.dlookup, Ne.symm hlast, ↓reduceDIte]
     simp_rw [hstep]
     rw [PMF.bind_comm]
-    have hsplit := uniform_fin_succ_split (M := m) (α := T.PkHash)
     have hsnoc :
         ((uniform (Fin m → T.PkHash)).bind fun pkhInit =>
           (uniform T.PkHash).bind fun pkhLast =>
@@ -1173,15 +1111,11 @@ theorem queryPubPkhFin_runRandom_bind_eq {T : XiphosTypes} :
             ((cont (Fin.snoc (α := fun _ => T.PkHash) p.1 p.2)).runRandom
               (pkLog pks (Fin.snoc (α := fun _ => T.PkHash) p.1 p.2) ++ log)).map Prod.fst) := by
       simp [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-    rw [hsnoc, ← hsplit, PMF.bind_map]
+    rw [hsnoc, ← uniform_fin_succ_split (M := m) (α := T.PkHash), PMF.bind_map]
     refine congrArg ((uniform (Fin (m + 1) → T.PkHash)).bind ·) (funext fun pubPkh => ?_)
-    have heq : Fin.snoc (α := fun _ => T.PkHash) (Fin.init pubPkh) (pubPkh (Fin.last m)) = pubPkh := by
-      funext j
-      refine Fin.lastCases ?_ (fun j' => ?_) j
-      · simp [Fin.snoc_last]
-      · simp [Fin.snoc_castSucc, Fin.init]
-    dsimp only [Function.comp_def]
-    rw [heq]
+    have heq : Fin.snoc (α := fun _ => T.PkHash) (Fin.init pubPkh) (pubPkh (Fin.last m)) = pubPkh :=
+      funext fun j => Fin.lastCases (by simp [Fin.snoc_last]) (by intro _; simp [Fin.snoc_castSucc, Fin.init]) j
+    dsimp only [Function.comp_def]; rw [heq]
 
 /-- **Unified Game 1 equals `compileCcaGame1` on `game2Log`.** Running `toGame01Comp` from `[]`
 samples `(pkhStar, rStar, cthStar, ssStar, kStar)` uniformly and builds a log lookup-equivalent to
@@ -1211,10 +1145,9 @@ theorem unifiedGame1Dist_eq_game2Log {T : XiphosTypes} {Sample CtU CtMask CtTag 
                         ((compileCcaGame1 ucfg.cfg.alg s pubKeys unpubSeed ucfg.cfg.ivkC
                           view.challenge (A.run view)).runRandom log).map Prod.fst := by
   unfold unifiedGame1Dist
-  refine congrArg (ucfg.cfg.pke.keyCfg.secretDist.bind ·) (funext fun s => ?_)
-  refine congrArg ((uniform (Fin M → T.Seed)).bind ·) (funext fun rho => ?_)
+  refine congrArg _ (funext fun s => congrArg _ (funext fun rho => ?_))
   rw [PMF.bind_comm (uniform T.Seed) (uniform T.Msg)]
-  refine congrArg ((uniform T.Msg).bind ·) (funext fun mStar => ?_)
+  refine congrArg _ (funext fun mStar => ?_)
   rw [ucfg.encSecretDist_eq]
   have hinner (unpubSeed : T.Seed) :
       ((toGame01Comp ucfg s rho unpubSeed mStar b A).runRandom []).map Prod.fst =
@@ -1236,82 +1169,35 @@ theorem unifiedGame1Dist_eq_game2Log {T : XiphosTypes} {Sample CtU CtMask CtTag 
                     view.challenge (A.run view)).runRandom log).map Prod.fst := by
     simp only [toGame01Comp, MultiOracleComp.runRandom, List.dlookup, PMF.map_bind,
       Sigma.mk.injEq, reduceCtorEq, false_and, ↓reduceDIte]
-    refine congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar => ?_)
-    refine congrArg ((uniform T.FoRand).bind ·) (funext fun rStar => ?_)
-    refine congrArg ((uniform T.CtHash).bind ·) (funext fun cthStar => ?_)
-    refine congrArg ((uniform T.SharedSecret).bind ·) (funext fun ssStar => ?_)
-    refine congrArg ((uniform T.AeadKey).bind ·) (funext fun kStar => ?_)
-    refine runRandom_fst_congr _ fun x => ?_
-    have hpkEq : ucfg.cfg.encodePk (rho ucfg.cfg.challengeIdx)
-        (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) =
-        ucfg.cfg.alg.derivePk s (rho ucfg.cfg.challengeIdx) :=
-      ucfg.encodePk_roundProd s (rho ucfg.cfg.challengeIdx)
-    obtain ⟨i, t⟩ := x
+    refine congrArg _ (funext fun pkhStar => congrArg _ (funext fun rStar =>
+      congrArg _ (funext fun cthStar => congrArg _ (funext fun ssStar =>
+        congrArg _ (funext fun kStar => runRandom_fst_congr _ fun ⟨i, t⟩ => ?_)))))
+    have hpkEq := ucfg.encodePk_roundProd s (rho ucfg.cfg.challengeIdx)
     cases i with
     | H_pk =>
       simp only [Game234Config.game2Log, Game234Config.game25Log, Game234Config.pubLog]
       rw [hpkEq]
       by_cases ht : ucfg.cfg.alg.derivePk s (rho ucfg.cfg.challengeIdx) = t
-      · subst ht
-        simp [List.dlookup]
+      · subst ht; simp [List.dlookup]
       · simp [List.dlookup, ht]
     | H_div | H_ct | H_ss | H_fb | H_FO | H_KDF =>
-      all_goals
-        simp [Game234Config.game2Log, Game234Config.game25Log, Game234Config.pubLog,
-          List.dlookup, hpkEq]
+      simp [Game234Config.game2Log, Game234Config.game25Log, Game234Config.pubLog,
+        List.dlookup, hpkEq]
   simp_rw [hinner]
   rw [PMF.bind_comm (uniform T.Seed) (uniform T.PkHash)]
-  have hcommR :
-      ((uniform T.PkHash).bind fun pkhStar =>
-        (uniform T.Seed).bind fun unpubSeed =>
-          (uniform T.FoRand).bind fun rStar =>
-            let inst : MLWRInstance T.Seed Sample M :=
-              (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
-            let ctRaw := ucfg.cfg.pke.encrypt (inst.1 ucfg.cfg.challengeIdx)
-              (inst.2 ucfg.cfg.challengeIdx) rStar mStar
-            (uniform T.CtHash).bind fun cthStar =>
-              (uniform T.SharedSecret).bind fun ssStar =>
-                (uniform T.AeadKey).bind fun kStar =>
-                  let view := ucfg.cfg.toPublicView inst ctRaw
-                    (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
-                  let pubKeys : Fin M → T.Div × T.Pk :=
-                    fun j => (ucfg.cfg.diversifiers j, view.pubKeys j)
-                  let log := ucfg.cfg.game2Log inst ctRaw pkhStar cthStar mStar rStar ssStar kStar
-                  ((compileCcaGame1 ucfg.cfg.alg s pubKeys unpubSeed ucfg.cfg.ivkC
-                    view.challenge (A.run view)).runRandom log).map Prod.fst) =
-      ((uniform T.FoRand).bind fun rStar =>
-        (uniform T.PkHash).bind fun pkhStar =>
-          (uniform T.Seed).bind fun unpubSeed =>
-            let inst : MLWRInstance T.Seed Sample M :=
-              (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
-            let ctRaw := ucfg.cfg.pke.encrypt (inst.1 ucfg.cfg.challengeIdx)
-              (inst.2 ucfg.cfg.challengeIdx) rStar mStar
-            (uniform T.CtHash).bind fun cthStar =>
-              (uniform T.SharedSecret).bind fun ssStar =>
-                (uniform T.AeadKey).bind fun kStar =>
-                  let view := ucfg.cfg.toPublicView inst ctRaw
-                    (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
-                  let pubKeys : Fin M → T.Div × T.Pk :=
-                    fun j => (ucfg.cfg.diversifiers j, view.pubKeys j)
-                  let log := ucfg.cfg.game2Log inst ctRaw pkhStar cthStar mStar rStar ssStar kStar
-                  ((compileCcaGame1 ucfg.cfg.alg s pubKeys unpubSeed ucfg.cfg.ivkC
-                    view.challenge (A.run view)).runRandom log).map Prod.fst) := by
-    calc _ = ((uniform T.PkHash).bind fun pkhStar =>
-              (uniform T.FoRand).bind fun rStar =>
-                (uniform T.Seed).bind fun unpubSeed => _) :=
-          congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar =>
-            PMF.bind_comm (uniform T.Seed) (uniform T.FoRand) _)
-      _ = _ := PMF.bind_comm (uniform T.PkHash) (uniform T.FoRand) _
-  rw [hcommR]
-  refine congrArg ((uniform T.FoRand).bind ·) (funext fun rStar => ?_)
-  refine congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar => ?_)
-  rw [PMF.bind_comm (uniform T.Seed) (uniform T.CtHash)]
-  refine congrArg ((uniform T.CtHash).bind ·) (funext fun cthStar => ?_)
-  rw [PMF.bind_comm (uniform T.Seed) (uniform T.SharedSecret)]
-  refine congrArg ((uniform T.SharedSecret).bind ·) (funext fun ssStar => ?_)
-  exact PMF.bind_comm (uniform T.Seed) (uniform T.AeadKey) _
+  calc ((uniform T.PkHash).bind fun _ => (uniform T.Seed).bind fun _ => (uniform T.FoRand).bind fun _ => _)
+      = ((uniform T.PkHash).bind fun _ => (uniform T.FoRand).bind fun _ => (uniform T.Seed).bind fun _ => _) :=
+        congrArg _ (funext fun _ => PMF.bind_comm (uniform T.Seed) (uniform T.FoRand) _)
+    _ = ((uniform T.FoRand).bind fun _ => (uniform T.PkHash).bind fun _ => (uniform T.Seed).bind fun _ => _) :=
+        PMF.bind_comm (uniform T.PkHash) (uniform T.FoRand) _
+    _ = _ :=
+        congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+          (PMF.bind_comm (uniform T.Seed) (uniform T.CtHash) _).trans
+            (congrArg _ (funext fun _ =>
+              (PMF.bind_comm (uniform T.Seed) (uniform T.SharedSecret) _).trans
+                (congrArg _ (funext fun _ => PMF.bind_comm (uniform T.Seed) (uniform T.AeadKey) _))))))
 
-/-! ## Challenge-FO-skipping Game 1 compiler and deterministic hit characterization -/
+/-! ## Challenge-FO-skipping Game 1 compiler and shared hit characterization -/
 
 /-- Variant of `decapU12Game1Suffix` that immediately returns `.botStage1` if `m = mStar` and the
 recovered published diversifier is `challengeIdx`, without querying `H_FO`. On `game2Log`, this is
@@ -1386,27 +1272,20 @@ theorem decapU12Game1SuffixSkipChalFo_queryBound {T : XiphosTypes} {M : ℕ} (al
       (fun i => match i with | .H_div | .H_pk | .H_FO => 1 | _ => 0) := by
   dsimp only [decapU12Game1SuffixSkipChalFo]
   cases findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
-  | some jh =>
+  | some _ =>
     refine (MultiOracleComp.QueryBound.query (q := fun i => if i = .H_FO then 1 else 0)
-      fun pkhJ => ?_).mono fun j => ?_
-    · split_ifs
-      · exact MultiOracleComp.QueryBound.pure _ _
-      · refine (MultiOracleComp.QueryBound.query (q := fun _ => 0) fun rPrime => ?_).mono fun j => ?_
-        · split_ifs
-          · cases alg.checkNote ivkC q.epk pt <;>
-              exact MultiOracleComp.QueryBound.pure _ (fun _ => 0)
-          · exact MultiOracleComp.QueryBound.pure _ (fun _ => 0)
-        · cases j <;> simp [Function.update]
-    · cases j <;> simp [Function.update]
+      fun _ => by
+        split_ifs
+        · exact MultiOracleComp.QueryBound.pure _ _
+        · exact (MultiOracleComp.QueryBound.query (q := fun _ => 0)
+            fun _ => pure_checkNote_qb alg ivkC q.epk pt _).mono
+            fun j => by cases j <;> simp [Function.update]).mono
+      fun j => by cases j <;> simp [Function.update]
   | none =>
-    refine (MultiOracleComp.QueryBound.query fun rhoD =>
-      MultiOracleComp.QueryBound.query fun pkhD =>
-        MultiOracleComp.QueryBound.query fun rPrime =>
-          by split_ifs
-             · cases alg.checkNote ivkC q.epk pt <;>
-                 exact MultiOracleComp.QueryBound.pure _ (fun _ => 0)
-             · exact MultiOracleComp.QueryBound.pure _ (fun _ => 0)).mono fun j => ?_
-    cases j <;> simp [Function.update]
+    refine (MultiOracleComp.QueryBound.query fun _ =>
+      MultiOracleComp.QueryBound.query fun _ =>
+      MultiOracleComp.QueryBound.query fun _ => pure_checkNote_qb alg ivkC q.epk pt _).mono
+      fun j => by cases j <;> simp [Function.update]
 
 /-- `decapU12Game1CompSkipChalFo` satisfies `QueryBound decap1UnitBudget`. -/
 theorem decapU12Game1CompSkipChalFo_queryBound {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
@@ -1416,15 +1295,13 @@ theorem decapU12Game1CompSkipChalFo_queryBound {T : XiphosTypes} {M : ℕ} (alg 
       decap1UnitBudget := by
   dsimp only [decapU12Game1CompSkipChalFo]
   let qsuf : XiphosOracleId → ℕ := fun i => match i with | .H_div | .H_pk | .H_FO => 1 | _ => 0
-  refine (MultiOracleComp.QueryBound.query fun cth =>
-    MultiOracleComp.QueryBound.query fun ssX =>
-      MultiOracleComp.QueryBound.query (q := qsuf) fun kEnc => ?_).mono fun j => ?_
-  · cases alg.aeadDecrypt kEnc q.aeadCt with
-    | none => exact MultiOracleComp.QueryBound.pure _ qsuf
-    | some pt =>
-      exact decapU12Game1SuffixSkipChalFo_queryBound alg s pubKeys unpubSeed ivkC challengeIdx
-        mStar q _ pt
-  · cases j <;> simp [Function.update, decap1UnitBudget, qsuf]
+  refine (MultiOracleComp.QueryBound.query fun _ =>
+    MultiOracleComp.QueryBound.query fun _ =>
+    MultiOracleComp.QueryBound.query (q := qsuf) fun kEnc => by
+      cases alg.aeadDecrypt kEnc q.aeadCt with
+      | none => exact MultiOracleComp.QueryBound.pure _ qsuf
+      | some pt => exact decapU12Game1SuffixSkipChalFo_queryBound _ _ _ _ _ _ _ _ _ pt).mono
+    fun j => by cases j <;> simp [Function.update, decap1UnitBudget, qsuf]
 
 /-- `compileCcaGame1SkipChalFo` satisfies `QueryBound (ccaGame1Budget qRO qD)`. -/
 theorem compileCcaGame1SkipChalFo_queryBound {T : XiphosTypes} {M : ℕ} {α : Type}
@@ -1435,18 +1312,17 @@ theorem compileCcaGame1SkipChalFo_queryBound {T : XiphosTypes} {M : ℕ} {α : T
     (compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar A).QueryBound
       (ccaGame1Budget qRO qD) := by
   induction hq with
-  | pure a qRO qD => exact MultiOracleComp.QueryBound.pure a _
-  | @roQuery i t k qRO qD _ ih =>
-    refine (MultiOracleComp.QueryBound.query fun r => ih r).mono fun j => ?_
-    cases i <;> cases j <;> simp [Function.update, ccaGame1Budget]
-  | @decQuery dq k qRO qD _ ih =>
+  | pure a _ _ => exact MultiOracleComp.QueryBound.pure a _
+  | @roQuery i _ _ _ _ _ ih =>
+    exact (MultiOracleComp.QueryBound.query ih).mono fun j => by
+      cases i <;> cases j <;> simp [Function.update, ccaGame1Budget]
+  | @decQuery dq _ _ _ _ ih =>
     dsimp only [compileCcaGame1SkipChalFo]
     split_ifs
-    · refine (ih .botStage1).mono fun j => ?_
-      cases j <;> simp [ccaGame1Budget]
-    · refine ((decapU12Game1CompSkipChalFo_queryBound alg s pubKeys unpubSeed ivkC challengeIdx
-        mStar dq).bind ih).mono fun j => ?_
-      cases j <;> simp [decap1UnitBudget, ccaGame1Budget] <;> omega
+    · exact (ih .botStage1).mono fun j => by cases j <;> simp [ccaGame1Budget]
+    · exact ((decapU12Game1CompSkipChalFo_queryBound alg s pubKeys unpubSeed ivkC challengeIdx
+        mStar dq).bind ih).mono
+        fun j => by cases j <;> simp [decap1UnitBudget, ccaGame1Budget] <;> omega
 
 /-- On any log already containing `H_pk(pk*) = pkh*` and `H_FO(m*, pkh*) = r*`, and for any query
 `q` with `q.ctX ≠ alg.pkeEncrypt r* pk* m*`, `decapU12Game1Comp` and `decapU12Game1CompSkipChalFo`
@@ -1461,21 +1337,6 @@ theorem decapU12Game1Comp_eq_skipChalFo_on_game2Log {T : XiphosTypes} {M : ℕ} 
     (hfo : log.dlookup ⟨.H_FO, (mStar, pkhStar)⟩ = some rStar) :
     (decapU12Game1Comp alg s pubKeys unpubSeed ivkC q).runRandom log =
       (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar q).runRandom log := by
-  have hsuf (m : T.Msg) (pt : T.Plaintext) (l : (xiphosOracleSpec T).Log)
-      (hpk' : l.dlookup ⟨.H_pk, (pubKeys challengeIdx).2⟩ = some pkhStar)
-      (hfo' : l.dlookup ⟨.H_FO, (mStar, pkhStar)⟩ = some rStar) :
-      (decapU12Game1Suffix alg s pubKeys unpubSeed ivkC q m pt).runRandom l =
-        (decapU12Game1SuffixSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar q m pt).runRandom l := by
-    dsimp only [decapU12Game1Suffix, decapU12Game1SuffixSkipChalFo]
-    cases findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
-    | none => rfl
-    | some jh =>
-      obtain ⟨j, _⟩ := jh
-      by_cases hcond : m = mStar ∧ j = challengeIdx
-      · obtain ⟨rfl, rfl⟩ := hcond
-        simp [MultiOracleComp.runRandom, hpk', hfo', hneCt]
-      · simp only [ite_eq_right hcond]
-        rfl
   have hstep (i : XiphosOracleId) (hni : i ≠ .H_pk ∧ i ≠ .H_FO)
       (t : (xiphosOracleSpec T).domain i)
       (k₁ k₂ : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note))
@@ -1485,26 +1346,30 @@ theorem decapU12Game1Comp_eq_skipChalFo_on_game2Log {T : XiphosTypes} {M : ℕ} 
       (hk : ∀ r l', l'.dlookup ⟨.H_pk, (pubKeys challengeIdx).2⟩ = some pkhStar →
         l'.dlookup ⟨.H_FO, (mStar, pkhStar)⟩ = some rStar →
         (k₁ r).runRandom l' = (k₂ r).runRandom l') :
-      ((MultiOracleComp.query i t k₁).runRandom l) =
-        ((MultiOracleComp.query i t k₂).runRandom l) := by
+      (MultiOracleComp.query i t k₁).runRandom l = (MultiOracleComp.query i t k₂).runRandom l := by
     simp only [MultiOracleComp.runRandom]
     cases l.dlookup ⟨i, t⟩ with
     | some r => exact hk r l hpk' hfo'
     | none =>
-      refine congrArg ((uniform _).bind ·) (funext fun r => ?_)
-      have hne1 : (⟨.H_pk, (pubKeys challengeIdx).2⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-        intro h; cases h; exact hni.1 rfl
-      have hne2 : (⟨.H_FO, (mStar, pkhStar)⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-        intro h; cases h; exact hni.2 rfl
-      exact hk r _ (by rw [List.dlookup_cons_ne _ _ hne1, hpk'])
-        (by rw [List.dlookup_cons_ne _ _ hne2, hfo'])
+      refine congrArg ((uniform _).bind ·) (funext fun r => hk r _ ?_ ?_)
+      · rw [List.dlookup_cons_ne _ _ (by intro h; cases h; exact hni.1 rfl), hpk']
+      · rw [List.dlookup_cons_ne _ _ (by intro h; cases h; exact hni.2 rfl), hfo']
   dsimp only [decapU12Game1Comp, decapU12Game1CompSkipChalFo]
-  refine hstep .H_ct ⟨by decide, by decide⟩ _ _ _ log hpk hfo fun cth l1 hpk1 hfo1 => ?_
-  refine hstep .H_ss ⟨by decide, by decide⟩ _ _ _ l1 hpk1 hfo1 fun ssX l2 hpk2 hfo2 => ?_
-  refine hstep .H_KDF ⟨by decide, by decide⟩ _ _ _ l2 hpk2 hfo2 fun kEnc l3 hpk3 hfo3 => ?_
+  refine hstep .H_ct ⟨by decide, by decide⟩ _ _ _ log hpk hfo fun _ l1 hpk1 hfo1 =>
+    hstep .H_ss ⟨by decide, by decide⟩ _ _ _ l1 hpk1 hfo1 fun _ l2 hpk2 hfo2 =>
+      hstep .H_KDF ⟨by decide, by decide⟩ _ _ _ l2 hpk2 hfo2 fun kEnc l3 hpk3 hfo3 => ?_
   cases alg.aeadDecrypt kEnc q.aeadCt with
   | none => rfl
-  | some pt => exact hsuf _ pt l3 hpk3 hfo3
+  | some pt =>
+    dsimp only [decapU12Game1Suffix, decapU12Game1SuffixSkipChalFo]
+    cases findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
+    | none => rfl
+    | some jh =>
+      obtain ⟨j, _⟩ := jh
+      by_cases hcond : alg.pkeDecrypt s q.ctX = mStar ∧ j = challengeIdx
+      · obtain ⟨hm, rfl⟩ := hcond
+        simp [hm, MultiOracleComp.runRandom, hpk3, hfo3, hneCt]
+      · simp only [ite_eq_right hcond]; rfl
 
 /-- Guarded adversary `guardCtStarCollect` collects at most `qD` forgery candidates on every
 support outcome. -/
@@ -1519,33 +1384,26 @@ theorem guardCtStarCollect_len_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T
         (guardCtStarCollect challenge A acc)).runRandom log).support) :
     L.length ≤ acc.length + qD := by
   induction hq generalizing acc log with
-  | pure b _ _ =>
+  | pure _ _ _ =>
     simp only [guardCtStarCollect, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-    obtain ⟨h1, -⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    obtain ⟨-, rfl⟩ := Prod.mk.inj h1
-    exact Nat.le_add_right _ _
-  | @roQuery i t k qRO qD _ ih =>
-    simp only [guardCtStarCollect, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-    split at h
-    · exact ih _ h
-    · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      exact ih r hr
-  | @decQuery dq k qRO qD _ ih =>
+    have := (Prod.mk.inj (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).1).2
+    subst this; exact Nat.le_add_right _ _
+  | roQuery _ ih =>
+    simp only [guardCtStarCollect, compileCcaGame1SkipChalFo] at h
+    obtain ⟨r, _, hr, _, _, _⟩ := runRandom_query_step h
+    exact ih r hr
+  | @decQuery dq _ _ _ _ ih =>
     simp only [guardCtStarCollect] at h
     by_cases hct : dq.ctX = challenge.ctX
     · simp only [hct, ↓reduceIte] at h
       have hle := ih .botStage1 h
-      by_cases hep : dq.epk = challenge.epk ∧ dq.aeadCt ≠ challenge.aeadCt
-      · rw [ite_eq_left hep] at hle; simp only [List.length_cons] at hle; omega
-      · rw [ite_eq_right hep] at hle; omega
-    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo] at h
-      have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
-      simp only [hne, ↓reduceIte] at h
+      split_ifs at hle <;> simp_all <;> omega
+    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo,
+        show dq ≠ challenge from fun heq => hct (congrArg DecapQuery.ctX heq)] at h
       rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx
         mStar dq)] at h
-      obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      have hle := ih dout h2
-      omega
+      obtain ⟨⟨dout, _⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+      have hle := ih dout h2; omega
 
 /-! ## Piece A: Isolating `dq.ctX = ct*` queries via AEAD INT-CTXT and `ε_aead` -/
 
@@ -1585,20 +1443,25 @@ def guardCtStarTrack {T : XiphosTypes} (challenge : DecapQuery T) (mStar : T.Msg
     else
       .decQuery dq fun out => guardCtStarTrack challenge mStar (k out) acc hit
 
+private theorem guardCtStarTrack_roQuery {T : XiphosTypes} (challenge : DecapQuery T)
+    (mStar : T.Msg) (i : XiphosOracleId) (t : (xiphosOracleSpec T).domain i)
+    (k : (xiphosOracleSpec T).range i → CcaAdversary T Bool) (acc : List T.AeadCt) (hit : Bool) :
+    guardCtStarTrack challenge mStar (.roQuery i t k) acc hit =
+      .roQuery i t fun r =>
+        guardCtStarTrack challenge mStar (k r) acc (chalHitUpdate mStar i t hit) := by
+  cases i <;> rfl
+
 /-- `guardCtStarTrack` preserves `CcaQueryBound`. -/
 theorem guardCtStarTrack_queryBound {T : XiphosTypes} (challenge : DecapQuery T) (mStar : T.Msg)
     {A : CcaAdversary T Bool} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
     (hq : CcaQueryBound A qRO qD) (acc : List T.AeadCt) (hit : Bool) :
     CcaQueryBound (guardCtStarTrack challenge mStar A acc hit) qRO qD := by
   induction hq generalizing acc hit with
-  | pure a qRO qD => exact CcaQueryBound.pure _ qRO qD
-  | @roQuery i t k qRO qD _ ih =>
-    cases i with
-    | H_FO => exact CcaQueryBound.roQuery fun r => ih r acc _
-    | H_ss => exact CcaQueryBound.roQuery fun ss => ih ss acc _
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals exact CcaQueryBound.roQuery fun r => ih r acc hit
-  | @decQuery dq k qRO qD _ ih =>
+  | pure _ qRO qD => exact CcaQueryBound.pure _ qRO qD
+  | @roQuery i t _ _ _ _ ih =>
+    rw [guardCtStarTrack_roQuery]
+    exact CcaQueryBound.roQuery fun r => ih r acc (chalHitUpdate mStar i t hit)
+  | @decQuery dq _ _ _ _ ih =>
     dsimp only [guardCtStarTrack]
     by_cases hct : dq.ctX = challenge.ctX
     · simp only [hct, ↓reduceIte]
@@ -1606,7 +1469,6 @@ theorem guardCtStarTrack_queryBound {T : XiphosTypes} (challenge : DecapQuery T)
     · simp only [hct, ↓reduceIte]
       exact CcaQueryBound.decQuery fun out => ih out acc hit
 
-/-- Every element already in `acc` remains in the forgery list returned by `guardCtStarTrack`. -/
 private theorem guardCtStarTrack_acc_subset {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
     (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (challengeIdx : Fin M) (mStar : T.Msg)
@@ -1617,81 +1479,91 @@ private theorem guardCtStarTrack_acc_subset {T : XiphosTypes} {M : ℕ} (alg : X
         (guardCtStarTrack challenge mStar A acc hit)).runRandom log).support) :
     acc ⊆ L := by
   induction A generalizing acc hit log with
-  | pure b =>
+  | pure _ =>
     simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-    obtain ⟨h1, -⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    obtain ⟨-, h2⟩ := Prod.mk.inj h1
-    obtain ⟨rfl, -⟩ := Prod.mk.inj h2
-    exact List.Subset.refl _
+    have := (Prod.mk.inj (Prod.mk.inj (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).1).2).1
+    subst this; exact List.Subset.refl _
   | roQuery i t k ih =>
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-      split at h
-      · exact ih _ h
-      · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-      split at h
-      · exact ih _ h
-      · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals
-        simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-        split at h
-        · exact ih _ h
-        · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-  | decQuery dq k ih =>
+    rw [guardCtStarTrack_roQuery, compileCcaGame1SkipChalFo] at h
+    obtain ⟨r, _, hr, _, _, _⟩ := runRandom_query_step h
+    exact ih r hr
+  | decQuery dq _ ih =>
     simp only [guardCtStarTrack] at h
     by_cases hct : dq.ctX = challenge.ctX
     · simp only [hct, ↓reduceIte] at h
       have hsub := ih .botStage1 h
-      by_cases hep : dq.epk = challenge.epk ∧ dq.aeadCt ≠ challenge.aeadCt
-      · rw [ite_eq_left hep] at hsub
-        exact List.Subset.trans (List.subset_cons_self _ _) hsub
-      · rw [ite_eq_right hep] at hsub
-        exact hsub
-    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo] at h
-      have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
-      simp only [hne, ↓reduceIte] at h
+      split_ifs at hsub
+      · exact List.Subset.trans (List.subset_cons_self _ _) hsub
+      · exact hsub
+    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo,
+        show dq ≠ challenge from fun heq => hct (congrArg DecapQuery.ctX heq)] at h
       rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx
         mStar dq)] at h
-      obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+      obtain ⟨⟨dout, _⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
       exact ih dout h2
 
-/-- Helper: preserving `dlookup` for a key already in `log` across any `runRandom` transition. -/
-private theorem dlookup_of_runRandom_support {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
-    [∀ i, DecidableEq (spec.domain i)] [∀ i, Fintype (spec.range i)]
-    [∀ i, Nonempty (spec.range i)] {α : Type*} {C : MultiOracleComp spec α}
-    {log log' : spec.Log} {a : α} (h : (a, log') ∈ (C.runRandom log).support)
-    {k : spec.Query} {v : spec.range k.1} (hl : log.dlookup k = some v) :
-    log'.dlookup k = some v := by
-  induction C generalizing log with
-  | pure b =>
-    obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    exact hl
-  | query i t fn ih =>
-    rw [MultiOracleComp.runRandom] at h
-    split at h
-    · exact ih _ h hl
-    · rename_i hnone
-      obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      have hne : k ≠ ⟨i, t⟩ := by
-        rintro rfl; rw [hnone] at hl; cases hl
-      refine ih r hr ?_
-      simp only [List.dlookup, Ne.symm hne, ↓reduceDIte]
-      exact hl
+/-- `guardCtStarTrack` collects at most `acc.length + qD` forgery candidates on every support
+outcome under `compileCcaGame1SkipChalFo`. -/
+theorem guardCtStarTrack_len_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
+    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
+    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (challengeIdx : Fin M) (mStar : T.Msg)
+    {A : CcaAdversary T Bool} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
+    (hq : CcaQueryBound A qRO qD) {acc : List T.AeadCt} {hit hit' out : Bool}
+    {log log' : (xiphosOracleSpec T).Log} {L : List T.AeadCt}
+    (h : ((out, L, hit'), log') ∈
+      ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
+        (guardCtStarTrack challenge mStar A acc hit)).runRandom log).support) :
+    L.length ≤ acc.length + qD := by
+  induction hq generalizing acc hit log with
+  | pure _ _ _ =>
+    simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
+    have := (Prod.mk.inj (Prod.mk.inj (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).1).2).1
+    subst this; exact Nat.le_add_right _ _
+  | roQuery _ ih =>
+    rw [guardCtStarTrack_roQuery, compileCcaGame1SkipChalFo] at h
+    obtain ⟨r, _, hr, _, _, _⟩ := runRandom_query_step h
+    exact ih r hr
+  | @decQuery dq _ _ _ _ ih =>
+    simp only [guardCtStarTrack] at h
+    by_cases hct : dq.ctX = challenge.ctX
+    · simp only [hct, ↓reduceIte] at h
+      have hle := ih .botStage1 h
+      split_ifs at hle <;> simp_all <;> omega
+    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo,
+        show dq ≠ challenge from fun heq => hct (congrArg DecapQuery.ctX heq)] at h
+      rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx
+        mStar dq)] at h
+      obtain ⟨⟨dout, _⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+      have hle := ih dout h2; omega
+
+/-- Helper bounding `Pr[k ← U; aeadDecrypt k c isSome] ≤ ε_aead` over a decryption suffix. -/
+private theorem aead_randomKey_bad_le {T : XiphosTypes} (alg : XiphosAlg T)
+    (c : T.AeadCt) {ε_aead : ℝ≥0∞}
+    (hAead : (uniform T.AeadKey).toOuterMeasure {k | (alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (cont : T.AeadKey → T.Plaintext → MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note))
+    (log : (xiphosOracleSpec T).Log) (q : (xiphosOracleSpec T).domain .H_KDF) :
+    ((uniform T.AeadKey).bind fun kEnc =>
+      ((match alg.aeadDecrypt kEnc c with
+        | none => MultiOracleComp.pure U12Outcome.botStage1
+        | some pt => cont kEnc pt).runRandom (⟨⟨.H_KDF, q⟩, kEnc⟩ :: log))).toOuterMeasure
+      {y | y.1 ≠ U12Outcome.botStage1} ≤ ε_aead := by
+  rw [PMF.toOuterMeasure_bind_apply]
+  refine (ENNReal.tsum_le_tsum fun kEnc => ?_).trans
+    ((PMF.toOuterMeasure_apply ..).symm.le.trans hAead)
+  cases ha : alg.aeadDecrypt kEnc c with
+  | none => simp [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
+  | some pt =>
+    rw [Set.indicator_of_mem (show kEnc ∈ {k | (alg.aeadDecrypt k c).isSome} by simp [ha])]
+    calc (uniform T.AeadKey) kEnc * _ ≤ (uniform T.AeadKey) kEnc * 1 := by
+          gcongr; exact pmf_toOuterMeasure_le_one _ _
+      _ = (uniform T.AeadKey) kEnc := mul_one _
 
 /-- **Piece A (`guardCtStar_game1_fixed_le`).** On any `log` containing the five challenge entries
 and assuming `alg.pkeDecrypt s challenge.ctX = mStar` (no DFR on `ct*`), replacing
 `compileCcaGame1 ... A` with `compileCcaGame1SkipChalFo ... (guardCtStarTrack ... A acc hit)`
 changes the probability of any event `E : Set Bool` by at most:
 `Pr[HasForgeHit] + Pr[HasOtherKdfSsHit] + qD * ε_aead` (both directions), measured on the guarded
-run!
-
-Stepped through in the body. -/
+run! -/
 theorem guardCtStar_game1_fixed_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
     (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (challengeIdx : Fin M)
@@ -1725,257 +1597,213 @@ theorem guardCtStar_game1_fixed_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg 
       P1.toOuterMeasure {y | y.1 ∈ E} + P2.toOuterMeasure BadF +
         P2.toOuterMeasure BadK + (qD : ℝ≥0∞) * ε_aead := by
   induction hq generalizing acc hit log with
-  | pure b qRO qD =>
+  | pure _ _ _ =>
     simp only [guardCtStarTrack, compileCcaGame1, compileCcaGame1SkipChalFo,
       MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
     exact ⟨le_add_right (le_add_right (le_add_right le_rfl)),
       le_add_right (le_add_right (le_add_right le_rfl))⟩
-  | @roQuery i t k qRO qD _ ih =>
-    have hroStep (hit' : (xiphosOracleSpec T).range i → Bool)
-        (hcomp2 : compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-          (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit) =
-          .query i t fun r => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
-            challengeIdx mStar (guardCtStarTrack challenge mStar (k r) acc (hit' r))) :
-        let P1 := (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (.roQuery i t k)).runRandom log
-        let P2 := (compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-          (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit)).runRandom log
-        let BadF := {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
-          HasForgeHit alg kStar challenge.aeadCt y.1.2.1}
-        let BadK := {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
-          HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar y.2}
-        P1.toOuterMeasure {y | y.1 ∈ E} ≤
-          P2.toOuterMeasure {y | y.1.1 ∈ E} + P2.toOuterMeasure BadF +
-            P2.toOuterMeasure BadK + (qD : ℝ≥0∞) * ε_aead ∧
-        P2.toOuterMeasure {y | y.1.1 ∈ E} ≤
-          P1.toOuterMeasure {y | y.1 ∈ E} + P2.toOuterMeasure BadF +
-            P2.toOuterMeasure BadK + (qD : ℝ≥0∞) * ε_aead := by
-      intro P1 P2 BadF BadK
-      by_cases hbadK : ∃ ec ep, (ec, ep) ≠ (alg.kaAgree ivkC challenge.epk, challenge.epk) ∧
-          (⟨i, t⟩ : (xiphosOracleSpec T).Query) = ⟨.H_KDF, (ec, ep, ssStar)⟩
-      · obtain ⟨ec, ep, hne, hqEq⟩ := hbadK
-        have hone : P2.toOuterMeasure BadK = 1 := by
-          rw [PMF.toOuterMeasure_apply_eq_one_iff]
-          rintro ⟨a, log'⟩ hsupp
-          refine ⟨ec, ep, hne, ?_⟩
-          simp only [P2, hcomp2, MultiOracleComp.runRandom] at hsupp
-          split at hsupp
-          · rename_i r hr
-            rw [← hqEq]
-            exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hr))
-          · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-            rw [← hqEq]
-            exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
-        rw [hone]
-        exact ⟨((unified_pmf_le_one P1 _).trans le_add_self).trans (le_add_right le_rfl),
-          ((unified_pmf_le_one P2 _).trans le_add_self).trans (le_add_right le_rfl)⟩
-      · simp only [P1, P2, compileCcaGame1, hcomp2, MultiOracleComp.runRandom]
-        cases hlook : log.dlookup ⟨i, t⟩ with
-        | some r => exact ih r hpk hfo hct hss hkdf hnoKdf
-        | none =>
-          have hstep (r : (xiphosOracleSpec T).range i) := by
-            have hne1 : (⟨.H_pk, (pubKeys challengeIdx).2⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-              rintro h; rw [← h, hpk] at hlook; cases hlook
-            have hne2 : (⟨.H_FO, (mStar, pkhStar)⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-              rintro h; rw [← h, hfo] at hlook; cases hlook
-            have hne3 : (⟨.H_ct, challenge.ctX⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-              rintro h; rw [← h, hct] at hlook; cases hlook
-            have hne4 : (⟨.H_ss, (mStar, cthStar)⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-              rintro h; rw [← h, hss] at hlook; cases hlook
-            have hne5 : (⟨.H_KDF, (alg.kaAgree ivkC challenge.epk, challenge.epk, ssStar)⟩ :
-                (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-              rintro h; rw [← h, hkdf] at hlook; cases hlook
-            exact ih r (acc := acc) (hit := hit' r) (log := ⟨⟨i, t⟩, r⟩ :: log)
-              (by simp only [List.dlookup, Ne.symm hne1, ↓reduceDIte]; exact hpk)
-              (by simp only [List.dlookup, Ne.symm hne2, ↓reduceDIte]; exact hfo)
-              (by simp only [List.dlookup, Ne.symm hne3, ↓reduceDIte]; exact hct)
-              (by simp only [List.dlookup, Ne.symm hne4, ↓reduceDIte]; exact hss)
-              (by simp only [List.dlookup, Ne.symm hne5, ↓reduceDIte]; exact hkdf)
-              (by
-                rintro ⟨ec, ep, hne, hmem⟩
-                rcases List.mem_cons.mp hmem with heq | hmem'
-                · exact hbadK ⟨ec, ep, hne, heq.symm⟩
-                · exact hnoKdf ⟨ec, ep, hne, hmem'⟩)
-          exact two_dirs_bind_le (uniform ((xiphosOracleSpec T).range i)) _ _ _ _ _ _ _ _ _
-            (fun r _ => hstep r)
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      exact hroStep (fun _ => hit || decide (m = mStar)) rfl
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      exact hroStep (fun _ => hit || decide (m = mStar)) rfl
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals exact hroStep (fun _ => hit) rfl
-  | @decQuery dq k qRO qD _ ih =>
+  | @roQuery i t k _ _ _ ih =>
+    have hcomp2 : compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
+        (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit) =
+        .query i t fun r => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+          challengeIdx mStar (guardCtStarTrack challenge mStar (k r) acc (chalHitUpdate mStar i t hit)) := by
+      rw [guardCtStarTrack_roQuery]; rfl
+    by_cases hbadK : ∃ ec ep, (ec, ep) ≠ (alg.kaAgree ivkC challenge.epk, challenge.epk) ∧
+        (⟨i, t⟩ : (xiphosOracleSpec T).Query) = ⟨.H_KDF, (ec, ep, ssStar)⟩
+    · obtain ⟨ec, ep, hne, hqEq⟩ := hbadK
+      have hone : ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx
+          mStar (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit)).runRandom
+          log).toOuterMeasure
+          {y | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar y.2} = 1 := by
+        rw [PMF.toOuterMeasure_apply_eq_one_iff]
+        rintro ⟨_, log'⟩ hsupp
+        rw [hcomp2] at hsupp
+        obtain ⟨r0, _, h1, hrm, _, _⟩ := runRandom_query_step hsupp
+        have hmemLog : ⟨i, t⟩ ∈ log'.keys := List.mem_keys_of_mem (runRandom_log_subset h1 hrm)
+        exact ⟨ec, ep, hne, hqEq ▸ hmemLog⟩
+      exact two_dirs_of_bad_eq_one (pmf_toOuterMeasure_le_one _ _) (pmf_toOuterMeasure_le_one _ _)
+        (Or.inr hone)
+    · rw [hcomp2]; simp only [compileCcaGame1, MultiOracleComp.runRandom]
+      cases hlook : log.dlookup ⟨i, t⟩ with
+      | some r => exact ih r hpk hfo hct hss hkdf hnoKdf
+      | none =>
+        refine two_dirs_bind_le (uniform _) _ _ _ _ _ _ _ _ _ fun r _ => ?_
+        have hpres {k : (xiphosOracleSpec T).Query} {v : (xiphosOracleSpec T).range k.1}
+            (hk : log.dlookup k = some v) : (⟨⟨i, t⟩, r⟩ :: log).dlookup k = some v := by
+          have hne : k ≠ ⟨i, t⟩ := by rintro rfl; rw [hk] at hlook; cases hlook
+          simp only [List.dlookup, Ne.symm hne, ↓reduceDIte]; exact hk
+        exact ih r (hpres hpk) (hpres hfo) (hpres hct) (hpres hss) (hpres hkdf)
+          fun ⟨ec, ep, hne, hm⟩ =>
+            (List.mem_cons.mp hm).elim (fun h => hbadK ⟨ec, ep, hne, h.symm⟩)
+              (fun h => hnoKdf ⟨ec, ep, hne, h⟩)
+  | @decQuery dq k _ qD _ ih =>
     have hcastD : ((qD + 1 : ℕ) : ℝ≥0∞) * ε_aead = (qD : ℝ≥0∞) * ε_aead + ε_aead := by
       push_cast; ring
     by_cases hch : dq = challenge
-    · rw [hch]
-      simp only [guardCtStarTrack, compileCcaGame1, ↓reduceIte, ne_eq, not_true_eq_false, and_false]
-      have h := ih .botStage1 (acc := acc) (hit := hit) hpk hfo hct hss hkdf hnoKdf
-      rw [hcastD]
+    · rw [hch]; simp only [guardCtStarTrack, compileCcaGame1, ↓reduceIte, ne_eq, not_true_eq_false, and_false]
+      have h := ih .botStage1 (acc := acc) (hit := hit) hpk hfo hct hss hkdf hnoKdf; rw [hcastD]
       exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
         h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
     · by_cases hctQ : dq.ctX = challenge.ctX
       · simp only [compileCcaGame1, hch, ↓reduceIte, guardCtStarTrack, hctQ]
         by_cases hep : dq.epk = challenge.epk
-        · have haeadNe : dq.aeadCt ≠ challenge.aeadCt := by
-            intro hEq
-            apply hch
-            cases dq; cases challenge; simp_all
-          have hcond : dq.epk = challenge.epk ∧ dq.aeadCt ≠ challenge.aeadCt := ⟨hep, haeadNe⟩
-          rw [ite_eq_left hcond]
+        · have haeadNe : dq.aeadCt ≠ challenge.aeadCt := fun hEq => hch (by cases dq; cases challenge; simp_all)
+          have hcondTrue : (dq.epk = challenge.epk ∧ dq.aeadCt ≠ challenge.aeadCt) = True := by
+            simp [hep, haeadNe]
+          simp only [hcondTrue, ite_eq_left trivial]
           cases haeadDec : alg.aeadDecrypt kStar dq.aeadCt with
           | none =>
-            have hdecapPure :
-                ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
-                    compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom log) =
-                  ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k .botStage1)).runRandom log) := by
-              rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq)]
-              have hstep : (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log =
-                  PMF.pure (.botStage1, log) := by
-                simp only [decapU12Game1Comp, hctQ, hdec, hep, MultiOracleComp.runRandom,
-                  hct, hss, hkdf, haeadDec]
-              rw [hstep, PMF.pure_bind]
-            rw [hdecapPure]
-            have h := ih .botStage1 (acc := dq.aeadCt :: acc) (hit := hit) hpk hfo hct hss hkdf hnoKdf
-            rw [hcastD]
-            exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
-              h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
-          | some pt =>
-            have hone :
-                ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                  (guardCtStarTrack challenge mStar (k .botStage1)
-                    (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
-                  {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} = 1 := by
+            have hdecapPure : (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log =
+                PMF.pure (.botStage1, log) := by
+              simp only [decapU12Game1Comp, hctQ, hep, hdec, MultiOracleComp.runRandom,
+                hct, hss, hkdf, haeadDec]
+            rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq), hdecapPure,
+              PMF.pure_bind]
+            have h := ih .botStage1 (acc := dq.aeadCt :: acc) (hit := hit) hpk hfo hct hss hkdf hnoKdf; rw [hcastD]
+            exact ⟨h.1.trans (add_le_add le_rfl (le_add_right le_rfl)),
+              h.2.trans (add_le_add le_rfl (le_add_right le_rfl))⟩
+          | some _ =>
+            have hone : ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                  (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} = 1 := by
               rw [PMF.toOuterMeasure_apply_eq_one_iff]
-              rintro ⟨⟨out, L, hit'⟩, log'⟩ hsupp
-              have hsub := guardCtStarTrack_acc_subset alg s pubKeys unpubSeed ivkC challenge
-                challengeIdx mStar (k .botStage1) hsupp
-              exact ⟨dq.aeadCt, hsub List.mem_cons_self, haeadNe, by simp [haeadDec]⟩
-            rw [hone]
-            exact ⟨((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right (le_add_right le_rfl)),
-              ((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right (le_add_right le_rfl))⟩
-        · have hcond : ¬ (dq.epk = challenge.epk ∧ dq.aeadCt ≠ challenge.aeadCt) := fun h => hep h.1
-          rw [ite_eq_right hcond]
+              rintro ⟨⟨_, L, _⟩, _⟩ hsupp
+              exact ⟨dq.aeadCt, guardCtStarTrack_acc_subset alg s pubKeys unpubSeed ivkC challenge
+                challengeIdx mStar (k .botStage1) hsupp List.mem_cons_self, haeadNe, by simp [haeadDec]⟩
+            have hle1 : ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
+                compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom log).toOuterMeasure
+                {y | y.1 ∈ E} ≤ 1 :=
+              pmf_toOuterMeasure_le_one _ _
+            have hle2 : ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                  (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure {y | y.1.1 ∈ E} ≤ 1 :=
+              pmf_toOuterMeasure_le_one _ _
+            have h1 := calc
+              ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
+                  compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom log).toOuterMeasure
+                  {y | y.1 ∈ E}
+                  ≤ 1 := hle1
+              _ = ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} := hone.symm
+              _ ≤ ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure {y | y.1.1 ∈ E} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} := le_add_self
+              _ ≤ ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure {y | y.1.1 ∈ E} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar y.2} :=
+                le_add_right le_rfl
+              _ ≤ ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure {y | y.1.1 ∈ E} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar y.2} +
+                  ((qD : ℝ≥0∞) * ε_aead + ε_aead) := le_add_right le_rfl
+            have h2 := calc
+              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                  challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                    (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure {y | y.1.1 ∈ E}
+                  ≤ 1 := hle2
+              _ = ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} := hone.symm
+              _ ≤ ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
+                    compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom log).toOuterMeasure
+                    {y | y.1 ∈ E} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} := le_add_self
+              _ ≤ ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
+                    compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom log).toOuterMeasure
+                    {y | y.1 ∈ E} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar y.2} :=
+                le_add_right le_rfl
+              _ ≤ ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
+                    compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom log).toOuterMeasure
+                    {y | y.1 ∈ E} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasForgeHit alg kStar challenge.aeadCt y.1.2.1} +
+                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                    challengeIdx mStar (guardCtStarTrack challenge mStar (k .botStage1)
+                      (dq.aeadCt :: acc) hit)).runRandom log).toOuterMeasure
+                    {y | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar y.2} +
+                  ((qD : ℝ≥0∞) * ε_aead + ε_aead) := le_add_right le_rfl
+            rw [hcastD]; exact ⟨h1, h2⟩
+        · simp only [hep, false_and, ↓reduceIte]
           have hdiff := runRandom_bind_diff_le
             (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq) .botStage1
             (fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)) log E
-          have hkdfNone : log.dlookup ⟨.H_KDF, (alg.kaAgree ivkC dq.epk, dq.epk, ssStar)⟩ = none := by
-            rw [List.dlookup_eq_none]
-            intro hmem
-            apply hnoKdf
-            refine ⟨alg.kaAgree ivkC dq.epk, dq.epk, ?_, hmem⟩
-            intro heq; exact hep (Prod.mk.inj heq).2
-          have hbadDec :
-              ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log).toOuterMeasure
-                {y | y.1 ≠ .botStage1} ≤ ε_aead := by
-            simp only [decapU12Game1Comp, hctQ, hdec, MultiOracleComp.runRandom,
-              hct, hss, hkdfNone]
-            rw [PMF.toOuterMeasure_bind_apply]
-            calc ∑' kEnc, (uniform T.AeadKey) kEnc *
-                  ((match alg.aeadDecrypt kEnc dq.aeadCt with
-                    | none => MultiOracleComp.pure U12Outcome.botStage1
-                    | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq mStar pt).runRandom
-                    (⟨⟨.H_KDF, (alg.kaAgree ivkC dq.epk, dq.epk, ssStar)⟩, kEnc⟩ :: log)).toOuterMeasure
-                    {y | y.1 ≠ U12Outcome.botStage1}
-                ≤ ∑' kEnc, {k : T.AeadKey | (alg.aeadDecrypt k dq.aeadCt).isSome}.indicator
-                    (uniform T.AeadKey) kEnc := by
-                  refine ENNReal.tsum_le_tsum fun kEnc => ?_
-                  cases ha : alg.aeadDecrypt kEnc dq.aeadCt with
-                  | none =>
-                    simp [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
-                  | some pt =>
-                    rw [Set.indicator_of_mem (show kEnc ∈ {k | (alg.aeadDecrypt k dq.aeadCt).isSome} by
-                      simp [ha])]
-                    calc (uniform T.AeadKey) kEnc * _ ≤ (uniform T.AeadKey) kEnc * 1 := by
-                          gcongr; exact unified_pmf_le_one _ _
-                      _ = (uniform T.AeadKey) kEnc := mul_one _
-              _ = (uniform T.AeadKey).toOuterMeasure {k | (alg.aeadDecrypt k dq.aeadCt).isSome} :=
-                  (PMF.toOuterMeasure_apply ..).symm
-              _ ≤ ε_aead := hAead dq.aeadCt
+          have hkdfNone : log.dlookup ⟨.H_KDF, (alg.kaAgree ivkC dq.epk, dq.epk, ssStar)⟩ = none :=
+            List.dlookup_eq_none.mpr fun hm => hnoKdf ⟨alg.kaAgree ivkC dq.epk, dq.epk,
+              fun heq => hep (Prod.mk.inj heq).2, hm⟩
+          have hbadDec : ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log).toOuterMeasure
+              {y | y.1 ≠ .botStage1} ≤ ε_aead := by
+            simp only [decapU12Game1Comp, hctQ, hdec, MultiOracleComp.runRandom, hct, hss, hkdfNone]
+            exact aead_randomKey_bad_le alg dq.aeadCt (hAead dq.aeadCt) _ log _
           have hih := ih .botStage1 (acc := acc) (hit := hit) hpk hfo hct hss hkdf hnoKdf
           rw [hcastD]
-          constructor
-          · calc _ ≤ ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k .botStage1)).runRandom
-                  log).toOuterMeasure {y | y.1 ∈ E} +
-                ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log).toOuterMeasure
-                  {y | y.1 ≠ .botStage1} := hdiff.1
-              _ ≤ (_ + _ + _ + (qD : ℝ≥0∞) * ε_aead) + ε_aead := by
-                  have h1 := hih.1; gcongr
-              _ = _ := by ac_rfl
-          · calc _ ≤ ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k .botStage1)).runRandom
-                  log).toOuterMeasure {y | y.1 ∈ E} + _ + _ + (qD : ℝ≥0∞) * ε_aead := hih.2
-              _ ≤ (((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
-                    compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom
-                    log).toOuterMeasure {y | y.1 ∈ E} + ε_aead) + _ + _ + (qD : ℝ≥0∞) * ε_aead := by
-                  have h2 : ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                      (k .botStage1)).runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-                    ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
-                      compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom
-                      log).toOuterMeasure {y | y.1 ∈ E} + ε_aead :=
-                    hdiff.2.trans (by gcongr)
-                  gcongr
-              _ = _ := by ac_rfl
+          exact ⟨(hdiff.1.trans (add_le_add hih.1 hbadDec)).trans_eq (by ac_rfl),
+            (hih.2.trans (add_le_add (add_le_add (add_le_add
+              (hdiff.2.trans (add_le_add le_rfl hbadDec)) le_rfl) le_rfl) le_rfl)).trans_eq (by ac_rfl)⟩
       · simp only [compileCcaGame1, hch, ↓reduceIte, guardCtStarTrack, hctQ,
           compileCcaGame1SkipChalFo]
-        have hprefixEq : (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log =
-            (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq).runRandom log :=
-          decapU12Game1Comp_eq_skipChalFo_on_game2Log alg s pubKeys unpubSeed ivkC challengeIdx
-            mStar pkhStar rStar dq (by rwa [← hctEq]) log hpk hfo
         rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq),
-          runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq),
-          hprefixEq]
-        set pref := (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq).runRandom log
-        have hcont (y : U12Outcome T.Note × (xiphosOracleSpec T).Log) (hy : y ∈ pref.support) :
-            ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k y.1)).runRandom y.2).toOuterMeasure
-                {z | z.1 ∈ E} ≤
-              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure
-                {z | z.1.1 ∈ E} +
-              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure
-                {z | HasForgeHit alg kStar challenge.aeadCt z.1.2.1} +
-              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure
-                {z | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar z.2} +
-              ((qD + 1 : ℕ) : ℝ≥0∞) * ε_aead ∧
-            ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-              (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure
-                {z | z.1.1 ∈ E} ≤
-              ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k y.1)).runRandom y.2).toOuterMeasure
-                {z | z.1 ∈ E} +
-              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure
-                {z | HasForgeHit alg kStar challenge.aeadCt z.1.2.1} +
-              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure
-                {z | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar z.2} +
-              ((qD + 1 : ℕ) : ℝ≥0∞) * ε_aead := by
-          by_cases hk1 : HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar y.2
-          · obtain ⟨ec, ep, hne, hmem⟩ := hk1
-            have hone :
-                ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                  (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure
-                  {z | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar z.2} = 1 := by
-              rw [PMF.toOuterMeasure_apply_eq_one_iff]
-              rintro ⟨a, log'⟩ hsupp
-              exact ⟨ec, ep, hne, List.mem_keys.mpr (by
-                obtain ⟨v, hv⟩ := List.mem_keys.mp hmem
-                exact ⟨v, runRandom_log_subset hsupp hv⟩)⟩
-            rw [hone]
-            exact ⟨((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right le_rfl),
-              ((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right le_rfl)⟩
-          · have h := ih y.1 (acc := acc) (hit := hit)
-              (dlookup_of_runRandom_support hy hpk) (dlookup_of_runRandom_support hy hfo)
-              (dlookup_of_runRandom_support hy hct) (dlookup_of_runRandom_support hy hss)
-              (dlookup_of_runRandom_support hy hkdf) hk1
-            rw [hcastD]
-            exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
-              h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
-        exact two_dirs_bind_le pref _ _ _ _ _ _ _ _ _ hcont
+          runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx
+            mStar dq),
+          decapU12Game1Comp_eq_skipChalFo_on_game2Log alg s pubKeys unpubSeed ivkC challengeIdx
+            mStar pkhStar rStar dq (by rwa [← hctEq]) log hpk hfo]
+        refine two_dirs_bind_le _ _ _ _ _ _ _ _ _ _ fun y hy => ?_
+        by_cases hk1 : HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar y.2
+        · obtain ⟨ec, ep, hne, hm⟩ := hk1
+          have hone : ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+              challengeIdx mStar (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom
+              y.2).toOuterMeasure
+              {z | HasOtherKdfSsHit (alg.kaAgree ivkC challenge.epk) challenge.epk ssStar z.2} = 1 := by
+            rw [PMF.toOuterMeasure_apply_eq_one_iff]
+            rintro ⟨_, _⟩ hsupp
+            obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+            exact ⟨ec, ep, hne, List.mem_keys_of_mem (runRandom_log_subset hsupp hv)⟩
+          exact two_dirs_of_bad_eq_one (pmf_toOuterMeasure_le_one _ _)
+            (pmf_toOuterMeasure_le_one _ _) (Or.inr hone)
+        · have h := ih y.1 (acc := acc) (hit := hit) (dlookup_of_runRandom_support hy hpk)
+            (dlookup_of_runRandom_support hy hfo) (dlookup_of_runRandom_support hy hct)
+            (dlookup_of_runRandom_support hy hss) (dlookup_of_runRandom_support hy hkdf) hk1
+          rw [hcastD]
+          exact ⟨h.1.trans (add_le_add le_rfl (le_add_right le_rfl)),
+            h.2.trans (add_le_add le_rfl (le_add_right le_rfl))⟩
 
-/-! ## Piece B: Deterministic hit characterization and `SkipChalFo ↔ Game1` on `pubLog` -/
+/-! ## Piece B: Shared suffix characterization and `SkipChalFo ↔ Game1` on `pubLog` -/
 
 private theorem guardCtStarTrack_hit_true_gen {T : XiphosTypes}
     (comp : ∀ {β}, CcaAdversary T β → MultiOracleComp (xiphosOracleSpec T) β)
@@ -1992,24 +1820,23 @@ private theorem guardCtStarTrack_hit_true_gen {T : XiphosTypes}
       ((comp (guardCtStarTrack challenge mStar A acc true)).runRandom log).support) :
     hit' = true := by
   induction A generalizing acc log with
-  | pure b =>
+  | pure _ =>
     simp only [guardCtStarTrack, hPure, MultiOracleComp.runRandom] at h
     exact (Prod.mk.inj (Prod.mk.inj (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).1).2).2
-  | roQuery i t k ih =>
-    cases i <;> (try obtain ⟨_, _⟩ := t) <;>
-      simp only [guardCtStarTrack, Bool.true_or, hRo, MultiOracleComp.runRandom] at h <;>
-      (split at h
-       · exact ih _ h
-       · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr)
-  | decQuery dq k ih =>
+  | roQuery i t _ ih =>
+    rw [guardCtStarTrack_roQuery, hRo] at h
+    have htrue : chalHitUpdate mStar i t true = true := by cases i <;> simp [chalHitUpdate]
+    rw [htrue] at h
+    obtain ⟨r, _, h1, _, _, _⟩ := runRandom_query_step h
+    exact ih r h1
+  | decQuery dq _ ih =>
     simp only [guardCtStarTrack] at h
     by_cases hct : dq.ctX = challenge.ctX
     · simp only [hct, ↓reduceIte] at h; exact ih .botStage1 h
     · simp only [hct, ↓reduceIte] at h
-      obtain ⟨dout, l1, h2⟩ := hDec dq _ log _ _ h
+      obtain ⟨dout, _, h2⟩ := hDec dq _ log _ _ h
       exact ih dout h2
 
-/-- Once `hit = true`, `guardCtStarTrack` returns `hit' = true` under `compileCcaGame1SkipChalFo`. -/
 private theorem guardCtStarTrack_skipChalFo_hit_true {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
     (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (challengeIdx : Fin M) (mStar : T.Msg)
@@ -2027,12 +1854,12 @@ private theorem guardCtStarTrack_skipChalFo_hit_true {T : XiphosTypes} {M : ℕ}
       by_cases hc : dq = challenge
       · simp only [hc, ↓reduceIte] at h; exact ⟨.botStage1, log, h⟩
       · simp only [hc, ↓reduceIte] at h
-        rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq)] at h
-        obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+        rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx
+          mStar dq)] at h
+        obtain ⟨⟨dout, l1⟩, _, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
         exact ⟨dout, l1, h2⟩)
     challenge mStar A h
 
-/-- Once `hit = true`, `guardCtStarTrack` returns `hit' = true` under `compileCcaGame1`. -/
 private theorem guardCtStarTrack_game1_hit_true {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
     (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (mStar : T.Msg)
@@ -2051,41 +1878,116 @@ private theorem guardCtStarTrack_game1_hit_true {T : XiphosTypes} {M : ℕ} (alg
       · simp only [hc, ↓reduceIte] at h; exact ⟨.botStage1, log, h⟩
       · simp only [hc, ↓reduceIte] at h
         rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq)] at h
-        obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+        obtain ⟨⟨dout, l1⟩, _, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
         exact ⟨dout, l1, h2⟩)
     challenge mStar A h
 
-/-- Helper: stepping a single `.query i t k` in `runRandom` support extracts the sampled answer `r`
-and the intermediate log `l1` containing `⟨⟨i, t⟩, r⟩`. -/
-private theorem runRandom_query_step {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
-    [∀ i, DecidableEq (spec.domain i)] [∀ i, Fintype (spec.range i)]
-    [∀ i, Nonempty (spec.range i)] {α : Type*} {i : ι} {t : spec.domain i}
-    {k : spec.range i → MultiOracleComp spec α} {log log' : spec.Log} {a : α}
-    (h : (a, log') ∈ ((MultiOracleComp.query i t k).runRandom log).support) :
-    ∃ r l1, (a, log') ∈ ((k r).runRandom l1).support ∧
-      ⟨⟨i, t⟩, r⟩ ∈ l1 ∧ log ⊆ l1 ∧ (∀ e ∈ l1, e ∈ log ∨ e = ⟨⟨i, t⟩, r⟩) := by
-  rw [MultiOracleComp.runRandom] at h
-  cases hlook : log.dlookup ⟨i, t⟩ with
-  | some r =>
-    rw [hlook] at h; dsimp only at h
-    exact ⟨r, log, h, List.of_mem_dlookup hlook, List.Subset.refl _, fun _ he => Or.inl he⟩
+/-- Shared deterministic suffix lemma: if `decapU12Game1SuffixSkipChalFo` introduces a fresh
+`H_FO(mStar, pkhStar)` entry (from a log containing `H_pk(pk*) ↦ pkh*` and no `H_FO(mStar, pkh*)`)
+or an `H_ss(mStar, cthStar)` entry (when absent), the output log exhibits an `H_pk` collision or
+an `H_div` hit on `rho challengeIdx`. Used by both `decapU12Game1CompSkipChalFo_chalMsgHit_cases`
+and `skipChalFo_vs_game1_on_pubLog_le`. -/
+private theorem suffixSkipChalFo_newFo_forces_badLog {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
+    (s : T.SecretVec) (rho : Fin M → T.Seed) (hinjRho : Function.Injective rho)
+    (pubKeys : Fin M → T.Div × T.Pk) (hpub : ∀ j : Fin M, (pubKeys j).2 = alg.derivePk s (rho j))
+    (unpubSeed : T.Seed) (ivkC : T.ClassicalIvk) (challengeIdx : Fin M)
+    (mStar : T.Msg) (pkhStar : T.PkHash) (dq : DecapQuery T) (m : T.Msg) (pt : T.Plaintext)
+    {l0 l1 : (xiphosOracleSpec T).Log} {out : U12Outcome T.Note}
+    (hmemPk : ⟨⟨.H_pk, (pubKeys challengeIdx).2⟩, pkhStar⟩ ∈ l0)
+    (hnoFo : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ l0.keys)
+    (hsupp : (out, l1) ∈
+      ((decapU12Game1SuffixSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq m pt).runRandom
+        l0).support)
+    (hnewFo : ⟨.H_FO, (mStar, pkhStar)⟩ ∈ l1.keys) :
+    l1.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ l1 := by
+  dsimp only [decapU12Game1SuffixSkipChalFo] at hsupp
+  cases hfind : findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
+  | some jh =>
+    obtain ⟨j, _⟩ := jh
+    rw [hfind] at hsupp; dsimp only at hsupp
+    obtain ⟨pkhJ, la, ha, hpkJMem, hsubA, hnewA⟩ := runRandom_query_step hsupp
+    have hnoA : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ la.keys := fun hm => by
+      obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+      exact (hnewA _ hv).elim (fun h => hnoFo (List.mem_keys_of_mem h)) (fun h => by cases h)
+    by_cases hskip : m = mStar ∧ j = challengeIdx
+    · rw [ite_eq_left hskip] at ha
+      simp only [MultiOracleComp.runRandom] at ha
+      have hl := (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp ha)).2
+      exact absurd (hl ▸ hnewFo) hnoA
+    · rw [ite_eq_right hskip] at ha
+      obtain ⟨_, lb, hb, -, hsubB, hnewB⟩ := runRandom_query_step ha
+      have hlb : l1 = lb := pure_if_checkNote_log_eq alg ivkC dq.epk pt _ hb
+      subst hlb
+      obtain ⟨v, hv⟩ := List.mem_keys.mp hnewFo
+      rcases hnewB _ hv with hva | heq
+      · exact absurd (List.mem_keys_of_mem hva) hnoA
+      · obtain ⟨hmEq, hpkhEq⟩ := Prod.mk.inj (eq_of_heq (Sigma.mk.inj (congrArg Sigma.fst heq)).2.symm)
+        have hpkNe : (pubKeys j).2 ≠ (pubKeys challengeIdx).2 := fun hpkEq =>
+          hskip ⟨hmEq, hinjRho (by simpa [hpub, alg.pkSeed_derivePk] using congrArg alg.pkSeed hpkEq)⟩
+        exact Or.inl ⟨(pubKeys j).2, (pubKeys challengeIdx).2, pkhStar, hpkNe,
+          hpkhEq ▸ hsubB hpkJMem, hsubB (hsubA hmemPk)⟩
   | none =>
-    rw [hlook] at h; dsimp only at h
-    obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-    exact ⟨r, ⟨⟨i, t⟩, r⟩ :: log, hr, List.mem_cons_self,
-      List.subset_cons_self _ _, fun _ he => (List.mem_cons.mp he).symm⟩
+    rw [hfind] at hsupp; dsimp only at hsupp
+    obtain ⟨rhoD, la, ha, hdivMem, hsubA, hnewA⟩ := runRandom_query_step hsupp
+    obtain ⟨pkhD, lb, hb, hpkDMem, hsubB, hnewB⟩ := runRandom_query_step ha
+    obtain ⟨_, lc, hc, -, hsubC, hnewC⟩ := runRandom_query_step hb
+    have hlc : l1 = lc := pure_if_checkNote_log_eq alg ivkC dq.epk pt _ hc
+    subst hlc
+    have hnoB : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ lb.keys := fun hm => by
+      obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+      rcases hnewB _ hv with hva | heqB
+      · exact (hnewA _ hva).elim (fun h => hnoFo (List.mem_keys_of_mem h)) (fun h => by cases h)
+      · cases heqB
+    obtain ⟨v, hv⟩ := List.mem_keys.mp hnewFo
+    rcases hnewC _ hv with hvb | heq
+    · exact absurd (List.mem_keys_of_mem hvb) hnoB
+    · have hpkhEq : pkhD = pkhStar :=
+        (Prod.mk.inj (eq_of_heq (Sigma.mk.inj (congrArg Sigma.fst heq)).2.symm)).2
+      by_cases hpkEq : alg.derivePk s rhoD = (pubKeys challengeIdx).2
+      · have hrhoEq : rhoD = rho challengeIdx := by
+          simpa [hpub, alg.pkSeed_derivePk] using congrArg alg.pkSeed hpkEq
+        exact Or.inr ⟨(unpubSeed, alg.extractDiv pt), hrhoEq ▸ hsubC (hsubB hdivMem)⟩
+      · exact Or.inl ⟨alg.derivePk s rhoD, (pubKeys challengeIdx).2, pkhStar, hpkEq,
+          hpkhEq ▸ hsubC hpkDMem, hsubC (hsubB (hsubA hmemPk))⟩
 
-/-- Monotonicity of `HasCollision` under log inclusion. -/
-private theorem hasCollision_mono {ι : Type*} {spec : OracleSpec ι} {i : ι}
-    {l₁ l₂ : spec.Log} (hsub : l₁ ⊆ l₂) (h : l₁.HasCollision i) : l₂.HasCollision i := by
-  obtain ⟨x, y, r, hne, hx, hy⟩ := h
-  exact ⟨x, y, r, hne, hsub hx, hsub hy⟩
+/-- Same characterization for `H_ss(mStar, cthStar)`: `decapU12Game1SuffixSkipChalFo` never logs
+any `H_ss` entry. -/
+private theorem suffixSkipChalFo_preserves_not_mem_ss {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
+    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
+    (ivkC : T.ClassicalIvk) (challengeIdx : Fin M) (mStar : T.Msg) (cthStar : T.CtHash)
+    (dq : DecapQuery T) (m : T.Msg) (pt : T.Plaintext)
+    {l0 l1 : (xiphosOracleSpec T).Log} {out : U12Outcome T.Note}
+    (hnoSs : ⟨.H_ss, (mStar, cthStar)⟩ ∉ l0.keys)
+    (hsupp : (out, l1) ∈
+      ((decapU12Game1SuffixSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq m pt).runRandom
+        l0).support) :
+    ⟨.H_ss, (mStar, cthStar)⟩ ∉ l1.keys := by
+  dsimp only [decapU12Game1SuffixSkipChalFo] at hsupp
+  cases hfind : findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
+  | some _ =>
+    rw [hfind] at hsupp; dsimp only at hsupp
+    obtain ⟨_, la, ha, -, -, hnewA⟩ := runRandom_query_step hsupp
+    have hnoA : ⟨.H_ss, (mStar, cthStar)⟩ ∉ la.keys := fun hm => by
+      obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+      exact (hnewA _ hv).elim (fun h => hnoSs (List.mem_keys_of_mem h)) (fun h => by cases h)
+    split_ifs at ha
+    · simp only [MultiOracleComp.runRandom] at ha
+      exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp ha)).2 ▸ hnoA
+    · obtain ⟨_, lb, hb, -, -, hnewB⟩ := runRandom_query_step ha
+      rw [pure_if_checkNote_log_eq alg ivkC dq.epk pt _ hb]
+      intro hm; obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+      exact (hnewB _ hv).elim (fun h => hnoA (List.mem_keys_of_mem h)) (fun h => by cases h)
+  | none =>
+    rw [hfind] at hsupp; dsimp only at hsupp
+    obtain ⟨_, la, ha, -, -, hnewA⟩ := runRandom_query_step hsupp
+    obtain ⟨_, lb, hb, -, -, hnewB⟩ := runRandom_query_step ha
+    obtain ⟨_, lc, hc, -, -, hnewC⟩ := runRandom_query_step hb
+    rw [pure_if_checkNote_log_eq alg ivkC dq.epk pt _ hc]
+    intro hm; obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+    rcases hnewC _ hv with hvb | h <;> try cases h
+    rcases hnewB _ hvb with hva | h <;> try cases h
+    exact (hnewA _ hva).elim (fun h => hnoSs (List.mem_keys_of_mem h)) (fun h => by cases h)
 
-/-- **Deterministic single-decryption hit characterization for `decapU12Game1CompSkipChalFo`.**
-For any query `dq` with `dq.ctX ≠ challenge.ctX`, if `decapU12Game1CompSkipChalFo` inserts
-`⟨.H_FO, (mStar, pkhStar)⟩` or `⟨.H_ss, (mStar, cthStar)⟩` into `log`, then the resulting log
-exhibits either an `H_ct` collision, an `H_pk` collision, or an `H_div` output hitting
-`rho challengeIdx`. -/
 private theorem decapU12Game1CompSkipChalFo_chalMsgHit_cases {T : XiphosTypes} {M : ℕ}
     (alg : XiphosAlg T) (s : T.SecretVec) (rho : Fin M → T.Seed)
     (hinjRho : Function.Injective rho) (pubKeys : Fin M → T.Div × T.Pk)
@@ -2106,126 +2008,42 @@ private theorem decapU12Game1CompSkipChalFo_chalMsgHit_cases {T : XiphosTypes} {
       ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ log1 := by
   dsimp only [decapU12Game1CompSkipChalFo] at hsupp
   obtain ⟨cth, l1, h1, hctMem, hsub1, hnew1⟩ := runRandom_query_step hsupp
-  obtain ⟨ssX, l2, h2, hssMem, hsub2, hnew2⟩ := runRandom_query_step h1
-  obtain ⟨kEnc, l3, h3, hkdfMem, hsub3, hnew3⟩ := runRandom_query_step h2
+  obtain ⟨_, l2, h2, -, hsub2, hnew2⟩ := runRandom_query_step h1
+  obtain ⟨kEnc, l3, h3, -, hsub3, hnew3⟩ := runRandom_query_step h2
   have hsub123 : log ⊆ l3 := List.Subset.trans hsub1 (List.Subset.trans hsub2 hsub3)
-  have hsub3log1 : l3 ⊆ log1 := runRandom_log_subset h3
-  have hmemCt1 : ⟨⟨.H_ct, challenge.ctX⟩, cthStar⟩ ∈ log1 := hsub3log1 (hsub123 hmemCt)
-  have hmemPk1 : ⟨⟨.H_pk, (pubKeys challengeIdx).2⟩, pkhStar⟩ ∈ log1 := hsub3log1 (hsub123 hmemPk)
-  have hctMem1 : ⟨⟨.H_ct, dq.ctX⟩, cth⟩ ∈ log1 := hsub3log1 (hsub3 (hsub2 hctMem))
-  -- Check if `cth = cthStar` (immediate `H_ct` collision!).
   by_cases hctCol : cth = cthStar
   · subst hctCol
-    exact Or.inl ⟨dq.ctX, challenge.ctX, cth, hneCt, hctMem1, hmemCt1⟩
-  -- Otherwise, `l3` still has neither `⟨.H_FO, (mStar, pkhStar)⟩` nor `⟨.H_ss, (mStar, cthStar)⟩`.
-  have hno3 : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ l3.keys ∧ ⟨.H_ss, (mStar, cthStar)⟩ ∉ l3.keys := by
-    have hnotIn (q : (xiphosOracleSpec T).Query)
-        (h0 : q ∉ log.keys) (hq1 : q ≠ ⟨.H_ct, dq.ctX⟩)
-        (hq2 : q ≠ ⟨.H_ss, (alg.pkeDecrypt s dq.ctX, cth)⟩)
-        (hq3 : q ≠ ⟨.H_KDF, (alg.kaAgree ivkC dq.epk, dq.epk, ssX)⟩) : q ∉ l3.keys := by
-      intro hm
-      obtain ⟨v, hv⟩ := List.mem_keys.mp hm
-      rcases hnew3 _ hv with hv2 | hEq3
-      · rcases hnew2 _ hv2 with hv1 | hEq2
-        · rcases hnew1 _ hv1 with hv0 | hEq1
-          · exact h0 (List.mem_keys_of_mem hv0)
-          · exact hq1 (congrArg Sigma.fst hEq1)
-        · exact hq2 (congrArg Sigma.fst hEq2)
-      · exact hq3 (congrArg Sigma.fst hEq3)
-    refine ⟨hnotIn _ hnoFo (by intro h; cases h) (by intro h; cases h) (by intro h; cases h),
-      hnotIn _ hnoSs (by intro h; cases h)
-        (by intro h; cases h; exact hctCol rfl) (by intro h; cases h)⟩
+    have hs := runRandom_log_subset h3
+    exact Or.inl ⟨dq.ctX, challenge.ctX, cth, hneCt, hs (hsub3 (hsub2 hctMem)), hs (hsub123 hmemCt)⟩
+  have hnotIn (q : (xiphosOracleSpec T).Query) (h0 : q ∉ log.keys)
+      (h1' : q ≠ ⟨.H_ct, dq.ctX⟩)
+      (h2' : q ≠ ⟨.H_ss, (alg.pkeDecrypt s dq.ctX, cth)⟩)
+      (h3' : ∀ ec ep ss, q ≠ ⟨.H_KDF, (ec, ep, ss)⟩) : q ∉ l3.keys := by
+    intro hm; obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+    rcases hnew3 _ hv with hv2 | h3eq
+    · rcases hnew2 _ hv2 with hv1 | h2eq
+      · rcases hnew1 _ hv1 with hv0 | h1eq
+        · exact h0 (List.mem_keys_of_mem hv0)
+        · exact h1' (congrArg Sigma.fst h1eq)
+      · exact h2' (congrArg Sigma.fst h2eq)
+    · exact h3' _ _ _ (congrArg Sigma.fst h3eq)
+  have hnoFo3 : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ l3.keys :=
+    hnotIn _ hnoFo (by intro h; cases h) (by intro h; cases h) (by intro _ _ _ h; cases h)
+  have hnoSs3 : ⟨.H_ss, (mStar, cthStar)⟩ ∉ l3.keys :=
+    hnotIn _ hnoSs (by intro h; cases h) (by intro h; cases h; exact hctCol rfl)
+      (by intro _ _ _ h; cases h)
   cases haead : alg.aeadDecrypt kEnc dq.aeadCt with
   | none =>
-    rw [haead] at h3; dsimp only at h3
-    simp only [MultiOracleComp.runRandom] at h3
-    obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)
-    rcases hhit with hfo | hss
-    · exact absurd hfo hno3.1
-    · exact absurd hss hno3.2
+    rw [haead] at h3; simp only [MultiOracleComp.runRandom] at h3
+    have := (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
+    subst this; exact hhit.elim (fun h => absurd h hnoFo3) (fun h => absurd h hnoSs3)
   | some pt =>
-    rw [haead] at h3; dsimp only [decapU12Game1SuffixSkipChalFo] at h3
-    cases hfind : findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
-    | some jh =>
-      obtain ⟨j, _⟩ := jh
-      rw [hfind] at h3; dsimp only at h3
-      obtain ⟨pkhJ, l4, h4, hpkJMem, hsub4, hnew4⟩ := runRandom_query_step h3
-      have hno4 : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ l4.keys ∧ ⟨.H_ss, (mStar, cthStar)⟩ ∉ l4.keys := by
-        constructor <;> (
-          intro hm; obtain ⟨v, hv⟩ := List.mem_keys.mp hm
-          rcases hnew4 _ hv with hv3 | heq
-          · first | exact hno3.1 (List.mem_keys_of_mem hv3) | exact hno3.2 (List.mem_keys_of_mem hv3)
-          · cases heq)
-      by_cases hskip : alg.pkeDecrypt s dq.ctX = mStar ∧ j = challengeIdx
-      · rw [ite_eq_left hskip] at h4
-        simp only [MultiOracleComp.runRandom] at h4
-        obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h4)
-        rcases hhit with hfo | hss
-        · exact absurd hfo hno4.1
-        · exact absurd hss hno4.2
-      · rw [ite_eq_right hskip] at h4
-        obtain ⟨rPrime, l5, h5, hfoMem, hsub5, hnew5⟩ := runRandom_query_step h4
-        have hl5eq : log1 = l5 := (pure_if_checkNote_log_eq alg ivkC dq.epk pt _ h5)
-        subst hl5eq
-        rcases hhit with hfo | hss
-        · obtain ⟨v, hv⟩ := List.mem_keys.mp hfo
-          rcases hnew5 _ hv with hv4 | heq
-          · exact absurd (List.mem_keys_of_mem hv4) hno4.1
-          · have hpair : (alg.pkeDecrypt s dq.ctX, pkhJ) = (mStar, pkhStar) :=
-              eq_of_heq (Sigma.mk.inj (congrArg Sigma.fst heq)).2.symm
-            obtain ⟨hmEq, hpkhEq⟩ := Prod.mk.inj hpair
-            have hjNe : j ≠ challengeIdx := fun hjEq => hskip ⟨hmEq, hjEq⟩
-            have hpkNe : (pubKeys j).2 ≠ (pubKeys challengeIdx).2 := by
-              intro hpkEq
-              apply hjNe
-              apply hinjRho
-              have h1' := congrArg alg.pkSeed hpkEq
-              rw [hpub j, hpub challengeIdx, alg.pkSeed_derivePk, alg.pkSeed_derivePk] at h1'
-              exact h1'
-            refine Or.inr (Or.inl ⟨(pubKeys j).2, (pubKeys challengeIdx).2, pkhStar, hpkNe, ?_, hmemPk1⟩)
-            rw [← hpkhEq]
-            exact hsub5 hpkJMem
-        · obtain ⟨v, hv⟩ := List.mem_keys.mp hss
-          rcases hnew5 _ hv with hv4 | heq
-          · exact absurd (List.mem_keys_of_mem hv4) hno4.2
-          · cases heq
-    | none =>
-      rw [hfind] at h3; dsimp only at h3
-      obtain ⟨rhoD, l4, h4, hdivMem, hsub4, hnew4⟩ := runRandom_query_step h3
-      obtain ⟨pkhD, l5, h5, hpkDMem, hsub5, hnew5⟩ := runRandom_query_step h4
-      obtain ⟨rPrime, l6, h6, hfoMem, hsub6, hnew6⟩ := runRandom_query_step h5
-      have hl6eq : log1 = l6 := pure_if_checkNote_log_eq alg ivkC dq.epk pt _ h6
-      subst hl6eq
-      have hno5 : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ l5.keys ∧ ⟨.H_ss, (mStar, cthStar)⟩ ∉ l5.keys := by
-        constructor <;> (
-          intro hm; obtain ⟨v, hv⟩ := List.mem_keys.mp hm
-          rcases hnew5 _ hv with hv4 | heq5
-          · rcases hnew4 _ hv4 with hv3 | heq4
-            · first | exact hno3.1 (List.mem_keys_of_mem hv3) | exact hno3.2 (List.mem_keys_of_mem hv3)
-            · cases heq4
-          · cases heq5)
-      rcases hhit with hfo | hss
-      · obtain ⟨v, hv⟩ := List.mem_keys.mp hfo
-        rcases hnew6 _ hv with hv5 | heq
-        · exact absurd (List.mem_keys_of_mem hv5) hno5.1
-        · have hpair : (alg.pkeDecrypt s dq.ctX, pkhD) = (mStar, pkhStar) :=
-            eq_of_heq (Sigma.mk.inj (congrArg Sigma.fst heq)).2.symm
-          have hpkhEq : pkhD = pkhStar := (Prod.mk.inj hpair).2
-          by_cases hpkEq : alg.derivePk s rhoD = (pubKeys challengeIdx).2
-          · have hrhoEq : rhoD = rho challengeIdx := by
-              have hseed := congrArg alg.pkSeed hpkEq
-              rw [hpub challengeIdx, alg.pkSeed_derivePk, alg.pkSeed_derivePk] at hseed
-              exact hseed
-            refine Or.inr (Or.inr ⟨(unpubSeed, alg.extractDiv pt), ?_⟩)
-            rw [← hrhoEq]
-            exact hsub6 (hsub5 hdivMem)
-          · refine Or.inr (Or.inl ⟨alg.derivePk s rhoD, (pubKeys challengeIdx).2, pkhStar, hpkEq, ?_, hmemPk1⟩)
-            rw [← hpkhEq]
-            exact hsub6 hpkDMem
-      · obtain ⟨v, hv⟩ := List.mem_keys.mp hss
-        rcases hnew6 _ hv with hv5 | heq
-        · exact absurd (List.mem_keys_of_mem hv5) hno5.2
-        · cases heq
+    rw [haead] at h3
+    exact hhit.elim
+      (fun hfo => Or.inr (suffixSkipChalFo_newFo_forces_badLog alg s rho hinjRho pubKeys hpub
+        unpubSeed ivkC challengeIdx mStar pkhStar dq _ pt (hsub123 hmemPk) hnoFo3 h3 hfo))
+      (fun hss => absurd hss (suffixSkipChalFo_preserves_not_mem_ss alg s pubKeys unpubSeed ivkC
+        challengeIdx mStar cthStar dq _ pt hnoSs3 h3))
 
 /-- **Piece B1 (`guardCtStarTrack_skipChalFo_chalMsgHit_cases`).** On any run of
 `compileCcaGame1SkipChalFo ... (guardCtStarTrack challenge mStar A acc hit)` starting from a log
@@ -2252,119 +2070,73 @@ theorem guardCtStarTrack_skipChalFo_chalMsgHit_cases {T : XiphosTypes} {M : ℕ}
     hit' = true ∨ log'.HasCollision .H_ct ∨ log'.HasCollision .H_pk ∨
       ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ log' := by
   induction A generalizing acc hit log with
-  | pure b =>
+  | pure _ =>
     simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at hsupp
     obtain ⟨h1, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hsupp)
     have hhitEq : hit' = hit := (Prod.mk.inj (Prod.mk.inj h1).2).2
-    subst hhitEq
-    cases hit' with
-    | true => exact Or.inl rfl
-    | false =>
-      obtain ⟨hnoFo, hnoSs⟩ := hclean rfl
-      rcases hhit with hfo | hss
-      · exact absurd hfo hnoFo
-      · exact absurd hss hnoSs
-  | roQuery i t k ih =>
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [guardCtStarTrack, compileCcaGame1SkipChalFo] at hsupp
-      obtain ⟨r, l1, h1, -, hsub1, hnew1⟩ := runRandom_query_step hsupp
-      by_cases hm : m = mStar
-      · subst hm
-        simp only [decide_true, Bool.or_true] at h1
-        exact Or.inl (guardCtStarTrack_skipChalFo_hit_true alg s pubKeys unpubSeed ivkC challenge
-          challengeIdx m (k r) h1)
-      · refine ih r (hsub1 hmemPk) (hsub1 hmemCt) (fun hfalse => ?_) h1
-        have hhitF : hit = false := by
-          cases hit
-          · rfl
-          · simp at hfalse
-        obtain ⟨hnoFo, hnoSs⟩ := hclean hhitF
-        constructor
-        · intro hmem; obtain ⟨v, hv⟩ := List.mem_keys.mp hmem
-          rcases hnew1 _ hv with hv0 | heq
-          · exact hnoFo (List.mem_keys_of_mem hv0)
-          · have hpair : (m, pkh) = (mStar, pkhStar) :=
-              eq_of_heq (Sigma.mk.inj (congrArg Sigma.fst heq)).2.symm
-            exact hm (Prod.mk.inj hpair).1
-        · intro hmem; obtain ⟨v, hv⟩ := List.mem_keys.mp hmem
-          rcases hnew1 _ hv with hv0 | heq
-          · exact hnoSs (List.mem_keys_of_mem hv0)
-          · cases heq
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      simp only [guardCtStarTrack, compileCcaGame1SkipChalFo] at hsupp
-      obtain ⟨r, l1, h1, -, hsub1, hnew1⟩ := runRandom_query_step hsupp
-      by_cases hm : m = mStar
-      · subst hm
-        simp only [decide_true, Bool.or_true] at h1
-        exact Or.inl (guardCtStarTrack_skipChalFo_hit_true alg s pubKeys unpubSeed ivkC challenge
-          challengeIdx m (k r) h1)
-      · refine ih r (hsub1 hmemPk) (hsub1 hmemCt) (fun hfalse => ?_) h1
-        have hhitF : hit = false := by
-          cases hit
-          · rfl
-          · simp at hfalse
-        obtain ⟨hnoFo, hnoSs⟩ := hclean hhitF
-        constructor
-        · intro hmem; obtain ⟨v, hv⟩ := List.mem_keys.mp hmem
-          rcases hnew1 _ hv with hv0 | heq
-          · exact hnoFo (List.mem_keys_of_mem hv0)
-          · cases heq
-        · intro hmem; obtain ⟨v, hv⟩ := List.mem_keys.mp hmem
-          rcases hnew1 _ hv with hv0 | heq
-          · exact hnoSs (List.mem_keys_of_mem hv0)
-          · have hpair : (m, cth) = (mStar, cthStar) :=
-              eq_of_heq (Sigma.mk.inj (congrArg Sigma.fst heq)).2.symm
-            exact hm (Prod.mk.inj hpair).1
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals
-        simp only [guardCtStarTrack, compileCcaGame1SkipChalFo] at hsupp
-        obtain ⟨r, l1, h1, -, hsub1, hnew1⟩ := runRandom_query_step hsupp
-        refine ih r (hsub1 hmemPk) (hsub1 hmemCt) (fun hfalse => ?_) h1
-        obtain ⟨hnoFo, hnoSs⟩ := hclean hfalse
-        constructor <;> (
-          intro hmem; obtain ⟨v, hv⟩ := List.mem_keys.mp hmem
-          rcases hnew1 _ hv with hv0 | heq
-          · first | exact hnoFo (List.mem_keys_of_mem hv0) | exact hnoSs (List.mem_keys_of_mem hv0)
-          · cases heq)
-  | decQuery dq k ih =>
+    subst hhitEq; cases hit'
+    · exact hhit.elim (fun h => absurd h (hclean rfl).1) (fun h => absurd h (hclean rfl).2)
+    · exact Or.inl rfl
+  | roQuery i t _ ih =>
+    rw [guardCtStarTrack_roQuery, compileCcaGame1SkipChalFo] at hsupp
+    obtain ⟨r, l1, h1, -, hsub1, hnew1⟩ := runRandom_query_step hsupp
+    by_cases hup : chalHitUpdate mStar i t hit = true
+    · rw [hup] at h1
+      exact Or.inl (guardCtStarTrack_skipChalFo_hit_true alg s pubKeys unpubSeed ivkC challenge
+        challengeIdx mStar _ h1)
+    · refine ih r (hsub1 hmemPk) (hsub1 hmemCt) (fun _ => ?_) h1
+      have hhitF : hit = false := by
+        cases hit
+        · rfl
+        · exact absurd (by cases i <;> simp [chalHitUpdate]) hup
+      have hno := hclean hhitF
+      have hnotMsg (q : (xiphosOracleSpec T).Query) (hq0 : q ∉ log.keys)
+          (hneq : q ≠ ⟨i, t⟩) : q ∉ l1.keys := fun hm => by
+        obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+        exact (hnew1 _ hv).elim (fun h => hq0 (List.mem_keys_of_mem h))
+          (fun h => hneq (congrArg Sigma.fst h))
+      refine ⟨hnotMsg _ hno.1 fun heq => ?_, hnotMsg _ hno.2 fun heq => ?_⟩
+      · cases i with
+        | H_FO =>
+          obtain ⟨m, _⟩ := t
+          exact hup (by simp [chalHitUpdate, (Prod.mk.inj (eq_of_heq (Sigma.mk.inj heq).2)).1.symm])
+        | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF => cases heq
+      · cases i with
+        | H_ss =>
+          obtain ⟨m, _⟩ := t
+          exact hup (by simp [chalHitUpdate, (Prod.mk.inj (eq_of_heq (Sigma.mk.inj heq).2)).1.symm])
+        | H_div | H_ct | H_FO | H_fb | H_pk | H_KDF => cases heq
+  | decQuery dq _ ih =>
     simp only [guardCtStarTrack] at hsupp
     by_cases hct : dq.ctX = challenge.ctX
     · simp only [hct, ↓reduceIte] at hsupp
       exact ih .botStage1 hmemPk hmemCt hclean hsupp
-    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo] at hsupp
-      have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
-      simp only [hne, ↓reduceIte] at hsupp
+    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo,
+        show dq ≠ challenge from fun heq => hct (congrArg DecapQuery.ctX heq)] at hsupp
       rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx
         mStar dq)] at hsupp
       obtain ⟨⟨dout, l1⟩, h1, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-      have hsub1 : log ⊆ l1 := runRandom_log_subset h1
-      have hsub2 : l1 ⊆ log' := runRandom_log_subset h2
       cases hit with
       | true =>
         exact Or.inl (guardCtStarTrack_skipChalFo_hit_true alg s pubKeys unpubSeed ivkC challenge
-          challengeIdx mStar (k dout) h2)
+          challengeIdx mStar _ h2)
       | false =>
         by_cases h1hit : ⟨.H_FO, (mStar, pkhStar)⟩ ∈ l1.keys ∨ ⟨.H_ss, (mStar, cthStar)⟩ ∈ l1.keys
-        · obtain ⟨hnoFo, hnoSs⟩ := hclean rfl
-          rcases decapU12Game1CompSkipChalFo_chalMsgHit_cases alg s rho hinjRho pubKeys hpub
+        · rcases decapU12Game1CompSkipChalFo_chalMsgHit_cases alg s rho hinjRho pubKeys hpub
               unpubSeed ivkC challenge challengeIdx mStar pkhStar cthStar dq hct
-              hmemPk hmemCt hnoFo hnoSs h1 h1hit with hcolCt | hcolPk | ⟨t, ht⟩
-          · exact Or.inr (Or.inl (hasCollision_mono hsub2 hcolCt))
-          · exact Or.inr (Or.inr (Or.inl (hasCollision_mono hsub2 hcolPk)))
-          · exact Or.inr (Or.inr (Or.inr ⟨t, hsub2 ht⟩))
+              hmemPk hmemCt (hclean rfl).1 (hclean rfl).2 h1 h1hit with h1' | h2' | ⟨t, ht⟩
+          · exact Or.inr (Or.inl (hasCollision_mono (runRandom_log_subset h2) h1'))
+          · exact Or.inr (Or.inr (Or.inl (hasCollision_mono (runRandom_log_subset h2) h2')))
+          · exact Or.inr (Or.inr (Or.inr ⟨t, runRandom_log_subset h2 ht⟩))
         · push Not at h1hit
-          exact ih dout (hsub1 hmemPk) (hsub1 hmemCt) (fun _ => h1hit) h2
+          exact ih dout (runRandom_log_subset h1 hmemPk) (runRandom_log_subset h1 hmemCt)
+            (fun _ => h1hit) h2
 
 /-- **Piece B2 (`skipChalFo_vs_game1_on_pubLog_le`).** On any `log` containing
 `H_pk(pk*) ↦ pkh*` and NO `H_FO(m*, pkh*)` entry, replacing `compileCcaGame1SkipChalFo` with
 unmodified `compileCcaGame1` on `guardCtStarTrack` changes any `.1`-event `E` by at most
 `Pr[Preal sets hit = true] + Pr[Pskip hits H_pk collision or H_div = rho j*] + 2 * qD * γ`
-(both directions). Zero circularity: `Preal(hit)` is bridged via `Game12` + `MLWR`, and
-`Pskip(BadLog)` is bounded unconditionally by `runRandom_collision_prob_le_of_init` and
-`runRandom_single_target_hit_prob_le`. -/
+(both directions). -/
 theorem skipChalFo_vs_game1_on_pubLog_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (rho : Fin M → T.Seed) (hinjRho : Function.Injective rho)
     (pubKeys : Fin M → T.Div × T.Pk) (hpub : ∀ j : Fin M, (pubKeys j).2 = alg.derivePk s (rho j))
@@ -2391,72 +2163,43 @@ theorem skipChalFo_vs_game1_on_pubLog_le {T : XiphosTypes} {M : ℕ} (alg : Xiph
       Pskip.toOuterMeasure {y | y.1 ∈ E} + Preal.toOuterMeasure {y | y.1.2.2 = true} +
         Pskip.toOuterMeasure BadLog + (qD : ℝ≥0∞) * (2 * γ) := by
   induction hq generalizing acc hit log with
-  | pure b qRO qD =>
+  | pure _ _ _ =>
     simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, compileCcaGame1,
       MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
     exact ⟨le_add_right (le_add_right (le_add_right le_rfl)),
       le_add_right (le_add_right (le_add_right le_rfl))⟩
-  | @roQuery i t k qRO qD _ ih =>
-    have hroNonFo (hit' : (xiphosOracleSpec T).range i → Bool)
-        (hneKey : (⟨i, t⟩ : (xiphosOracleSpec T).Query) ≠ ⟨.H_FO, (mStar, pkhStar)⟩)
-        (hcomp1 : compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-          (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit) =
-          .query i t fun r => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
-            challengeIdx mStar (guardCtStarTrack challenge mStar (k r) acc (hit' r)))
-        (hcomp2 : compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-          (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit) =
-          .query i t fun r => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-            (guardCtStarTrack challenge mStar (k r) acc (hit' r))) :
-        let Pskip := (compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-          (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit)).runRandom log
-        let Preal := (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-          (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit)).runRandom log
-        let BadLog := {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
-          y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ y.2}
-        Pskip.toOuterMeasure {y | y.1 ∈ E} ≤
-          Preal.toOuterMeasure {y | y.1 ∈ E} + Preal.toOuterMeasure {y | y.1.2.2 = true} +
-            Pskip.toOuterMeasure BadLog + (qD : ℝ≥0∞) * (2 * γ) ∧
-        Preal.toOuterMeasure {y | y.1 ∈ E} ≤
-          Pskip.toOuterMeasure {y | y.1 ∈ E} + Preal.toOuterMeasure {y | y.1.2.2 = true} +
-            Pskip.toOuterMeasure BadLog + (qD : ℝ≥0∞) * (2 * γ) := by
-      intro Pskip Preal BadLog
-      simp only [Pskip, Preal, hcomp1, hcomp2, MultiOracleComp.runRandom]
+  | @roQuery i t k _ _ _ ih =>
+    by_cases hfoM : ∃ pkh, (⟨i, t⟩ : (xiphosOracleSpec T).Query) = ⟨.H_FO, (mStar, pkh)⟩
+    · obtain ⟨pkh, hEq⟩ := hfoM
+      have hup : chalHitUpdate mStar i t hit = true := by
+        cases i with
+        | H_FO =>
+          obtain ⟨m, _⟩ := t
+          simp [chalHitUpdate, (Prod.mk.inj (eq_of_heq (Sigma.mk.inj hEq).2)).1]
+        | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF => cases hEq
+      have hone : ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+          (guardCtStarTrack challenge mStar (.roQuery i t k) acc hit)).runRandom
+          log).toOuterMeasure {y | y.1.2.2 = true} = 1 := by
+        rw [PMF.toOuterMeasure_apply_eq_one_iff]
+        rintro ⟨⟨_, _, _⟩, _⟩ hsupp
+        rw [guardCtStarTrack_roQuery, hup] at hsupp
+        obtain ⟨r, _, h1, _, _, _⟩ := runRandom_query_step hsupp
+        exact guardCtStarTrack_game1_hit_true alg s pubKeys unpubSeed ivkC challenge mStar (k r) h1
+      exact two_dirs_of_bad_eq_one (pmf_toOuterMeasure_le_one _ _) (pmf_toOuterMeasure_le_one _ _)
+        (Or.inl hone)
+    · have hneKey : (⟨i, t⟩ : (xiphosOracleSpec T).Query) ≠ ⟨.H_FO, (mStar, pkhStar)⟩ :=
+        fun h => hfoM ⟨pkhStar, h⟩
+      rw [guardCtStarTrack_roQuery, compileCcaGame1SkipChalFo, compileCcaGame1]
+      simp only [MultiOracleComp.runRandom]
       cases hlook : log.dlookup ⟨i, t⟩ with
-      | some r => exact ih r (acc := acc) (hit := hit' r) hpk hfoNone
+      | some r => exact ih r hpk hfoNone
       | none =>
-        have hstep (r : (xiphosOracleSpec T).range i) := by
-          have hnePk : (⟨.H_pk, (pubKeys challengeIdx).2⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-            rintro h; rw [← h, hpk] at hlook; cases hlook
-          exact ih r (acc := acc) (hit := hit' r) (log := ⟨⟨i, t⟩, r⟩ :: log)
-            (by simp only [List.dlookup, Ne.symm hnePk, ↓reduceDIte]; exact hpk)
-            (by simp only [List.dlookup, hneKey, ↓reduceDIte]; exact hfoNone)
-        exact two_dirs_bind_le (uniform ((xiphosOracleSpec T).range i)) _ _ _ _ _ _ _ _ _
-          (fun r _ => hstep r)
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      by_cases hm : m = mStar
-      · subst hm
-        have hone : ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-            (guardCtStarTrack challenge m (.roQuery .H_FO (m, pkh) k) acc hit)).runRandom
-              log).toOuterMeasure {y | y.1.2.2 = true} = 1 := by
-          rw [PMF.toOuterMeasure_apply_eq_one_iff]
-          rintro ⟨⟨out, L, hit'⟩, log'⟩ hsupp
-          simp only [guardCtStarTrack, decide_true, Bool.or_true, compileCcaGame1] at hsupp
-          obtain ⟨r, l1, h1, -, -, -⟩ := runRandom_query_step hsupp
-          exact guardCtStarTrack_game1_hit_true alg s pubKeys unpubSeed ivkC challenge m (k r) h1
-        dsimp only
-        rw [hone]
-        exact ⟨((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right (le_add_right le_rfl)),
-          ((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right (le_add_right le_rfl))⟩
-      · exact hroNonFo (fun _ => hit || decide (m = mStar))
-          (by intro h; have h1 := eq_of_heq (Sigma.mk.inj h).2; exact hm (Prod.mk.inj h1).1) rfl rfl
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      exact hroNonFo (fun _ => hit || decide (m = mStar)) (by intro h; cases h) rfl rfl
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals exact hroNonFo (fun _ => hit) (by intro h; cases h) rfl rfl
-  | @decQuery dq k qRO qD _ ih =>
+        refine two_dirs_bind_le (uniform _) _ _ _ _ _ _ _ _ _ fun r _ => ?_
+        have hnePk : (⟨.H_pk, (pubKeys challengeIdx).2⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
+          rintro h; rw [← h, hpk] at hlook; cases hlook
+        exact ih r (by simp only [List.dlookup, Ne.symm hnePk, ↓reduceDIte]; exact hpk)
+          (by simp only [List.dlookup, hneKey, ↓reduceDIte]; exact hfoNone)
+  | @decQuery dq k _ qD _ ih =>
     have hcastD : ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) = (qD : ℝ≥0∞) * (2 * γ) + (γ + γ) := by
       push_cast; ring
     by_cases hct : dq.ctX = challenge.ctX
@@ -2470,337 +2213,222 @@ theorem skipChalFo_vs_game1_on_pubLog_le {T : XiphosTypes} {M : ℕ} (alg : Xiph
     · have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
       simp only [guardCtStarTrack, hct, ↓reduceIte, compileCcaGame1SkipChalFo, compileCcaGame1, hne]
       let m := alg.pkeDecrypt s dq.ctX
-      let ecdhSS := alg.kaAgree ivkC dq.epk
       let pref : MultiOracleComp (xiphosOracleSpec T) T.AeadKey :=
         .query .H_ct dq.ctX fun cth =>
         .query .H_ss (m, cth) fun ssX =>
-        .query .H_KDF (ecdhSS, dq.epk, ssX) fun kEnc => .pure kEnc
-      let contSkip : T.AeadKey → MultiOracleComp (xiphosOracleSpec T) (Bool × List T.AeadCt × Bool) :=
-        fun kEnc =>
-          (match alg.aeadDecrypt kEnc dq.aeadCt with
-          | none => .pure .botStage1
-          | some pt => decapU12Game1SuffixSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq m pt) >>=
-            fun out => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-              (guardCtStarTrack challenge mStar (k out) acc hit)
-      let contReal : T.AeadKey → MultiOracleComp (xiphosOracleSpec T) (Bool × List T.AeadCt × Bool) :=
-        fun kEnc =>
-          (match alg.aeadDecrypt kEnc dq.aeadCt with
-          | none => .pure .botStage1
-          | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m pt) >>=
-            fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-              (guardCtStarTrack challenge mStar (k out) acc hit)
-      have heq1 : (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq >>=
+        .query .H_KDF (alg.kaAgree ivkC dq.epk, dq.epk, ssX) fun kEnc => .pure kEnc
+      have hL : (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq >>=
           fun out => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-            (guardCtStarTrack challenge mStar (k out) acc hit)) = (pref >>= contSkip) := by
-        simp only [decapU12Game1CompSkipChalFo, pref, contSkip, m, ecdhSS, Bind.bind,
-          MultiOracleComp.bind]
-      have heq2 : (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>=
+            (guardCtStarTrack challenge mStar (k out) acc hit)) =
+          (pref >>= fun kEnc => (match alg.aeadDecrypt kEnc dq.aeadCt with
+            | none => .pure .botStage1
+            | some pt => decapU12Game1SuffixSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq m pt) >>=
+            fun out => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
+              (guardCtStarTrack challenge mStar (k out) acc hit)) := rfl
+      have hR : (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>=
           fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-            (guardCtStarTrack challenge mStar (k out) acc hit)) = (pref >>= contReal) := by
-        simp only [decapU12Game1Comp, pref, contReal, m, ecdhSS, Bind.bind, MultiOracleComp.bind]
-        rfl
-      rw [heq1, heq2, runRandom_bind pref contSkip, runRandom_bind pref contReal]
-      have hprefPres (kEnc : T.AeadKey) (l1 : (xiphosOracleSpec T).Log)
-          (hs : (kEnc, l1) ∈ (pref.runRandom log).support) :
-          l1.dlookup ⟨.H_pk, (pubKeys challengeIdx).2⟩ = some pkhStar ∧
-          l1.dlookup ⟨.H_FO, (mStar, pkhStar)⟩ = none := by
-        refine ⟨dlookup_of_runRandom_support hs hpk, ?_⟩
-        obtain ⟨_, la, ha, -, -, hna⟩ := runRandom_query_step hs
-        obtain ⟨_, lb, hb, -, -, hnb⟩ := runRandom_query_step ha
-        obtain ⟨_, lc, hc, -, -, hnc⟩ := runRandom_query_step hb
-        simp only [MultiOracleComp.runRandom] at hc
-        obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hc)
-        rw [List.dlookup_eq_none]
-        intro hmem
-        obtain ⟨v, hv⟩ := List.mem_keys.mp hmem
-        rcases hnc _ hv with hvb | heqc
-        · rcases hnb _ hvb with hva | heqb
-          · rcases hna _ hva with hv0 | heqa
-            · exact List.dlookup_eq_none.mp hfoNone (List.mem_keys_of_mem hv0)
-            · cases heqa
-          · cases heqb
-        · cases heqc
-      -- Helper lifting any shared suffix `suf` whose new `H_FO(m*, pkh*)` query forces `BadLog`.
-      have hsharedSuf (l1 : (xiphosOracleSpec T).Log)
-          (hpk1 : l1.dlookup ⟨.H_pk, (pubKeys challengeIdx).2⟩ = some pkhStar)
-          (suf : MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note))
-          (hsufBad : ∀ dout l2, (dout, l2) ∈ (suf.runRandom l1).support →
-            l2.dlookup ⟨.H_FO, (mStar, pkhStar)⟩ ≠ none →
-            l2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ l2) :
-          let P1 := ((suf >>= fun out => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC
-            challenge challengeIdx mStar (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1)
-          let P2 := ((suf >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-            (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1)
-          let BadLog := {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
-            y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ y.2}
-          P1.toOuterMeasure {y | y.1 ∈ E} ≤
-            P2.toOuterMeasure {y | y.1 ∈ E} + P2.toOuterMeasure {y | y.1.2.2 = true} +
-              P1.toOuterMeasure BadLog + ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) ∧
-          P2.toOuterMeasure {y | y.1 ∈ E} ≤
-            P1.toOuterMeasure {y | y.1 ∈ E} + P2.toOuterMeasure {y | y.1.2.2 = true} +
-              P1.toOuterMeasure BadLog + ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) := by
-        intro P1 P2 BadLog
-        have hstep (y : U12Outcome T.Note × (xiphosOracleSpec T).Log) (hy : y ∈ (suf.runRandom l1).support) :
-            ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-              (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure {z | z.1 ∈ E} ≤
-              ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure {z | z.1 ∈ E} +
-              ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure {z | z.1.2.2 = true} +
-              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure BadLog +
-              ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) ∧
-            ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-              (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure {z | z.1 ∈ E} ≤
-              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure {z | z.1 ∈ E} +
-              ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure {z | z.1.2.2 = true} +
-              ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure BadLog +
-              ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) := by
+            (guardCtStarTrack challenge mStar (k out) acc hit)) =
+          (pref >>= fun kEnc => (match alg.aeadDecrypt kEnc dq.aeadCt with
+            | none => .pure .botStage1
+            | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m pt) >>=
+            fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+              (guardCtStarTrack challenge mStar (k out) acc hit)) := rfl
+      rw [hL, hR, runRandom_bind pref, runRandom_bind pref]
+      refine two_dirs_bind_le (pref.runRandom log) _ _ _ _ _ _ _ _ _ fun ⟨kEnc, l1⟩ hs => ?_
+      have hpk1 := dlookup_of_runRandom_support hs hpk
+      have hfo1 : l1.dlookup ⟨.H_FO, (mStar, pkhStar)⟩ = none := by
+        obtain ⟨_, _, ha, -, -, hna⟩ := runRandom_query_step hs
+        obtain ⟨_, _, hb, -, -, hnb⟩ := runRandom_query_step ha
+        obtain ⟨_, _, hc, -, -, hnc⟩ := runRandom_query_step hb
+        have hlc := (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hc)).2
+        rw [hlc, List.dlookup_eq_none]
+        intro hm; obtain ⟨v, hv⟩ := List.mem_keys.mp hm
+        rcases hnc _ hv with hvb | h <;> try cases h
+        rcases hnb _ hvb with hva | h <;> try cases h
+        exact (hna _ hva).elim (fun h0 => List.dlookup_eq_none.mp hfoNone (List.mem_keys_of_mem h0))
+          (fun h => by cases h)
+      cases alg.aeadDecrypt kEnc dq.aeadCt with
+      | none =>
+        have h := ih .botStage1 (acc := acc) (hit := hit) hpk1 hfo1; rw [hcastD]
+        exact ⟨h.1.trans (by rw [← add_assoc]; exact le_add_right le_rfl),
+          h.2.trans (by rw [← add_assoc]; exact le_add_right le_rfl)⟩
+      | some pt =>
+        -- Case split on whether the suffix skips `H_FO(m*, pkh*)` vs shares the exact same suffix.
+        have hshared (suf : MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note))
+            (hbadS : ∀ dout l2, (dout, l2) ∈ (suf.runRandom l1).support →
+              ⟨.H_FO, (mStar, pkhStar)⟩ ∈ l2.keys →
+              l2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ l2) :
+            let P1 := (suf >>= fun out => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC
+              challenge challengeIdx mStar (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1
+            let P2 := (suf >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+              (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1
+            let BadLog := {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
+              y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ y.2}
+            P1.toOuterMeasure {y | y.1 ∈ E} ≤
+              P2.toOuterMeasure {y | y.1 ∈ E} + P2.toOuterMeasure {y | y.1.2.2 = true} +
+                P1.toOuterMeasure BadLog + ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) ∧
+            P2.toOuterMeasure {y | y.1 ∈ E} ≤
+              P1.toOuterMeasure {y | y.1 ∈ E} + P2.toOuterMeasure {y | y.1.2.2 = true} +
+                P1.toOuterMeasure BadLog + ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) := by
+          dsimp only; rw [runRandom_bind suf, runRandom_bind suf]
+          refine two_dirs_bind_le (suf.runRandom l1) _ _ _ _ _ _ _ _ _ fun y hy => ?_
           by_cases hfo2 : y.2.dlookup ⟨.H_FO, (mStar, pkhStar)⟩ = none
           · have h := ih y.1 (acc := acc) (hit := hit) (dlookup_of_runRandom_support hy hpk1) hfo2
             rw [hcastD]
-            exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
-              h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
-          · have hbad2 := hsufBad y.1 y.2 hy hfo2
-            have hone :
-                ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                  (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom y.2).toOuterMeasure
-                  BadLog = 1 := by
+            exact ⟨h.1.trans (by rw [← add_assoc]; exact le_add_right le_rfl),
+              h.2.trans (by rw [← add_assoc]; exact le_add_right le_rfl)⟩
+          · have hfoMem : ⟨.H_FO, (mStar, pkhStar)⟩ ∈ y.2.keys := by
+              by_contra hnot; exact hfo2 (List.dlookup_eq_none.mpr hnot)
+            have hbad2 := hbadS y.1 y.2 hy hfoMem
+            have hone : ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge
+                challengeIdx mStar (guardCtStarTrack challenge mStar (k y.1) acc hit)).runRandom
+                y.2).toOuterMeasure
+                {z | z.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ z.2} = 1 := by
               rw [PMF.toOuterMeasure_apply_eq_one_iff]
-              rintro ⟨a, log'⟩ hsupp
-              have hsub := runRandom_log_subset hsupp
-              rcases hbad2 with hcol | ⟨t, ht⟩
-              · exact Or.inl (hasCollision_mono hsub hcol)
-              · exact Or.inr ⟨t, hsub ht⟩
-            rw [hone]
-            exact ⟨((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right le_rfl),
-              ((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right le_rfl)⟩
-        simpa only [P1, P2, runRandom_bind suf] using
-          two_dirs_bind_le (suf.runRandom l1) _ _ _ _ _ _ _ _ _ hstep
-      have hcont (kEnc : T.AeadKey) (l1 : (xiphosOracleSpec T).Log)
-          (hs : (kEnc, l1) ∈ (pref.runRandom log).support) :
-          let BadLog := {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
-            y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ y.2}
-          ((contSkip kEnc).runRandom l1).toOuterMeasure {y | y.1 ∈ E} ≤
-            ((contReal kEnc).runRandom l1).toOuterMeasure {y | y.1 ∈ E} +
-            ((contReal kEnc).runRandom l1).toOuterMeasure {y | y.1.2.2 = true} +
-            ((contSkip kEnc).runRandom l1).toOuterMeasure BadLog +
-            ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) ∧
-          ((contReal kEnc).runRandom l1).toOuterMeasure {y | y.1 ∈ E} ≤
-            ((contSkip kEnc).runRandom l1).toOuterMeasure {y | y.1 ∈ E} +
-            ((contReal kEnc).runRandom l1).toOuterMeasure {y | y.1.2.2 = true} +
-            ((contSkip kEnc).runRandom l1).toOuterMeasure BadLog +
-            ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) := by
-        intro BadLog
-        obtain ⟨hpk1, hfo1⟩ := hprefPres kEnc l1 hs
+              rintro ⟨_, _⟩ hsupp
+              exact hbad2.imp (hasCollision_mono (runRandom_log_subset hsupp))
+                fun ⟨t, ht⟩ => ⟨t, runRandom_log_subset hsupp ht⟩
+            exact two_dirs_of_bad_eq_one (pmf_toOuterMeasure_le_one _ _)
+              (pmf_toOuterMeasure_le_one _ _) (Or.inr hone)
+        have hnoFo1 : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ l1.keys := List.dlookup_eq_none.mp hfo1
         have hmemPk1 : ⟨⟨.H_pk, (pubKeys challengeIdx).2⟩, pkhStar⟩ ∈ l1 := List.of_mem_dlookup hpk1
-        dsimp only [contSkip, contReal]
-        cases hdec : alg.aeadDecrypt kEnc dq.aeadCt with
+        dsimp only [decapU12Game1SuffixSkipChalFo, decapU12Game1Suffix]
+        cases hfind : findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
         | none =>
-          dsimp only [Bind.bind, MultiOracleComp.bind]
-          have h := ih .botStage1 (acc := acc) (hit := hit) hpk1 hfo1
-          rw [hcastD]
-          exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
-            h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
-        | some pt =>
-          dsimp only [decapU12Game1SuffixSkipChalFo, decapU12Game1Suffix]
-          cases hfind : findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
-          | some jh =>
-            obtain ⟨j, _⟩ := jh
-            dsimp only
-            by_cases hcond : m = mStar ∧ j = challengeIdx
-            · obtain ⟨hmEq, rfl⟩ := hcond
-              simp only [hmEq, and_self, ↓reduceIte]
-              have hresCase (res : U12Outcome T.Note) :
-                  let Bfo : MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note) :=
-                    .query .H_FO (mStar, pkhStar) fun rPrime =>
-                      if dq.ctX = alg.pkeEncrypt rPrime (pubKeys j).2 mStar then .pure res
-                      else .pure .botStage1
-                  ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                      (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                      {y | y.1 ∈ E} ≤
-                    ((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                        (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                        {y | y.1 ∈ E} +
-                      ((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                        (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                        {y | y.1.2.2 = true} +
-                      ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                        (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                        BadLog + ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) ∧
-                  ((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                      (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                      {y | y.1 ∈ E} ≤
-                    ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                        (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                        {y | y.1 ∈ E} +
-                      ((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                        (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                        {y | y.1.2.2 = true} +
-                      ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                        (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                        BadLog + ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ) := by
-                intro Bfo
-                have hBfoBad : (Bfo.runRandom l1).toOuterMeasure {y | y.1 ≠ U12Outcome.botStage1} ≤ γ := by
-                  simp only [Bfo, MultiOracleComp.runRandom, hfo1]
-                  rw [PMF.toOuterMeasure_bind_apply]
-                  calc ∑' rPrime, (uniform T.FoRand) rPrime * _
-                      ≤ ∑' rPrime, {r | alg.pkeEncrypt r (pubKeys j).2 mStar = dq.ctX}.indicator
-                          (uniform T.FoRand) rPrime := by
-                        refine ENNReal.tsum_le_tsum fun rPrime => ?_
-                        by_cases hr : alg.pkeEncrypt rPrime (pubKeys j).2 mStar = dq.ctX
-                        · rw [Set.indicator_of_mem (show rPrime ∈ {r | alg.pkeEncrypt r (pubKeys j).2 mStar = dq.ctX} from hr)]
-                          calc (uniform T.FoRand) rPrime * _ ≤ (uniform T.FoRand) rPrime * 1 := by
-                                gcongr; exact unified_pmf_le_one _ _
-                            _ = (uniform T.FoRand) rPrime := mul_one _
-                        · rw [ite_eq_right (Ne.symm hr)]
-                          simp [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
-                    _ = (uniform T.FoRand).toOuterMeasure {r | alg.pkeEncrypt r (pubKeys j).2 mStar = dq.ctX} :=
-                        (PMF.toOuterMeasure_apply ..).symm
-                    _ ≤ γ := hSpread (pubKeys j).2 mStar dq.ctX
-                have hdiffE := runRandom_bind_diff_le Bfo .botStage1
-                  (fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                    (guardCtStarTrack challenge mStar (k out) acc hit)) l1 E
-                have hdiffHit := runRandom_bind_diff_le Bfo .botStage1
-                  (fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                    (guardCtStarTrack challenge mStar (k out) acc hit)) l1 {p | p.2.2 = true}
-                have hih := ih .botStage1 (acc := acc) (hit := hit) hpk1 hfo1
-                rw [hcastD]
-                constructor
-                · calc _ ≤ ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          {y | y.1 ∈ E} +
-                        ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          {y | y.1.2.2 = true} +
-                        ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          BadLog + (qD : ℝ≥0∞) * (2 * γ) := hih.1
-                    _ ≤ ((((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                            (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                            {y | y.1 ∈ E} + γ) +
-                          (((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                            (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                            {y | y.1.2.2 = true} + γ)) +
-                        ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          BadLog + (qD : ℝ≥0∞) * (2 * γ) := by
-                        have he2 : ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                            (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                            {y | y.1 ∈ E} ≤ _ + γ := hdiffE.2.trans (by gcongr)
-                        have hh2 : ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                            (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                            {y | y.1.2.2 = true} ≤
-                            ((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                              (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                              {y | y.1.2.2 = true} + γ :=
-                          (show _ ≤ _ + (Bfo.runRandom l1).toOuterMeasure _ from hdiffHit.2).trans
-                            (add_le_add le_rfl hBfoBad)
-                        gcongr
-                    _ = _ := by ac_rfl
-                · calc _ ≤ ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          {y | y.1 ∈ E} + γ := hdiffE.1.trans (by gcongr)
-                    _ ≤ (((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          {y | y.1 ∈ E} +
-                        ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          {y | y.1.2.2 = true} +
-                        ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          BadLog + (qD : ℝ≥0∞) * (2 * γ)) + γ := by
-                        have h2 := hih.2; gcongr
-                    _ ≤ (((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          {y | y.1 ∈ E} +
-                        (((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                            (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                            {y | y.1.2.2 = true} + γ) +
-                        ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
-                          (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                          BadLog + (qD : ℝ≥0∞) * (2 * γ)) + γ := by
-                        have hh2 : ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                            (guardCtStarTrack challenge mStar (k .botStage1) acc hit)).runRandom l1).toOuterMeasure
-                            {y | y.1.2.2 = true} ≤
-                            ((Bfo >>= fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                              (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom l1).toOuterMeasure
-                              {y | y.1.2.2 = true} + γ :=
-                          (show _ ≤ _ + (Bfo.runRandom l1).toOuterMeasure _ from hdiffHit.2).trans
-                            (add_le_add le_rfl hBfoBad)
-                        gcongr
-                    _ = _ := by ac_rfl
-              cases alg.checkNote ivkC dq.epk pt with
-              | none =>
-                simpa only [Bind.bind, MultiOracleComp.bind, MultiOracleComp.runRandom, hpk1] using
-                  hresCase .botStage2
-              | some n =>
-                simpa only [Bind.bind, MultiOracleComp.bind, MultiOracleComp.runRandom, hpk1] using
-                  hresCase (.note n)
-            · simp only [ite_eq_right hcond]
-              refine hsharedSuf l1 hpk1 _ fun dout l2 h2 hneFo => ?_
-              obtain ⟨pkhJ, la, ha, hpkJMem, hsubA, hnewA⟩ := runRandom_query_step h2
-              obtain ⟨rPrime, lb, hb, -, hsubB, hnewB⟩ := runRandom_query_step ha
-              have hl2eq : l2 = lb := pure_if_checkNote_log_eq alg ivkC dq.epk pt _ hb
-              rw [hl2eq] at hneFo ⊢
-              have hfoMem : ⟨.H_FO, (mStar, pkhStar)⟩ ∈ lb.keys := by
-                by_contra hnot; exact hneFo (List.dlookup_eq_none.mpr hnot)
-              obtain ⟨v, hv⟩ := List.mem_keys.mp hfoMem
-              rcases hnewB _ hv with hva | heq
-              · rcases hnewA _ hva with hv1 | heqA
-                · exact absurd (List.mem_keys_of_mem hv1) (List.dlookup_eq_none.mp hfo1)
-                · cases heqA
-              · have hpair : (m, pkhJ) = (mStar, pkhStar) :=
-                  eq_of_heq (Sigma.mk.inj (congrArg Sigma.fst heq)).2.symm
-                obtain ⟨hmEq, hpkhEq⟩ := Prod.mk.inj hpair
-                have hjNe : j ≠ challengeIdx := fun hjEq => hcond ⟨hmEq, hjEq⟩
-                have hpkNe : (pubKeys j).2 ≠ (pubKeys challengeIdx).2 := by
-                  intro hpkEq
-                  apply hjNe; apply hinjRho
-                  have hseed := congrArg alg.pkSeed hpkEq
-                  rw [hpub j, hpub challengeIdx, alg.pkSeed_derivePk, alg.pkSeed_derivePk] at hseed
-                  exact hseed
-                refine Or.inl ⟨(pubKeys j).2, (pubKeys challengeIdx).2, pkhStar, hpkNe, ?_,
-                  hsubB (hsubA hmemPk1)⟩
-                rw [← hpkhEq]
-                exact hsubB hpkJMem
-          | none =>
-            refine hsharedSuf l1 hpk1 _ fun dout l2 h2 hneFo => ?_
-            obtain ⟨rhoD, la, ha, hdivMem, hsubA, hnewA⟩ := runRandom_query_step h2
-            obtain ⟨pkhD, lb, hb, hpkDMem, hsubB, hnewB⟩ := runRandom_query_step ha
-            obtain ⟨rPrime, lc, hc, -, hsubC, hnewC⟩ := runRandom_query_step hb
-            have hl2eq : l2 = lc := pure_if_checkNote_log_eq alg ivkC dq.epk pt _ hc
-            rw [hl2eq] at hneFo ⊢
-            have hfoMem : ⟨.H_FO, (mStar, pkhStar)⟩ ∈ lc.keys := by
-              by_contra hnot; exact hneFo (List.dlookup_eq_none.mpr hnot)
-            obtain ⟨v, hv⟩ := List.mem_keys.mp hfoMem
-            rcases hnewC _ hv with hvb | heq
-            · rcases hnewB _ hvb with hva | heqB
-              · rcases hnewA _ hva with hv1 | heqA
-                · exact absurd (List.mem_keys_of_mem hv1) (List.dlookup_eq_none.mp hfo1)
-                · cases heqA
-              · cases heqB
-            · have hpair : (m, pkhD) = (mStar, pkhStar) :=
-                eq_of_heq (Sigma.mk.inj (congrArg Sigma.fst heq)).2.symm
-              have hpkhEq : pkhD = pkhStar := (Prod.mk.inj hpair).2
-              by_cases hpkEq : alg.derivePk s rhoD = (pubKeys challengeIdx).2
-              · have hrhoEq : rhoD = rho challengeIdx := by
-                  have hseed := congrArg alg.pkSeed hpkEq
-                  rw [hpub challengeIdx, alg.pkSeed_derivePk, alg.pkSeed_derivePk] at hseed
-                  exact hseed
-                refine Or.inr ⟨(unpubSeed, alg.extractDiv pt), ?_⟩
-                rw [← hrhoEq]
-                exact hsubC (hsubB hdivMem)
-              · refine Or.inl ⟨alg.derivePk s rhoD, (pubKeys challengeIdx).2, pkhStar, hpkEq, ?_,
-                  hsubC (hsubB (hsubA hmemPk1))⟩
-                rw [← hpkhEq]
-                exact hsubC hpkDMem
-      exact two_dirs_bind_le (pref.runRandom log) _ _ _ _ _ _ _ _ _ (fun ⟨kEnc, l1⟩ hs => hcont kEnc l1 hs)
+          exact hshared _ fun _ _ hy hfoM =>
+            suffixSkipChalFo_newFo_forces_badLog alg s rho hinjRho pubKeys hpub unpubSeed ivkC
+              challengeIdx mStar pkhStar dq m pt hmemPk1 hnoFo1
+              (by simpa [decapU12Game1SuffixSkipChalFo, hfind] using hy) hfoM
+        | some jh =>
+          obtain ⟨j, _⟩ := jh
+          by_cases hcond : m = mStar ∧ j = challengeIdx
+          · obtain ⟨hmEq, rfl⟩ := hcond
+            simp only [hmEq, and_self, ↓reduceIte, Bind.bind, MultiOracleComp.bind,
+              MultiOracleComp.runRandom, hpk1]
+            let res : U12Outcome T.Note :=
+              match alg.checkNote ivkC dq.epk pt with | none => .botStage2 | some n => .note n
+            let Bfo : MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note) :=
+              .query .H_FO (mStar, pkhStar) fun rPrime =>
+                if dq.ctX = alg.pkeEncrypt rPrime (pubKeys j).2 mStar then .pure res
+                else .pure .botStage1
+            have hBfoBad : (Bfo.runRandom l1).toOuterMeasure {y | y.1 ≠ U12Outcome.botStage1} ≤ γ := by
+              simp only [Bfo, MultiOracleComp.runRandom, hfo1]
+              rw [PMF.toOuterMeasure_bind_apply]
+              refine (ENNReal.tsum_le_tsum fun rPrime => ?_).trans
+                ((PMF.toOuterMeasure_apply ..).symm.le.trans (hSpread (pubKeys j).2 mStar dq.ctX))
+              by_cases hr : alg.pkeEncrypt rPrime (pubKeys j).2 mStar = dq.ctX
+              · rw [Set.indicator_of_mem (show rPrime ∈ {r | alg.pkeEncrypt r (pubKeys j).2 mStar = dq.ctX} from hr)]
+                exact (mul_le_mul_right (pmf_toOuterMeasure_le_one _ _) _).trans_eq (mul_one _)
+              · rw [ite_eq_right (Ne.symm hr)]
+                simp [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
+            have hdiffE := runRandom_bind_diff_le Bfo .botStage1
+              (fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+                (guardCtStarTrack challenge mStar (k out) acc hit)) l1 E
+            have hdiffH := runRandom_bind_diff_le Bfo .botStage1
+              (fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+                (guardCtStarTrack challenge mStar (k out) acc hit)) l1 {p | p.2.2 = true}
+            have hih := ih .botStage1 (acc := acc) (hit := hit) hpk1 hfo1
+            have hE1 : _ ≤ _ := hdiffE.1.trans (add_le_add le_rfl hBfoBad)
+            have hE2 := hdiffE.2.trans (add_le_add le_rfl hBfoBad)
+            have hH2 := hdiffH.2.trans (add_le_add le_rfl hBfoBad)
+            simp only [Bfo, res, Bind.bind, MultiOracleComp.bind, MultiOracleComp.runRandom, hfo1,
+              Set.mem_ofPred_eq] at hih hE1 hE2 hH2 ⊢
+            let Pbfo := (uniform T.FoRand).bind fun r =>
+              ((if dq.ctX = alg.pkeEncrypt r (pubKeys j).2 mStar then
+                  match alg.checkNote ivkC dq.epk pt with
+                  | none => MultiOracleComp.pure U12Outcome.botStage2
+                  | some n => MultiOracleComp.pure (U12Outcome.note n)
+                else MultiOracleComp.pure U12Outcome.botStage1).bind fun out =>
+                compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+                  (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom
+                (⟨⟨.H_FO, (mStar, pkhStar)⟩, r⟩ :: l1)
+            let Pbot := (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+              (guardCtStarTrack challenge mStar (k U12Outcome.botStage1) acc hit)).runRandom l1
+            let Pskip := (compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge j mStar
+              (guardCtStarTrack challenge mStar (k U12Outcome.botStage1) acc hit)).runRandom l1
+            have hmatch (r : T.FoRand) :
+                (if dq.ctX = alg.pkeEncrypt r (pubKeys j).2 mStar then
+                  match alg.checkNote ivkC dq.epk pt with
+                  | none => MultiOracleComp.pure (spec := xiphosOracleSpec T) U12Outcome.botStage2
+                  | some n => MultiOracleComp.pure (U12Outcome.note n)
+                else MultiOracleComp.pure U12Outcome.botStage1) =
+                (if dq.ctX = alg.pkeEncrypt r (pubKeys j).2 mStar then
+                  MultiOracleComp.pure (match alg.checkNote ivkC dq.epk pt with
+                    | none => U12Outcome.botStage2 | some n => U12Outcome.note n)
+                else MultiOracleComp.pure U12Outcome.botStage1) := by
+              cases alg.checkNote ivkC dq.epk pt <;> rfl
+            have hPbfoEq : Pbfo = (uniform T.FoRand).bind fun r =>
+                ((if dq.ctX = alg.pkeEncrypt r (pubKeys j).2 mStar then
+                    MultiOracleComp.pure (match alg.checkNote ivkC dq.epk pt with
+                      | none => U12Outcome.botStage2 | some n => U12Outcome.note n)
+                  else MultiOracleComp.pure U12Outcome.botStage1).bind fun out =>
+                  compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+                    (guardCtStarTrack challenge mStar (k out) acc hit)).runRandom
+                  (⟨⟨.H_FO, (mStar, pkhStar)⟩, r⟩ :: l1) :=
+              congrArg (PMF.bind (uniform T.FoRand)) (funext fun r => by rw [hmatch r])
+            have e1 : Pbfo.toOuterMeasure {y | y.1 ∈ E} ≤ Pbot.toOuterMeasure {y | y.1 ∈ E} + γ := by
+              rw [hPbfoEq]; exact hE1
+            have e2 : Pbot.toOuterMeasure {y | y.1 ∈ E} ≤ Pbfo.toOuterMeasure {y | y.1 ∈ E} + γ := by
+              rw [hPbfoEq]; exact hE2
+            have h2 : Pbot.toOuterMeasure {y | y.1.2.2 = true} ≤ Pbfo.toOuterMeasure {y | y.1.2.2 = true} + γ := by
+              rw [hPbfoEq]; exact hH2
+            rw [hcastD]
+            change Pskip.toOuterMeasure {y | y.1 ∈ E} ≤
+                Pbfo.toOuterMeasure {y | y.1 ∈ E} + Pbfo.toOuterMeasure {y | y.1.2.2 = true} +
+                  Pskip.toOuterMeasure _ + ((qD : ℝ≥0∞) * (2 * γ) + (γ + γ)) ∧
+              Pbfo.toOuterMeasure {y | y.1 ∈ E} ≤
+                Pskip.toOuterMeasure {y | y.1 ∈ E} + Pbfo.toOuterMeasure {y | y.1.2.2 = true} +
+                  Pskip.toOuterMeasure _ + ((qD : ℝ≥0∞) * (2 * γ) + (γ + γ))
+            exact ⟨(hih.1.trans (add_le_add (add_le_add (add_le_add e2 h2) le_rfl) le_rfl)).trans_eq (by ring),
+              (e1.trans (add_le_add (hih.2.trans (add_le_add (add_le_add (add_le_add le_rfl h2) le_rfl) le_rfl)) le_rfl)).trans_eq (by ring)⟩
+          · simp only [ite_eq_right hcond]
+            exact hshared _ fun _ _ hy hfoM =>
+              suffixSkipChalFo_newFo_forces_badLog alg s rho hinjRho pubKeys hpub unpubSeed ivkC
+                challengeIdx mStar pkhStar dq m pt hmemPk1 hnoFo1
+                (by simpa [decapU12Game1SuffixSkipChalFo, hfind, hcond] using hy) hfoM
 
 /-! ## Piece C & Piece D: Projections, `Game12` wiring on `pubLog`, and guarded Game 3 -/
+
+private theorem guardCtStarTrack_proj_map_eq {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
+    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
+    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (mStar : T.Msg)
+    (A : CcaAdversary T Bool) (acc : List T.AeadCt) (hit : Bool)
+    (log : (xiphosOracleSpec T).Log)
+    (proj : Bool × List T.AeadCt × Bool → Bool)
+    (wrap : CcaAdversary T Bool → Bool → CcaAdversary T Bool)
+    (hpure : ∀ b L hit, compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (wrap (.pure b) hit) =
+      .pure (proj (b, L, hit)))
+    (hro : ∀ i t k hit, wrap (.roQuery i t k) hit =
+      .roQuery i t fun r => wrap (k r) (chalHitUpdate mStar i t hit))
+    (hdec : ∀ dq k hit, wrap (.decQuery dq k) hit =
+      .decQuery dq fun out => wrap (k out) hit) :
+    ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+      (guardCtStarTrack challenge mStar A acc hit)).runRandom log).map (fun y => proj y.1) =
+    ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+      (wrap (guardCtStar challenge A) hit)).runRandom log).map Prod.fst := by
+  induction A generalizing acc hit log with
+  | pure b =>
+    simp only [guardCtStarTrack, guardCtStar, compileCcaGame1, hpure b acc hit,
+      MultiOracleComp.runRandom, pmf_map_pure]
+  | roQuery i t _ ih =>
+    rw [guardCtStarTrack_roQuery, guardCtStar, hro]
+    simp only [compileCcaGame1, MultiOracleComp.runRandom]
+    cases log.dlookup ⟨i, t⟩ with
+    | some r => exact ih r acc _ log
+    | none =>
+      simp only [PMF.map_bind]
+      exact congrArg ((uniform _).bind ·) (funext fun r => ih r acc _ _)
+  | decQuery dq _ ih =>
+    simp only [guardCtStarTrack, guardCtStar]
+    by_cases hct : dq.ctX = challenge.ctX
+    · simp only [hct, ↓reduceIte]; exact ih .botStage1 _ hit log
+    · simp only [hct, ↓reduceIte, hdec, compileCcaGame1,
+        show dq ≠ challenge from fun heq => hct (congrArg DecapQuery.ctX heq)]
+      rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq),
+        runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq)]
+      simp only [PMF.map_bind]
+      exact congrArg (((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log).bind ·)
+        (funext fun y => ih y.1 acc hit y.2)
 
 /-- Projecting `.1` from `guardCtStarTrack` under `compileCcaGame1` equals running `guardCtStar`. -/
 theorem guardCtStarTrack_fst_map_eq {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
@@ -2811,49 +2439,9 @@ theorem guardCtStarTrack_fst_map_eq {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg
     ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
       (guardCtStarTrack challenge mStar A acc hit)).runRandom log).map (fun y => y.1.1) =
     ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-      (guardCtStar challenge A)).runRandom log).map Prod.fst := by
-  induction A generalizing acc hit log with
-  | pure b =>
-    simp [guardCtStarTrack, guardCtStar, compileCcaGame1, MultiOracleComp.runRandom, PMF.map,
-      PMF.pure_bind]
-  | roQuery i t k ih =>
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [guardCtStarTrack, guardCtStar, compileCcaGame1, MultiOracleComp.runRandom]
-      cases log.dlookup ⟨.H_FO, (m, pkh)⟩ with
-      | some r => exact ih r acc _ log
-      | none =>
-        simp only [PMF.map_bind]
-        exact congrArg ((uniform T.FoRand).bind ·) (funext fun r => ih r acc _ _)
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      simp only [guardCtStarTrack, guardCtStar, compileCcaGame1, MultiOracleComp.runRandom]
-      cases log.dlookup ⟨.H_ss, (m, cth)⟩ with
-      | some r => exact ih r acc _ log
-      | none =>
-        simp only [PMF.map_bind]
-        exact congrArg ((uniform T.SharedSecret).bind ·) (funext fun r => ih r acc _ _)
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals
-        simp only [guardCtStarTrack, guardCtStar, compileCcaGame1, MultiOracleComp.runRandom]
-        cases log.dlookup ⟨_, t⟩ with
-        | some r => exact ih r acc hit log
-        | none =>
-          simp only [PMF.map_bind]
-          exact congrArg ((uniform _).bind ·) (funext fun r => ih r acc hit _)
-  | decQuery dq k ih =>
-    simp only [guardCtStarTrack, guardCtStar]
-    by_cases hct : dq.ctX = challenge.ctX
-    · simp only [hct, ↓reduceIte]
-      exact ih .botStage1 _ hit log
-    · have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
-      simp only [hct, ↓reduceIte, compileCcaGame1, hne]
-      rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq),
-        runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq)]
-      simp only [PMF.map_bind]
-      exact congrArg (((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log).bind ·)
-        (funext fun y => ih y.1 acc hit y.2)
+      (guardCtStar challenge A)).runRandom log).map Prod.fst :=
+  guardCtStarTrack_proj_map_eq alg s pubKeys unpubSeed ivkC challenge mStar A acc hit log
+    Prod.fst (fun X _ => X) (fun _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ => rfl)
 
 /-- Projecting `.2.2` (`hit`) from `guardCtStarTrack` under `compileCcaGame1` equals running
 `detectDirectChalHit mStar (guardCtStar challenge A) hit`. -/
@@ -2865,52 +2453,10 @@ theorem guardCtStarTrack_hit_map_eq {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg
     ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
       (guardCtStarTrack challenge mStar A acc hit)).runRandom log).map (fun y => y.1.2.2) =
     ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-      (detectDirectChalHit mStar (guardCtStar challenge A) hit)).runRandom log).map Prod.fst := by
-  induction A generalizing acc hit log with
-  | pure b =>
-    simp [guardCtStarTrack, guardCtStar, detectDirectChalHit, compileCcaGame1,
-      MultiOracleComp.runRandom, PMF.map, PMF.pure_bind]
-  | roQuery i t k ih =>
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [guardCtStarTrack, guardCtStar, detectDirectChalHit, compileCcaGame1,
-        MultiOracleComp.runRandom]
-      cases log.dlookup ⟨.H_FO, (m, pkh)⟩ with
-      | some r => exact ih r acc _ log
-      | none =>
-        simp only [PMF.map_bind]
-        exact congrArg ((uniform T.FoRand).bind ·) (funext fun r => ih r acc _ _)
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      simp only [guardCtStarTrack, guardCtStar, detectDirectChalHit, compileCcaGame1,
-        MultiOracleComp.runRandom]
-      cases log.dlookup ⟨.H_ss, (m, cth)⟩ with
-      | some r => exact ih r acc _ log
-      | none =>
-        simp only [PMF.map_bind]
-        exact congrArg ((uniform T.SharedSecret).bind ·) (funext fun r => ih r acc _ _)
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals
-        simp only [guardCtStarTrack, guardCtStar, detectDirectChalHit, compileCcaGame1,
-          MultiOracleComp.runRandom]
-        cases log.dlookup ⟨_, t⟩ with
-        | some r => exact ih r acc hit log
-        | none =>
-          simp only [PMF.map_bind]
-          exact congrArg ((uniform _).bind ·) (funext fun r => ih r acc hit _)
-  | decQuery dq k ih =>
-    simp only [guardCtStarTrack, guardCtStar]
-    by_cases hct : dq.ctX = challenge.ctX
-    · simp only [hct, ↓reduceIte]
-      exact ih .botStage1 _ hit log
-    · have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
-      simp only [hct, ↓reduceIte, detectDirectChalHit, compileCcaGame1, hne]
-      rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq),
-        runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq)]
-      simp only [PMF.map_bind]
-      exact congrArg (((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log).bind ·)
-        (funext fun y => ih y.1 acc hit y.2)
+      (detectDirectChalHit mStar (guardCtStar challenge A) hit)).runRandom log).map Prod.fst :=
+  guardCtStarTrack_proj_map_eq alg s pubKeys unpubSeed ivkC challenge mStar A acc hit log
+    (fun p => p.2.2) (detectDirectChalHit mStar) (fun _ _ _ => rfl)
+    (fun i t k h => detectDirectChalHit_roQuery mStar i t k h) (fun _ _ _ => rfl)
 
 /-- Dropping unused `pkhStar` and `cthStar` from `pubLog` leaves any `MultiOracleComp` output
 distribution identical to starting from `[]`. -/
@@ -2929,11 +2475,11 @@ theorem pubLog_runRandom_fst_eq_nil {T : XiphosTypes} (pkStar : T.Pk) (ctStar : 
   simp_rw [h1]
   exact runRandom_fst_bind_fresh_eq C (x := ⟨.H_ct, ctStar⟩) rfl
 
-/-- **Piece C (`game1Dec_pubLog_to_game3_le`).** Directly wires **`Game12.game12_hop_prob_le`**
-(`u12_zero_s_leakage_prob_le`) into any `CcaAdversary` running on `pubLog`: for any injective
-published keys, replacing real `O_Dec^{U12}` (`compileCcaGame1`) with the secret-free simulator
+/-- **Piece C (`game1Dec_pubLog_to_game3_le`).** Directly wires `Game12.u12_zero_s_leakage_prob_le`
+into any `CcaAdversary` running on `pubLog`: for any injective published keys, replacing real
+`O_Dec^{U12}` (`compileCcaGame1`) with the secret-free simulator
 (`queryPubPkhFin >>= compileCcaGame2`) changes the Boolean output distribution by at most the
-`Game12` bound plus `C(M, 2) / |PkHash|` (for distinct published key hashes). -/
+`Game12` bound plus `C(M, 2) / |PkHash|`. -/
 theorem game1Dec_pubLog_to_game3_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk)
     (hinjPk : Function.Injective fun j => (pubKeys j).2)
@@ -2969,7 +2515,6 @@ theorem game1Dec_pubLog_to_game3_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg
           ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
           (qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)) := by
   intro initPub
-  -- Rewrite LHS to `uniform (Fin M → T.PkHash)` + `setupPubPkLog`.
   have hLHS :
       ((uniform T.PkHash).bind fun pkhStar =>
         (uniform T.CtHash).bind fun cthStar =>
@@ -2980,33 +2525,21 @@ theorem game1Dec_pubLog_to_game3_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg
         (uniform T.Seed).bind fun unpubSeed =>
           ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge B).runRandom
             (setupPubPkLog pubKeys pubPkh)).map Prod.fst) := by
-    have hcomm :
-        ((uniform T.PkHash).bind fun pkhStar =>
-          (uniform T.CtHash).bind fun cthStar =>
-            (uniform T.Seed).bind fun unpubSeed =>
-              ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge B).runRandom
-                (initPub pkhStar cthStar)).map Prod.fst) =
-        ((uniform T.Seed).bind fun unpubSeed =>
-          (uniform T.PkHash).bind fun pkhStar =>
-            (uniform T.CtHash).bind fun cthStar =>
-              ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge B).runRandom
-                (initPub pkhStar cthStar)).map Prod.fst) := by
-      calc _ = ((uniform T.PkHash).bind fun pkhStar =>
-                (uniform T.Seed).bind fun unpubSeed =>
-                  (uniform T.CtHash).bind fun cthStar => _) :=
-            congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar =>
-              PMF.bind_comm (uniform T.CtHash) (uniform T.Seed) _)
-        _ = _ := PMF.bind_comm (uniform T.PkHash) (uniform T.Seed) _
-    rw [hcomm]
-    dsimp only [initPub]
-    simp_rw [pubLog_runRandom_fst_eq_nil pkStar challenge.ctX]
-    rw [PMF.bind_comm (uniform (Fin M → T.PkHash)) (uniform T.Seed)]
-    refine congrArg ((uniform T.Seed).bind ·) (funext fun unpubSeed => ?_)
-    have hq := queryPubPkhFin_runRandom_bind_eq M (fun j => (pubKeys j).2) hinjPk []
-      (fun _ => rfl) (fun _ => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge B)
-    rw [runRandom_bind_const_fst_eq (spec := xiphosOracleSpec T)] at hq
-    simpa only [pkLog, setupPubPkLog, List.append_nil] using hq
-  -- Rewrite RHS to `uniform (Fin M → T.PkHash)` + `setupPubPkLog`.
+    calc _ = ((uniform T.Seed).bind fun unpubSeed => (uniform T.PkHash).bind fun pkhStar =>
+              (uniform T.CtHash).bind fun cthStar =>
+                ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge B).runRandom
+                  (initPub pkhStar cthStar)).map Prod.fst) :=
+          (congrArg _ (funext fun _ => PMF.bind_comm _ _ _)).trans (PMF.bind_comm _ _ _)
+      _ = ((uniform T.Seed).bind fun unpubSeed =>
+            ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge B).runRandom []).map Prod.fst) := by
+          simp_rw [initPub, pubLog_runRandom_fst_eq_nil pkStar challenge.ctX]
+      _ = _ := by
+          rw [PMF.bind_comm (uniform (Fin M → T.PkHash)) (uniform T.Seed)]
+          refine congrArg _ (funext fun unpubSeed => ?_)
+          have hq := queryPubPkhFin_runRandom_bind_eq M (fun j => (pubKeys j).2) hinjPk []
+            (fun _ => rfl) (fun _ => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge B)
+          rw [runRandom_bind_const_fst_eq (spec := xiphosOracleSpec T)] at hq
+          simpa only [pkLog, setupPubPkLog, List.append_nil] using hq
   have hRHS :
       ((uniform T.PkHash).bind fun pkhStar =>
         (uniform T.CtHash).bind fun cthStar =>
@@ -3016,19 +2549,16 @@ theorem game1Dec_pubLog_to_game3_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg
       ((uniform (Fin M → T.PkHash)).bind fun pubPkh =>
         ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge B []).runRandom
           (setupPubPkLog pubKeys pubPkh)).map Prod.fst) := by
-    dsimp only [initPub]
-    rw [pubLog_runRandom_fst_eq_nil pkStar challenge.ctX]
-    have hq := queryPubPkhFin_runRandom_bind_eq M (fun j => (pubKeys j).2) hinjPk []
-      (fun _ => rfl) (fun pubPkh => compileCcaGame2 alg pubKeys pubPkh ivkC challenge B [])
-    simpa only [pkLog, setupPubPkLog, List.append_nil] using hq
+    dsimp only [initPub]; rw [pubLog_runRandom_fst_eq_nil pkStar challenge.ctX]
+    simpa only [pkLog, setupPubPkLog, List.append_nil] using
+      queryPubPkhFin_runRandom_bind_eq M (fun j => (pubKeys j).2) hinjPk [] (fun _ => rfl)
+        (fun pubPkh => compileCcaGame2 alg pubKeys pubPkh ivkC challenge B [])
   rw [hLHS, hRHS]
-  -- Split on `Function.Injective pubPkh` and apply `Game12.u12_zero_s_leakage_prob_le`.
   refine (pmfDist_bind_split_le (uniform (Fin M → T.PkHash)) _ _
     {pubPkh | ¬ Function.Injective pubPkh} fun pubPkh hinjPkh => ?_).trans
     (add_le_add_left (uniform_not_injective_le (M := M) (α := T.PkHash)) _)
-  have hinjPkh' : Function.Injective pubPkh := not_not.mp hinjPkh
-  have h12 := u12_zero_s_leakage_prob_le alg s pubKeys pubPkh hinjPk hinjPkh' ivkC challenge
-    hDFR hSpread hAead hq ({true} : Set Bool)
+  have h12 := u12_zero_s_leakage_prob_le alg s pubKeys pubPkh hinjPk (not_not.mp hinjPkh)
+    ivkC challenge hDFR hSpread hAead hq ({true} : Set Bool)
   have hdist := pmfDist_le_of_outerMeasure' _ _ h12.1 h12.2
   rwa [PMF.map_bind] at hdist
 
@@ -3040,10 +2570,45 @@ def NoFoMatchCt {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
   ∀ (j : Fin M) (m : T.Msg) (r : T.FoRand),
     (m, pubPkh j, r) ∈ advFoLog → alg.pkeEncrypt r (pubKeys j).2 m ≠ ctStar
 
+/-- `simDecapU12Comp` never appends an `H_FO` entry to the oracle log. -/
+private theorem simDecapU12Comp_preserves_H_FO {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
+    (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash) (ivkC : T.ClassicalIvk)
+    (advFoLog : List (T.Msg × T.PkHash × T.FoRand)) (dq : DecapQuery T)
+    {log : (xiphosOracleSpec T).Log} {y : U12Outcome T.Note × (xiphosOracleSpec T).Log}
+    (hy : y ∈ ((simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq).runRandom log).support)
+    (hsyncFo : FoLogSynced advFoLog log) : FoLogSynced advFoLog y.2 := by
+  refine ⟨fun m' pkh' r' hm => runRandom_log_subset hy (hsyncFo.1 m' pkh' r' hm),
+    fun m' pkh' r' hl => ?_⟩
+  have hmem0 : ⟨⟨.H_FO, (m', pkh')⟩, r'⟩ ∈ log := by
+    have hsim := hy; dsimp only [simDecapU12Comp] at hsim
+    cases hfo : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog with
+    | none =>
+      rw [hfo] at hsim; simp only [MultiOracleComp.runRandom] at hsim
+      exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hsim)).2 ▸ List.of_mem_dlookup hl
+    | some _ =>
+      rw [hfo] at hsim; dsimp only at hsim
+      obtain ⟨_, l1, h1, -, -, hn1⟩ := runRandom_query_step hsim
+      obtain ⟨_, l2, h2, -, -, hn2⟩ := runRandom_query_step h1
+      obtain ⟨kEnc, l3, h3, -, -, hn3⟩ := runRandom_query_step h2
+      have hy2 : y.2 = l3 := by
+        cases ha : alg.aeadDecrypt kEnc dq.aeadCt with
+        | none =>
+          rw [ha] at h3; exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
+        | some pt =>
+          rw [ha] at h3; exact pure_if_checkNote_log_eq alg ivkC dq.epk pt _ h3
+      have he := List.of_mem_dlookup (hy2 ▸ hl)
+      rcases hn3 _ he with he2 | h <;> try cases h
+      rcases hn2 _ he2 with he1 | h <;> try cases h
+      exact (hn1 _ he1).elim id fun h => by cases h
+  cases h0 : log.dlookup ⟨.H_FO, (m', pkh')⟩ with
+  | none => exact absurd (List.mem_keys_of_mem hmem0) (List.dlookup_eq_none.mp h0)
+  | some r0 =>
+    have hr0 := Option.some.inj ((dlookup_of_runRandom_support hy h0).symm.trans hl)
+    subst hr0; exact hsyncFo.2 m' pkh' r0 h0
+
 /-- **Piece D (`game3_guarded_to_unguarded_fixed_le`).** Under the secret-free Game 2 simulator
 `compileCcaGame2`, guarding `dq.ctX = challenge.ctX` changes the output distribution by at most
-`qRO .H_FO * γ`, because `simDecapU12Comp` accepts `dq.ctX = challenge.ctX` only if some `H_FO`
-query encrypts to `challenge.ctX`. -/
+`qRO .H_FO * γ`. -/
 theorem game3_guarded_to_unguarded_fixed_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
     (hinjPkh : Function.Injective pubPkh) (ivkC : T.ClassicalIvk) (challenge : DecapQuery T)
@@ -3061,69 +2626,57 @@ theorem game3_guarded_to_unguarded_fixed_le {T : XiphosTypes} {M : ℕ} (alg : X
       (((compileCcaGame2 alg pubKeys pubPkh ivkC challenge A advFoLog).runRandom log).map Prod.fst) ≤
       (qRO .H_FO : ℝ≥0∞) * γ := by
   induction hq generalizing advFoLog log with
-  | pure b qRO qD =>
-    simp [guardCtStar, compileCcaGame2, pmfDist_self]
-  | @roQuery i t k qRO qD _ ih =>
-    have hstep (i0 : XiphosOracleId) (hne0 : XiphosOracleId.H_FO ≠ i0)
+  | pure _ _ _ => simp [guardCtStar, compileCcaGame2, pmfDist_self]
+  | @roQuery i t k qRO _ _ ih =>
+    have hnonFo (i0 : XiphosOracleId) (hne0 : XiphosOracleId.H_FO ≠ i0)
         (t0 : (xiphosOracleSpec T).domain i0)
         (k0 : (xiphosOracleSpec T).range i0 → CcaAdversary T Bool)
-        (hcomp1 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-            (guardCtStar challenge (.roQuery i0 t0 k0)) advFoLog =
-            .query i0 t0 (fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-              (guardCtStar challenge (k0 r)) advFoLog))
-        (hcomp2 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-            (.roQuery i0 t0 k0) advFoLog =
-            .query i0 t0 (fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-              (k0 r) advFoLog))
         (ih0 : ∀ r {advFoLog log}, FoLogSynced advFoLog log →
           NoFoMatchCt alg pubKeys pubPkh challenge.ctX advFoLog →
           pmfDist (((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
               (guardCtStar challenge (k0 r)) advFoLog).runRandom log).map Prod.fst)
             (((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k0 r) advFoLog).runRandom
-              log).map Prod.fst) ≤ (qRO .H_FO : ℝ≥0∞) * γ) :
+              log).map Prod.fst) ≤ (qRO .H_FO : ℝ≥0∞) * γ)
+        (hc1 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge
+            (guardCtStar challenge (.roQuery i0 t0 k0)) advFoLog =
+          .query i0 t0 fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge
+            (guardCtStar challenge (k0 r)) advFoLog)
+        (hc2 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery i0 t0 k0) advFoLog =
+          .query i0 t0 fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k0 r) advFoLog) :
         pmfDist (((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
             (guardCtStar challenge (.roQuery i0 t0 k0)) advFoLog).runRandom log).map Prod.fst)
           (((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
             (.roQuery i0 t0 k0) advFoLog).runRandom log).map Prod.fst) ≤
           (Function.update qRO i0 (qRO i0 + 1) .H_FO : ℝ≥0∞) * γ := by
-      rw [hcomp1, hcomp2]
-      simp only [MultiOracleComp.runRandom, Function.update_of_ne hne0]
-      cases hlook : log.dlookup ⟨i0, t0⟩ with
+      rw [hc1, hc2]; simp only [MultiOracleComp.runRandom, Function.update_of_ne hne0]
+      cases log.dlookup ⟨i0, t0⟩ with
       | some r => exact ih0 r hsyncFo hnoMatch
       | none =>
         simp only [PMF.map_bind]
-        refine (pmfDist_bind_le (uniform _) _ _ (fun _ => (qRO .H_FO : ℝ≥0∞) * γ) fun r => ?_).trans
-          (by simp only [pmf_tsum_mul_const]; exact le_rfl)
-        refine ih0 r (advFoLog := advFoLog) (log := ⟨⟨i0, t0⟩, r⟩ :: log) ?_ hnoMatch
-        exact ⟨fun m' pkh' r' hm => List.mem_cons_of_mem _ (hsyncFo.1 m' pkh' r' hm),
-          fun m' pkh' r' hl => hsyncFo.2 m' pkh' r' (by
-            have hne : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i0, t0⟩ := by
-              intro h; exact hne0 (Sigma.mk.inj h).1
-            simp only [List.dlookup, Ne.symm hne, ↓reduceDIte] at hl; exact hl)⟩
+        refine pmfDist_bind_const_le _ _ _ fun r => ih0 r
+          ⟨fun m' pkh' r' hm => List.mem_cons_of_mem _ (hsyncFo.1 m' pkh' r' hm),
+            fun m' pkh' r' hl => hsyncFo.2 m' pkh' r' (by
+              have hne : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i0, t0⟩ :=
+                fun h => hne0 (Sigma.mk.inj h).1
+              simp only [List.dlookup, Ne.symm hne, ↓reduceDIte] at hl; exact hl)⟩ hnoMatch
     cases i with
-    | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF => exact hstep _ (by decide) t k rfl rfl ih
+    | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF => exact hnonFo _ (by decide) t k ih rfl rfl
     | H_FO =>
       obtain ⟨m, pkh⟩ := t
       simp only [guardCtStar, compileCcaGame2, MultiOracleComp.runRandom, Function.update_self]
       cases hlook : log.dlookup ⟨.H_FO, (m, pkh)⟩ with
       | some r =>
-        have hmem : (m, pkh, r) ∈ advFoLog := hsyncFo.2 m pkh r hlook
         have hsync' : FoLogSynced ((m, pkh, r) :: advFoLog) log :=
-          ⟨fun m' pkh' r' hm => by
-            rcases List.mem_cons.mp hm with heq | hm'
-            · cases heq; exact List.of_mem_dlookup hlook
-            · exact hsyncFo.1 m' pkh' r' hm',
-           fun m' pkh' r' hl => List.mem_cons_of_mem _ (hsyncFo.2 m' pkh' r' hl)⟩
-        have hno' : NoFoMatchCt alg pubKeys pubPkh challenge.ctX ((m, pkh, r) :: advFoLog) := by
-          intro j m' r' hm
-          rcases List.mem_cons.mp hm with heq | hm'
-          · have h1 : m' = m ∧ pubPkh j = pkh ∧ r' = r := by simpa using heq
-            rw [h1.1, h1.2.2]; exact hnoMatch j m r (by rwa [h1.2.1])
-          · exact hnoMatch j m' r' hm'
-        refine (ih r hsync' hno').trans ?_
-        have hle : (qRO .H_FO : ℝ≥0∞) ≤ ((qRO .H_FO + 1 : ℕ) : ℝ≥0∞) := by
-          exact_mod_cast Nat.le_succ _
-        gcongr
+          ⟨fun m' pkh' r' hm => (List.mem_cons.mp hm).elim
+              (fun h => by cases h; exact List.of_mem_dlookup hlook) (hsyncFo.1 m' pkh' r'),
+            fun m' pkh' r' hl => List.mem_cons_of_mem _ (hsyncFo.2 m' pkh' r' hl)⟩
+        have hno' : NoFoMatchCt alg pubKeys pubPkh challenge.ctX ((m, pkh, r) :: advFoLog) :=
+          fun j m' r' hm => (List.mem_cons.mp hm).elim
+            (fun h => by
+              have h1 : m' = m ∧ pubPkh j = pkh ∧ r' = r := by simpa using h
+              rw [h1.1, h1.2.2]; exact hnoMatch j m r (h1.2.1 ▸ hsyncFo.2 m pkh r hlook))
+            (hnoMatch j m' r')
+        refine (ih r hsync' hno').trans ?_; gcongr; exact_mod_cast Nat.le_succ _
       | none =>
         simp only [PMF.map_bind]
         let B : Set T.FoRand :=
@@ -3131,186 +2684,53 @@ theorem game3_guarded_to_unguarded_fixed_le {T : XiphosTypes} {M : ℕ} (alg : X
         have hB : (uniform T.FoRand).toOuterMeasure B ≤ γ := by
           by_cases hex : ∃ j : Fin M, pubPkh j = pkh
           · obtain ⟨j₀, hj₀⟩ := hex
-            have hsub : B ⊆ {r | alg.pkeEncrypt r (pubKeys j₀).2 m = challenge.ctX} := by
-              rintro r ⟨j, hj, hct⟩
-              have hjeq : j = j₀ := hinjPkh (hj.trans hj₀.symm)
-              rwa [← hjeq]
+            have hsub : B ⊆ {r | alg.pkeEncrypt r (pubKeys j₀).2 m = challenge.ctX} :=
+              fun r ⟨j, hj, hct⟩ => by rwa [← hinjPkh (hj.trans hj₀.symm)]
             exact ((uniform T.FoRand).toOuterMeasure.mono hsub).trans
               (hSpread (pubKeys j₀).2 m challenge.ctX)
-          · have hemp : B = ∅ := by
-              ext r; simp only [B, Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]
-              rintro ⟨j, hj, -⟩; exact hex ⟨j, hj⟩
-            rw [hemp]; simp
-        refine (pmfDist_bind_split_le (uniform T.FoRand) _ _ B
-          (ε := (qRO .H_FO : ℝ≥0∞) * γ) fun r hr => ?_).trans ?_
-        · refine ih r (advFoLog := (m, pkh, r) :: advFoLog)
-            (log := ⟨⟨.H_FO, (m, pkh)⟩, r⟩ :: log) ?_ ?_
-          · exact ⟨fun m' pkh' r' hm => by
-              rcases List.mem_cons.mp hm with heq | hm'
-              · cases heq; exact List.mem_cons_self
-              · exact List.mem_cons_of_mem _ (hsyncFo.1 m' pkh' r' hm'),
-             fun m' pkh' r' hl => by
-              by_cases heq : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) = ⟨.H_FO, (m, pkh)⟩
-              · cases heq
-                rw [List.dlookup_cons_eq] at hl
-                have hr' : r = r' := Option.some.inj hl
-                subst hr'; exact List.mem_cons_self
-              · simp only [List.dlookup, Ne.symm heq, ↓reduceDIte] at hl
-                exact List.mem_cons_of_mem _ (hsyncFo.2 m' pkh' r' hl)⟩
-          · intro j m' r' hm
-            rcases List.mem_cons.mp hm with heq | hm'
-            · cases heq
-              intro hct; exact hr ⟨j, rfl, hct⟩
-            · exact hnoMatch j m' r' hm'
-        · calc (uniform T.FoRand).toOuterMeasure B + (qRO .H_FO : ℝ≥0∞) * γ
-              ≤ γ + (qRO .H_FO : ℝ≥0∞) * γ := by gcongr
-            _ = ((qRO .H_FO + 1 : ℕ) : ℝ≥0∞) * γ := by push_cast; ring
-  | @decQuery dq k qRO qD _ ih =>
+          · simp [show B = ∅ from Set.eq_empty_of_forall_notMem fun _ ⟨j, hj, _⟩ => hex ⟨j, hj⟩]
+        refine (pmfDist_bind_split_le (uniform T.FoRand) _ _ B (ε := (qRO .H_FO : ℝ≥0∞) * γ)
+          fun r hr => ih r
+            ⟨fun m' pkh' r' hm => (List.mem_cons.mp hm).elim (fun h => by cases h; exact List.mem_cons_self)
+                (fun hm' => List.mem_cons_of_mem _ (hsyncFo.1 m' pkh' r' hm')),
+              fun m' pkh' r' hl => by
+                by_cases heq : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) = ⟨.H_FO, (m, pkh)⟩
+                · cases heq; rw [List.dlookup_cons_eq] at hl
+                  rw [Option.some.inj hl]; exact List.mem_cons_self
+                · simp only [List.dlookup, Ne.symm heq, ↓reduceDIte] at hl
+                  exact List.mem_cons_of_mem _ (hsyncFo.2 m' pkh' r' hl)⟩
+            fun j m' r' hm => (List.mem_cons.mp hm).elim
+              (fun h hct => by cases h; exact hr ⟨j, rfl, hct⟩)
+              (hnoMatch j m' r')).trans ?_
+        calc (uniform T.FoRand).toOuterMeasure B + (qRO .H_FO : ℝ≥0∞) * γ
+            ≤ γ + (qRO .H_FO : ℝ≥0∞) * γ := by gcongr
+          _ = ((qRO .H_FO + 1 : ℕ) : ℝ≥0∞) * γ := by push_cast; ring
+  | @decQuery dq _ _ _ _ ih =>
     by_cases hch : dq = challenge
-    · rw [hch]
-      simp only [guardCtStar, compileCcaGame2, ↓reduceIte]
+    · rw [hch]; simp only [guardCtStar, compileCcaGame2, ↓reduceIte]
       exact ih .botStage1 hsyncFo hnoMatch
     · by_cases hct : dq.ctX = challenge.ctX
-      · -- `simDecapU12Comp` immediately returns `.pure .botStage1` because `NoFoMatchCt` holds!
-        have hfindNone : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog = none := by
+      · have hfindNone : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog = none := by
           cases hf : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog with
           | none => rfl
           | some jm =>
             obtain ⟨j, m⟩ := jm
-            obtain ⟨r, hmem, henc⟩ := findRecordedFo_some hf
-            exact absurd (henc.trans hct) (hnoMatch j m r hmem)
-        have hsimPure : simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq = .pure .botStage1 := by
-          simp [simDecapU12Comp, hfindNone]
-        simp only [guardCtStar, hct, ↓reduceIte, compileCcaGame2, hch, hsimPure]
+            obtain ⟨r, hm, henc⟩ := findRecordedFo_some hf
+            exact absurd (henc.trans hct) (hnoMatch j m r hm)
+        simp only [guardCtStar, hct, ↓reduceIte, compileCcaGame2, hch,
+          show simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq = .pure .botStage1 by
+            simp [simDecapU12Comp, hfindNone]]
         exact ih .botStage1 hsyncFo hnoMatch
       · simp only [guardCtStar, hct, ↓reduceIte, compileCcaGame2, hch]
         rw [runRandom_bind (simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq),
           runRandom_bind (simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq),
           PMF.map_bind, PMF.map_bind]
-        set pref := (simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq).runRandom log
-        classical
-        refine (pmfDist_bind_le' pref _ _ (fun _ => (qRO .H_FO : ℝ≥0∞) * γ) fun y hy => ?_).trans
-          (by rw [pmf_tsum_mul_const])
-        have hsync1 : FoLogSynced advFoLog y.2 := by
-          refine ⟨fun m' pkh' r' hm => runRandom_log_subset hy (hsyncFo.1 m' pkh' r' hm), ?_⟩
-          intro m' pkh' r' hl
-          have hnotNew : ∀ e ∈ y.2, e.1.1 = .H_FO → e ∈ log := by
-            have hsim := hy
-            dsimp only [pref, simDecapU12Comp] at hsim
-            cases hfo : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog with
-            | none =>
-              rw [hfo] at hsim; dsimp only [MultiOracleComp.runRandom] at hsim
-              obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hsim)
-              exact fun _ he _ => he
-            | some p =>
-              rw [hfo] at hsim; dsimp only at hsim
-              obtain ⟨_, l1, h1, -, -, hn1⟩ := runRandom_query_step hsim
-              obtain ⟨_, l2, h2, -, -, hn2⟩ := runRandom_query_step h1
-              obtain ⟨kEnc, l3, h3, -, -, hn3⟩ := runRandom_query_step h2
-              have hy2 : y.2 = l3 := by
-                cases ha : alg.aeadDecrypt kEnc dq.aeadCt with
-                | none =>
-                  rw [ha] at h3; dsimp only [MultiOracleComp.runRandom] at h3
-                  exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-                | some pt =>
-                  rw [ha] at h3; dsimp only at h3
-                  split_ifs at h3
-                  · cases hcn : alg.checkNote ivkC dq.epk pt with
-                    | none =>
-                      rw [hcn] at h3; dsimp only [MultiOracleComp.runRandom] at h3
-                      exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-                    | some n =>
-                      rw [hcn] at h3; dsimp only [MultiOracleComp.runRandom] at h3
-                      exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-                  · simp only [MultiOracleComp.runRandom] at h3
-                    exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-              rw [hy2]
-              intro e he hi
-              rcases hn3 e he with he2 | rfl
-              · rcases hn2 e he2 with he1 | rfl
-                · rcases hn1 e he1 with he0 | rfl
-                  · exact he0
-                  · cases hi
-                · cases hi
-              · cases hi
-          have hmem0 : ⟨⟨.H_FO, (m', pkh')⟩, r'⟩ ∈ log :=
-            hnotNew _ (List.of_mem_dlookup hl) rfl
-          cases h0 : log.dlookup ⟨.H_FO, (m', pkh')⟩ with
-          | none => exact absurd (List.mem_keys_of_mem hmem0) (List.dlookup_eq_none.mp h0)
-          | some r0 =>
-            have hr0 : r0 = r' := Option.some.inj ((dlookup_of_runRandom_support hy h0).symm.trans hl)
-            subst hr0
-            exact hsyncFo.2 m' pkh' r0 h0
-        exact ih y.1 hsync1 hnoMatch
+        refine (pmfDist_bind_le' ((simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq).runRandom log)
+          _ _ (fun _ => _) fun y hy =>
+            ih y.1 (simDecapU12Comp_preserves_H_FO alg pubKeys pubPkh ivkC advFoLog dq hy hsyncFo)
+              hnoMatch).trans (by rw [pmf_tsum_mul_const])
 
 /-! ## Auxiliary reductions and Hop 1 → 3 / Hop 1 → 2 assembly -/
-
-/-- `guardCtStarTrack` collects at most `acc.length + qD` forgery candidates on every support
-outcome under `compileCcaGame1SkipChalFo`. -/
-theorem guardCtStarTrack_len_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
-    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
-    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (challengeIdx : Fin M) (mStar : T.Msg)
-    {A : CcaAdversary T Bool} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
-    (hq : CcaQueryBound A qRO qD) {acc : List T.AeadCt} {hit hit' out : Bool}
-    {log log' : (xiphosOracleSpec T).Log} {L : List T.AeadCt}
-    (h : ((out, L, hit'), log') ∈
-      ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-        (guardCtStarTrack challenge mStar A acc hit)).runRandom log).support) :
-    L.length ≤ acc.length + qD := by
-  induction hq generalizing acc hit log with
-  | pure b _ _ =>
-    simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-    obtain ⟨h1, -⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    obtain ⟨-, h2⟩ := Prod.mk.inj h1
-    obtain ⟨rfl, -⟩ := Prod.mk.inj h2
-    exact Nat.le_add_right _ _
-  | @roQuery i t k qRO qD _ ih =>
-    have hro (i0 : XiphosOracleId) (t0 : (xiphosOracleSpec T).domain i0)
-        (k0 : (xiphosOracleSpec T).range i0 → CcaAdversary T Bool)
-        (hit'0 : (xiphosOracleSpec T).range i0 → Bool)
-        (ih0 : ∀ r {acc hit log},
-          ((out, L, hit'), log') ∈
-            ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-              (guardCtStarTrack challenge mStar (k0 r) acc hit)).runRandom log).support →
-            L.length ≤ acc.length + qD)
-        (h0 : ((out, L, hit'), log') ∈
-          ((MultiOracleComp.query i0 t0 fun r =>
-              compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
-                (guardCtStarTrack challenge mStar (k0 r) acc (hit'0 r))).runRandom log).support) :
-        L.length ≤ acc.length + qD := by
-      simp only [MultiOracleComp.runRandom] at h0
-      split at h0
-      · exact ih0 _ h0
-      · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h0
-        exact ih0 r hr
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      exact hro .H_FO (m, pkh) k (fun _ => hit || decide (m = mStar)) ih h
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      exact hro .H_ss (m, cth) k (fun _ => hit || decide (m = mStar)) ih h
-    | H_div => exact hro .H_div t k (fun _ => hit) ih h
-    | H_ct => exact hro .H_ct t k (fun _ => hit) ih h
-    | H_fb => exact hro .H_fb t k (fun _ => hit) ih h
-    | H_pk => exact hro .H_pk t k (fun _ => hit) ih h
-    | H_KDF => exact hro .H_KDF t k (fun _ => hit) ih h
-  | @decQuery dq k qRO qD _ ih =>
-    simp only [guardCtStarTrack] at h
-    by_cases hct : dq.ctX = challenge.ctX
-    · simp only [hct, ↓reduceIte] at h
-      have hle := ih .botStage1 h
-      by_cases hep : dq.epk = challenge.epk ∧ dq.aeadCt ≠ challenge.aeadCt
-      · rw [ite_eq_left hep] at hle; simp only [List.length_cons] at hle; omega
-      · rw [ite_eq_right hep] at hle; omega
-    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo] at h
-      have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
-      simp only [hne, ↓reduceIte] at h
-      rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx
-        mStar dq)] at h
-      obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      have hle := ih dout h2
-      omega
 
 /-- Identical-until-bad bound for a log-key event `F` disjoint from `K`. Corollary of
 `runRandom_identical_until_bad_keys_le`. -/
@@ -3344,15 +2764,13 @@ theorem runRandom_anyKdfSsHit_prob_le {T : XiphosTypes} {α : Type}
         ssStar ∈ game23ExtractKdfSeeds y.2.keys := by
     rw [game23ExtractKdfSeeds, List.mem_filterMap]
     constructor
-    · rintro ⟨ec, ep, hmem⟩; exact ⟨⟨.H_KDF, (ec, ep, ssStar)⟩, hmem, rfl⟩
-    · rintro ⟨⟨i, t⟩, hmem, hs⟩
-      cases i with
-      | H_KDF => obtain ⟨ec, ep, ss⟩ := t; cases hs; exact ⟨ec, ep, hmem⟩
-      | H_div | H_ct | H_ss | H_fb | H_pk | H_FO => simp at hs
+    · rintro ⟨ec, ep, hm⟩; exact ⟨⟨.H_KDF, (ec, ep, ssStar)⟩, hm, rfl⟩
+    · rintro ⟨⟨i, t⟩, hm, hs⟩
+      cases i <;> simp at hs
+      obtain ⟨ec, ep, _⟩ := t; cases hs; exact ⟨ec, ep, hm⟩
   have hswap :
       (∑' ssStar : T.SharedSecret, (uniform T.SharedSecret) ssStar *
-        (C.runRandom log).toOuterMeasure
-          {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) =
+        (C.runRandom log).toOuterMeasure {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) =
       ∑' y, (C.runRandom log) y *
         ((uniform T.SharedSecret).map fun a => decide (a ∈ game23ExtractKdfSeeds y.2.keys)) true := by
     simp_rw [PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
@@ -3361,20 +2779,22 @@ theorem runRandom_anyKdfSsHit_prob_le {T : XiphosTypes} {α : Type}
     rw [PMF.map_apply, ← ENNReal.tsum_mul_left]
     refine tsum_congr fun ssStar => ?_
     by_cases hp : ssStar ∈ game23ExtractKdfSeeds y.2.keys
-    · simp [Set.indicator_of_mem (show y ∈ {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} from (hiff y ssStar).mpr hp), hp, mul_comm]
-    · simp [Set.indicator_of_notMem (show y ∉ {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} from fun h => hp ((hiff y ssStar).mp h)), hp]
+    · simp [Set.indicator_of_mem (show y ∈ {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}
+        from (hiff y ssStar).mpr hp), hp, mul_comm]
+    · simp [Set.indicator_of_notMem (show y ∉ {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}
+        from fun h => hp ((hiff y ssStar).mp h)), hp]
   rw [hswap]
-  calc ∑' y, (C.runRandom log) y * _
-      ≤ ∑' y, (C.runRandom log) y * ((q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret) :=
-        ENNReal.tsum_le_tsum fun y => by
-          by_cases hy : y ∈ (C.runRandom log).support
-          · have hcnt := log_count_le_of_mem_support_runRandom hq hy .H_KDF
-            rw [h0, zero_add] at hcnt
-            exact mul_le_mul_right ((uniform_mem_list_le _).trans
-              (ENNReal.div_le_div_right (by exact_mod_cast (game23ExtractKdfSeeds_length_le y.2).trans hcnt) _)) _
-          · have hz : (C.runRandom log) y = 0 := by by_contra h; exact hy (by rwa [PMF.mem_support_iff])
-            simp [hz]
-    _ = (q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := pmf_tsum_mul_const _ _
+  have hle : ∑' y, (C.runRandom log) y *
+      ((uniform T.SharedSecret).map fun a => decide (a ∈ game23ExtractKdfSeeds y.2.keys)) true ≤
+      ∑' y, (C.runRandom log) y * ((q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret) :=
+    ENNReal.tsum_le_tsum fun y => by
+      by_cases hy : y ∈ (C.runRandom log).support
+      · have hcnt := log_count_le_of_mem_support_runRandom hq hy .H_KDF
+        rw [h0, zero_add] at hcnt
+        exact mul_le_mul_right ((uniform_mem_list_le _).trans
+          (ENNReal.div_le_div_right (by exact_mod_cast (game23ExtractKdfSeeds_length_le y.2).trans hcnt) _)) _
+      · simp [show (C.runRandom log) y = 0 by simpa [PMF.mem_support_iff] using hy]
+  exact hle.trans_eq (pmf_tsum_mul_const _ _)
 
 /-- Under the secret-free Game 2 simulator `compileCcaGame2`, the probability that
 `detectDirectChalHit mStar B false` outputs `true` is bounded by the probability that running `B`
@@ -3390,102 +2810,58 @@ theorem detectDirectChalHit_game2_le_extract {T : XiphosTypes} {M : ℕ} (alg : 
     ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge B advFoLog).runRandom log).toOuterMeasure
         {y | mStar ∈ game23ExtractMessages y.2.keys} := by
   induction B generalizing advFoLog log with
-  | pure b =>
+  | pure _ =>
     simp [detectDirectChalHit, compileCcaGame2, MultiOracleComp.runRandom,
       PMF.toOuterMeasure_pure_apply]
   | roQuery i t k ih =>
-    have hnon (i0 : XiphosOracleId) (t0 : (xiphosOracleSpec T).domain i0)
-        (k0 : (xiphosOracleSpec T).range i0 → CcaAdversary T Bool)
-        (hcomp1 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-            (detectDirectChalHit mStar (.roQuery i0 t0 k0) false) advFoLog =
-            .query i0 t0 (fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-              (detectDirectChalHit mStar (k0 r) false) advFoLog))
-        (hcomp2 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery i0 t0 k0) advFoLog =
-            .query i0 t0 (fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-              (k0 r) advFoLog))
-        (ih0 : ∀ r advFoLog log,
-          ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-            (detectDirectChalHit mStar (k0 r) false) advFoLog).runRandom log).toOuterMeasure
-              {y | y.1 = true} ≤
-          ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k0 r) advFoLog).runRandom log).toOuterMeasure
-              {y | mStar ∈ game23ExtractMessages y.2.keys}) :
-        ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-          (detectDirectChalHit mStar (.roQuery i0 t0 k0) false) advFoLog).runRandom log).toOuterMeasure
-            {y | y.1 = true} ≤
-        ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-          (.roQuery i0 t0 k0) advFoLog).runRandom log).toOuterMeasure
-            {y | mStar ∈ game23ExtractMessages y.2.keys} := by
-      rw [hcomp1, hcomp2]
-      simp only [MultiOracleComp.runRandom]
-      cases log.dlookup ⟨i0, t0⟩ with
-      | some r => exact ih0 r advFoLog log
-      | none =>
-        rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply]
-        exact ENNReal.tsum_le_tsum fun r => mul_le_mul_right (ih0 r advFoLog _) _
-    cases i with
-    | H_div => exact hnon .H_div t k rfl rfl ih
-    | H_ct => exact hnon .H_ct t k rfl rfl ih
-    | H_fb => exact hnon .H_fb t k rfl rfl ih
-    | H_pk => exact hnon .H_pk t k rfl rfl ih
-    | H_KDF => exact hnon .H_KDF t k rfl rfl ih
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      by_cases hm : m = mStar
-      · subst hm
-        have hone :
-            ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-              (.roQuery .H_FO (m, pkh) k) advFoLog).runRandom log).toOuterMeasure
-              {y | m ∈ game23ExtractMessages y.2.keys} = 1 := by
-          rw [PMF.toOuterMeasure_apply_eq_one_iff]
-          rintro ⟨a, log'⟩ hsupp
-          have hmem : ⟨.H_FO, (m, pkh)⟩ ∈ log'.keys := by
-            simp only [compileCcaGame2, MultiOracleComp.runRandom] at hsupp
-            split at hsupp
-            · rename_i r hr
-              exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hr))
-            · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-              exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
-          show m ∈ game23ExtractMessages log'.keys
-          dsimp only [game23ExtractMessages]; rw [List.mem_filterMap]
+    by_cases hup : chalHitUpdate mStar i t false = true
+    · have hone : ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery i t k)
+          advFoLog).runRandom log).toOuterMeasure
+          {y | mStar ∈ game23ExtractMessages y.2.keys} = 1 := by
+        rw [PMF.toOuterMeasure_apply_eq_one_iff]
+        rintro ⟨_, log'⟩ hsupp
+        cases i with
+        | H_FO =>
+          obtain ⟨m, pkh⟩ := t
+          simp only [compileCcaGame2] at hsupp
+          obtain ⟨_, _, h1, hrm, _, _⟩ := runRandom_query_step hsupp
+          have hmem := List.mem_keys_of_mem (runRandom_log_subset h1 hrm)
+          simp only [chalHitUpdate, Bool.false_or, decide_eq_true_eq] at hup
+          subst hup; simp only [game23ExtractMessages, List.mem_filterMap]
           exact ⟨⟨.H_FO, (m, pkh)⟩, hmem, rfl⟩
-        rw [hone]; exact unified_pmf_le_one _ _
-      · simp only [detectDirectChalHit, decide_eq_false hm, Bool.false_or, compileCcaGame2,
-          MultiOracleComp.runRandom]
-        cases log.dlookup ⟨.H_FO, (m, pkh)⟩ with
-        | some r => exact ih r ((m, pkh, r) :: advFoLog) log
-        | none =>
-          rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply]
-          exact ENNReal.tsum_le_tsum fun r =>
-            mul_le_mul_right (ih r ((m, pkh, r) :: advFoLog) _) _
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      by_cases hm : m = mStar
-      · subst hm
-        have hone :
-            ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-              (.roQuery .H_ss (m, cth) k) advFoLog).runRandom log).toOuterMeasure
-              {y | m ∈ game23ExtractMessages y.2.keys} = 1 := by
-          rw [PMF.toOuterMeasure_apply_eq_one_iff]
-          rintro ⟨a, log'⟩ hsupp
-          have hmem : ⟨.H_ss, (m, cth)⟩ ∈ log'.keys := by
-            simp only [compileCcaGame2, MultiOracleComp.runRandom] at hsupp
-            split at hsupp
-            · rename_i r hr
-              exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hr))
-            · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-              exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
-          show m ∈ game23ExtractMessages log'.keys
-          dsimp only [game23ExtractMessages]; rw [List.mem_filterMap]
+        | H_ss =>
+          obtain ⟨m, cth⟩ := t
+          simp only [compileCcaGame2] at hsupp
+          obtain ⟨_, _, h1, hrm, _, _⟩ := runRandom_query_step hsupp
+          have hmem := List.mem_keys_of_mem (runRandom_log_subset h1 hrm)
+          simp only [chalHitUpdate, Bool.false_or, decide_eq_true_eq] at hup
+          subst hup; simp only [game23ExtractMessages, List.mem_filterMap]
           exact ⟨⟨.H_ss, (m, cth)⟩, hmem, rfl⟩
-        rw [hone]; exact unified_pmf_le_one _ _
-      · simp only [detectDirectChalHit, decide_eq_false hm, Bool.false_or, compileCcaGame2,
-          MultiOracleComp.runRandom]
-        cases log.dlookup ⟨.H_ss, (m, cth)⟩ with
-        | some r => exact ih r advFoLog log
+        | H_div | H_ct | H_fb | H_pk | H_KDF => simp [chalHitUpdate] at hup
+      rw [hone]; exact pmf_toOuterMeasure_le_one _ _
+    · have hf : chalHitUpdate mStar i t false = false := Bool.eq_false_iff.mpr hup
+      rw [detectDirectChalHit_roQuery, hf]
+      have step (adv' : (xiphosOracleSpec T).range i → List (T.Msg × T.PkHash × T.FoRand))
+          (h1 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge
+            (.roQuery i t fun r => detectDirectChalHit mStar (k r) false) advFoLog =
+            .query i t fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge
+              (detectDirectChalHit mStar (k r) false) (adv' r))
+          (h2 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery i t k) advFoLog =
+            .query i t fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k r) (adv' r)) :
+          ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
+            (.roQuery i t fun r => detectDirectChalHit mStar (k r) false) advFoLog).runRandom log).toOuterMeasure
+              {y | y.1 = true} ≤
+          ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery i t k) advFoLog).runRandom log).toOuterMeasure
+              {y | mStar ∈ game23ExtractMessages y.2.keys} := by
+        rw [h1, h2]; simp only [MultiOracleComp.runRandom]
+        cases log.dlookup ⟨i, t⟩ with
+        | some r => exact ih r (adv' r) log
         | none =>
           rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply]
-          exact ENNReal.tsum_le_tsum fun r => mul_le_mul_right (ih r advFoLog _) _
-  | decQuery dq k ih =>
+          exact ENNReal.tsum_le_tsum fun r => mul_le_mul_right (ih r (adv' r) _) _
+      cases i <;> first | exact step (fun _ => advFoLog) rfl rfl |
+        (obtain ⟨m, pkh⟩ := t; exact step (fun r => (m, pkh, r) :: advFoLog) rfl rfl)
+  | decQuery dq _ ih =>
     simp only [detectDirectChalHit, compileCcaGame2]
     split_ifs
     · exact ih .botStage1 advFoLog log
@@ -3524,17 +2900,16 @@ noncomputable def unifiedIntCtxtAdversary
   maxQueries := A.qD
   forge_len_le := by
     intro cStar L hL
-    obtain ⟨s, -, h1⟩ := (PMF.mem_support_bind_iff _ _ _).mp hL
-    obtain ⟨rho, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h1
-    obtain ⟨mStar, -, h3⟩ := (PMF.mem_support_bind_iff _ _ _).mp h2
-    obtain ⟨rStar, -, h4⟩ := (PMF.mem_support_bind_iff _ _ _).mp h3
-    obtain ⟨pkhStar, -, h5⟩ := (PMF.mem_support_bind_iff _ _ _).mp h4
-    obtain ⟨cthStar, -, h6⟩ := (PMF.mem_support_bind_iff _ _ _).mp h5
-    obtain ⟨unpubSeed, -, h7⟩ := (PMF.mem_support_bind_iff _ _ _).mp h6
-    obtain ⟨⟨⟨out, L', hit'⟩, log'⟩, hsupp, hEq⟩ := (PMF.mem_support_map_iff _ _ _).mp h7
-    dsimp only at hEq; subst hEq
-    have hle := guardCtStarTrack_len_le _ _ _ _ _ _ _ _ (A.queryBound _) hsupp
-    simpa only [List.length_nil, zero_add] using hle
+    obtain ⟨_, -, h1⟩ := (PMF.mem_support_bind_iff _ _ _).mp hL
+    obtain ⟨_, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h1
+    obtain ⟨_, -, h3⟩ := (PMF.mem_support_bind_iff _ _ _).mp h2
+    obtain ⟨_, -, h4⟩ := (PMF.mem_support_bind_iff _ _ _).mp h3
+    obtain ⟨_, -, h5⟩ := (PMF.mem_support_bind_iff _ _ _).mp h4
+    obtain ⟨_, -, h6⟩ := (PMF.mem_support_bind_iff _ _ _).mp h5
+    obtain ⟨_, -, h7⟩ := (PMF.mem_support_bind_iff _ _ _).mp h6
+    obtain ⟨_, hsupp, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h7
+    simpa only [List.length_nil, zero_add] using
+      guardCtStarTrack_len_le _ _ _ _ _ _ _ _ (A.queryBound _) hsupp
 
 /-- Explicit `M`-key list-OW-CPA adversary extracted from the guarded `toGuardedGame2Adversary`
 running on `pubLog` (with at most `A.qRO .H_FO + A.qRO .H_ss + A.qD` candidate guesses, zero
@@ -3559,47 +2934,34 @@ noncomputable def unifiedGuardOwCpaAdversary
     obtain ⟨pkhStar, -, h1⟩ := (PMF.mem_support_bind_iff _ _ _).mp hL
     obtain ⟨cthStar, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h1
     obtain ⟨kStar, -, h3⟩ := (PMF.mem_support_bind_iff _ _ _).mp h2
-    obtain ⟨⟨out, log'⟩, hsupp, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h3
+    obtain ⟨⟨_, log'⟩, hsupp, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h3
     set view := ucfg.cfg.toPublicView inst ctRaw
       (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
-    set log0 := ucfg.cfg.pubLog inst ctRaw pkhStar cthStar
     have hFO := log_count_le_of_mem_support_runRandom
       ((toGuardedGame2Adversary ucfg.cfg.alg A).queryBound view) hsupp .H_FO
     have hSS := log_count_le_of_mem_support_runRandom
       ((toGuardedGame2Adversary ucfg.cfg.alg A).queryBound view) hsupp .H_ss
-    have h0FO : log0.count .H_FO = 0 := by
-      simp [log0, Game234Config.pubLog, OracleSpec.Log.count]
-    have h0SS : log0.count .H_ss = 0 := by
-      simp [log0, Game234Config.pubLog, OracleSpec.Log.count]
-    rw [h0FO, zero_add] at hFO
-    rw [h0SS, zero_add] at hSS
-    have hsum : log'.count .H_FO + log'.count .H_ss ≤ A.qRO .H_FO + A.qRO .H_ss + A.qD := by
-      simp only [toGuardedGame2Adversary, toGuardedUnifiedAdversary, toGame2Adversary,
-        game2Budget] at hFO hSS
-      omega
-    exact (game23ExtractMessages_length_le log').trans hsum
+    have h0FO : (ucfg.cfg.pubLog inst ctRaw pkhStar cthStar).count .H_FO = 0 := by
+      simp [Game234Config.pubLog, OracleSpec.Log.count]
+    have h0SS : (ucfg.cfg.pubLog inst ctRaw pkhStar cthStar).count .H_ss = 0 := by
+      simp [Game234Config.pubLog, OracleSpec.Log.count]
+    rw [h0FO, zero_add] at hFO; rw [h0SS, zero_add] at hSS
+    simp only [toGuardedGame2Adversary, toGuardedUnifiedAdversary, toGame2Adversary, game2Budget]
+      at hFO hSS
+    exact (game23ExtractMessages_length_le log').trans (by omega)
 
 /-- Bundled outer sample for Hop 1 → 3 (`s, rho, mStar, rStar, pkhStar, cthStar, kStar,
 unpubSeed`). -/
 private structure UnifiedState (T : XiphosTypes) (M : ℕ) where
-  /-- Shared Xiphos secret vector `s`. -/
   s : T.SecretVec
-  /-- `M` decoupled matrix seeds `rho_0, ..., rho_{M-1}`. -/
   rho : Fin M → T.Seed
-  /-- Challenge plaintext message `m*`. -/
   mStar : T.Msg
-  /-- Challenge FO encryption randomness `r*`. -/
   rStar : T.FoRand
-  /-- Challenge public-key hash `pkh*`. -/
   pkhStar : T.PkHash
-  /-- Challenge ciphertext hash `cth*`. -/
   cthStar : T.CtHash
-  /-- Challenge AEAD key `k*`. -/
   kStar : T.AeadKey
-  /-- Unpublished-diversifier fallback seed `unpubSeed`. -/
   unpubSeed : T.Seed
 
-/-- Outer sampling distribution over `UnifiedState T M` (independent of `ssStar`). -/
 private noncomputable def unifiedStateDist
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M) : PMF (UnifiedState T M) :=
   ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
@@ -3612,53 +2974,43 @@ private noncomputable def unifiedStateDist
                 (uniform T.Seed).map fun unpubSeed =>
                   ⟨s, rho, mStar, rStar, pkhStar, cthStar, kStar, unpubSeed⟩
 
-/-- Real MLWR instance derived from a `UnifiedState`. -/
 private def UnifiedState.inst (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (x : UnifiedState T M) : MLWRInstance T.Seed Sample M :=
   (x.rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (x.rho j) x.s)
 
-/-- Raw challenge PKE ciphertext derived from a `UnifiedState`. -/
 private def UnifiedState.ctRaw (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (x : UnifiedState T M) : CtU × CtTag :=
   ucfg.cfg.pke.encrypt (x.rho ucfg.cfg.challengeIdx)
     (ucfg.cfg.pke.keyCfg.roundProd (x.rho ucfg.cfg.challengeIdx) x.s) x.rStar x.mStar
 
-/-- Public view derived from a `UnifiedState` and challenge bit `b`. -/
 private def UnifiedState.view (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (b : Bool) (x : UnifiedState T M) : PublicView T M :=
   ucfg.cfg.toPublicView (x.inst ucfg) (x.ctRaw ucfg)
     (ucfg.cfg.alg.aeadEncrypt x.kStar (ucfg.cfg.challengePt b))
 
-/-- Published `(div, pk)` table derived from a `UnifiedState` and challenge bit `b`. -/
 private def UnifiedState.pubKeys (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (b : Bool) (x : UnifiedState T M) : Fin M → T.Div × T.Pk :=
   fun j => (ucfg.cfg.diversifiers j, (x.view ucfg b).pubKeys j)
 
-/-- Game 3 public log `pubLog` for a `UnifiedState`. -/
 private def UnifiedState.logPub (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (x : UnifiedState T M) : (xiphosOracleSpec T).Log :=
   ucfg.cfg.pubLog (x.inst ucfg) (x.ctRaw ucfg) x.pkhStar x.cthStar
 
-/-- Game 2.5 log `game25Log` for a `UnifiedState` and `ssStar`. -/
 private def UnifiedState.log25 (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (x : UnifiedState T M) (ssStar : T.SharedSecret) : (xiphosOracleSpec T).Log :=
   ucfg.cfg.game25Log (x.inst ucfg) (x.ctRaw ucfg) x.pkhStar x.cthStar ssStar x.kStar
 
-/-- Game 2 log `game2Log` for a `UnifiedState` and `ssStar`. -/
 private def UnifiedState.log2 (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (x : UnifiedState T M) (ssStar : T.SharedSecret) : (xiphosOracleSpec T).Log :=
   ucfg.cfg.game2Log (x.inst ucfg) (x.ctRaw ucfg) x.pkhStar x.cthStar x.mStar x.rStar ssStar x.kStar
 
-/-- Challenge message-query key set `{H_FO(m*, pkh*), H_ss(m*, cth*)}`. -/
 private def UnifiedState.Kmsg (x : UnifiedState T M) : Set (xiphosOracleSpec T).Query :=
   {⟨.H_FO, (x.mStar, x.pkhStar)⟩, ⟨.H_ss, (x.mStar, x.cthStar)⟩}
 
-/-- Challenge KDF-query key singleton `{H_KDF(ecdhSS*, epk*, ss*)}`. -/
 private def UnifiedState.Kkdf (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (ssStar : T.SharedSecret) : Set (xiphosOracleSpec T).Query :=
   {⟨.H_KDF, (ucfg.cfg.challengeEcdhSS, ucfg.cfg.epkStar, ssStar)⟩}
 
-/-- Tracked skip-challenge-FO computation for `UnifiedState`. -/
 private def UnifiedState.trComp (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (A : UnifiedCcaAdversary T M) (b : Bool) (x : UnifiedState T M) :
     MultiOracleComp (xiphosOracleSpec T) (Bool × List T.AeadCt × Bool) :=
@@ -3666,7 +3018,6 @@ private def UnifiedState.trComp (ucfg : UnifiedConfig T Sample CtU CtMask CtTag 
   compileCcaGame1SkipChalFo ucfg.cfg.alg x.s (x.pubKeys ucfg b) x.unpubSeed ucfg.cfg.ivkC
     v.challenge ucfg.cfg.challengeIdx x.mStar (guardCtStarTrack v.challenge x.mStar (A.run v) [] false)
 
-/-- Tracked unmodified-Game-1 computation for `UnifiedState`. -/
 private def UnifiedState.reComp (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (A : UnifiedCcaAdversary T M) (b : Bool) (x : UnifiedState T M) :
     MultiOracleComp (xiphosOracleSpec T) (Bool × List T.AeadCt × Bool) :=
@@ -3674,9 +3025,17 @@ private def UnifiedState.reComp (ucfg : UnifiedConfig T Sample CtU CtMask CtTag 
   compileCcaGame1 ucfg.cfg.alg x.s (x.pubKeys ucfg b) x.unpubSeed ucfg.cfg.ivkC
     v.challenge (guardCtStarTrack v.challenge x.mStar (A.run v) [] false)
 
+private noncomputable abbrev u12Err {T : XiphosTypes} (M : ℕ) (qRO : XiphosOracleId → ℕ) (qD : ℕ)
+    (δ_DFR γ ε_aead : ℝ≥0∞) : ℝ≥0∞ :=
+  (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
+  (qRO .H_FO : ℝ≥0∞) * δ_DFR +
+  (qD : ℝ≥0∞) * (ε_aead +
+    ((qRO .H_KDF + qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
+    ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
+    (qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)
+
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- `pubKeys` second projection matches `alg.derivePk x.s (x.rho j)`. -/
 private theorem UnifiedState.pubKeys_snd_eq (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (b : Bool) (x : UnifiedState T M) (j : Fin M) :
     (x.pubKeys ucfg b j).2 = ucfg.cfg.alg.derivePk x.s (x.rho j) :=
@@ -3684,7 +3043,6 @@ private theorem UnifiedState.pubKeys_snd_eq (ucfg : UnifiedConfig T Sample CtU C
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Challenge ciphertext equals `alg.pkeEncrypt x.rStar pk* x.mStar`. -/
 private theorem UnifiedState.ctX_eq (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (b : Bool) (x : UnifiedState T M) :
     (x.view ucfg b).challenge.ctX =
@@ -3694,7 +3052,6 @@ private theorem UnifiedState.ctX_eq (ucfg : UnifiedConfig T Sample CtU CtMask Ct
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Probability that `x.rho` is non-injective under `unifiedStateDist` is at most `C(M, 2) / |Seed|`. -/
 private theorem unifiedStateDist_badRho_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M) :
     (unifiedStateDist ucfg).toOuterMeasure {x | ¬ Function.Injective x.rho} ≤
@@ -3702,16 +3059,13 @@ private theorem unifiedStateDist_badRho_le
   have hmapEq : (unifiedStateDist ucfg).map UnifiedState.rho = uniform (Fin M → T.Seed) := by
     dsimp only [unifiedStateDist]
     simp [PMF.map, PMF.bind_bind, PMF.bind_pure, PMF.bind_const]
-  have houter : (unifiedStateDist ucfg).toOuterMeasure {x | ¬ Function.Injective x.rho} =
-      (uniform (Fin M → T.Seed)).toOuterMeasure {rho | ¬ Function.Injective rho} := by
-    rw [← hmapEq, PMF.toOuterMeasure_map_apply]; rfl
-  rw [houter]
+  rw [show (unifiedStateDist ucfg).toOuterMeasure {x | ¬ Function.Injective x.rho} =
+      (uniform (Fin M → T.Seed)).toOuterMeasure {rho | ¬ Function.Injective rho} by
+    rw [← hmapEq, PMF.toOuterMeasure_map_apply]; rfl]
   exact uniform_not_injective_le (M := M) (α := T.Seed)
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Probability that the challenge ciphertext fails to decrypt to `x.mStar` under `unifiedStateDist`
-is at most `δ_DFR`. -/
 private theorem unifiedStateDist_badDfr_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M) {δ_DFR : ℝ≥0∞}
     (hDFR : ∀ (s : T.SecretVec) (rho : T.Seed) (m : T.Msg),
@@ -3728,38 +3082,117 @@ private theorem unifiedStateDist_badDfr_le
         (uniform (Fin M → T.Seed)).bind fun rho =>
           (uniform T.Msg).bind fun mStar =>
             (uniform T.FoRand).map fun rStar => (s, rho, mStar, rStar) := by
-    dsimp only [unifiedStateDist, proj]
-    rw [ucfg.encSecretDist_eq]
+    dsimp only [unifiedStateDist, proj]; rw [ucfg.encSecretDist_eq]
     simp [PMF.map, PMF.bind_bind, PMF.bind_const, Function.comp_def]
-  have houter : (unifiedStateDist ucfg).toOuterMeasure
-      {x | ucfg.cfg.alg.pkeDecrypt x.s
-        (ucfg.cfg.alg.pkeEncrypt x.rStar (ucfg.cfg.alg.derivePk x.s (x.rho ucfg.cfg.challengeIdx))
-          x.mStar) ≠ x.mStar} =
+  rw [show (unifiedStateDist ucfg).toOuterMeasure
+        {x | ucfg.cfg.alg.pkeDecrypt x.s
+          (ucfg.cfg.alg.pkeEncrypt x.rStar (ucfg.cfg.alg.derivePk x.s (x.rho ucfg.cfg.challengeIdx))
+            x.mStar) ≠ x.mStar} =
       ((unifiedStateDist ucfg).map proj).toOuterMeasure
         {p | ucfg.cfg.alg.pkeDecrypt p.1
           (ucfg.cfg.alg.pkeEncrypt p.2.2.2
-            (ucfg.cfg.alg.derivePk p.1 (p.2.1 ucfg.cfg.challengeIdx)) p.2.2.1) ≠ p.2.2.1} := by
-    rw [PMF.toOuterMeasure_map_apply]; rfl
-  rw [houter, hmapEq]
+            (ucfg.cfg.alg.derivePk p.1 (p.2.1 ucfg.cfg.challengeIdx)) p.2.2.1) ≠ p.2.2.1} by
+    rw [PMF.toOuterMeasure_map_apply]; rfl, hmapEq]
   simp only [PMF.toOuterMeasure_bind_apply]
-  calc ∑' s, ucfg.cfg.pke.keyCfg.secretDist s *
-        ∑' rho, (uniform (Fin M → T.Seed)) rho *
-          ∑' mStar, (uniform T.Msg) mStar *
-            ((uniform T.FoRand).map fun rStar => (s, rho, mStar, rStar)).toOuterMeasure _
-      ≤ ∑' s, ucfg.cfg.pke.keyCfg.secretDist s *
-          ∑' rho, (uniform (Fin M → T.Seed)) rho *
-            ∑' mStar, (uniform T.Msg) mStar * δ_DFR := by
-        refine ENNReal.tsum_le_tsum fun s => mul_le_mul_right ?_ _
-        refine ENNReal.tsum_le_tsum fun rho => mul_le_mul_right ?_ _
-        refine ENNReal.tsum_le_tsum fun mStar => mul_le_mul_right ?_ _
-        rw [PMF.toOuterMeasure_map_apply]
-        exact hDFR s (rho ucfg.cfg.challengeIdx) mStar
-    _ = δ_DFR := by simp only [pmf_tsum_mul_const]
+  refine (ENNReal.tsum_le_tsum fun s => mul_le_mul_right
+    (ENNReal.tsum_le_tsum fun rho => mul_le_mul_right
+      (ENNReal.tsum_le_tsum fun mStar => mul_le_mul_right
+        (by simpa [PMF.toOuterMeasure_map_apply] using hDFR s (rho ucfg.cfg.challengeIdx) mStar) _) _) _).trans_eq ?_
+  simp only [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Average probability of any `H_KDF(_, _, ssStar)` query under `trComp` on `pubLog` is at most
-`(A.qRO .H_KDF + A.qD) / |SharedSecret|`. -/
+/-- Shared Game 1 → Game 3 outer-bind reduction over `unifiedStateDist` for any wrapper
+`wrap` preserving `CcaQueryBound` (used by both `unified_prHitRe_le` and `unified_hop5_le`). -/
+private theorem unified_pubLog_game1_to_game3_le
+    (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
+    (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
+    {δ_DFR γ ε_aead : ℝ≥0∞}
+    (hDFR : ∀ (s : T.SecretVec) (rho : T.Seed) (m : T.Msg),
+      (uniform T.FoRand).toOuterMeasure
+        {r | ucfg.cfg.alg.pkeDecrypt s (ucfg.cfg.alg.pkeEncrypt r (ucfg.cfg.alg.derivePk s rho) m) ≠ m} ≤
+        δ_DFR)
+    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+      (uniform T.FoRand).toOuterMeasure {r | ucfg.cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ (c : T.AeadCt),
+      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (A : UnifiedCcaAdversary T M) (b : Bool)
+    (wrap : T.Msg → DecapQuery T → CcaAdversary T Bool → CcaAdversary T Bool)
+    (hwrapQB : ∀ mStar ch X {qRO qD}, CcaQueryBound X qRO qD → CcaQueryBound (wrap mStar ch X) qRO qD) :
+    let mkView (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
+        (kStar : T.AeadKey) : PublicView T M :=
+      ucfg.cfg.toPublicView (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+        (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+          (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+        (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
+    let mkPk (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
+        (kStar : T.AeadKey) : Fin M → T.Div × T.Pk :=
+      fun j => (ucfg.cfg.diversifiers j, (mkView s rho mStar rStar kStar).pubKeys j)
+    let mkLog (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
+        (pkhStar : T.PkHash) (cthStar : T.CtHash) :=
+      ucfg.cfg.pubLog (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+        (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+          (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar) pkhStar cthStar
+    pmfDist
+      (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
+        (uniform (Fin M → T.Seed)).bind fun rho =>
+          (uniform T.Msg).bind fun mStar =>
+            ucfg.cfg.pke.encSecretDist.bind fun rStar =>
+              (uniform T.AeadKey).bind fun kStar =>
+                (uniform T.PkHash).bind fun pkhStar =>
+                  (uniform T.CtHash).bind fun cthStar =>
+                    (uniform T.Seed).bind fun unpubSeed =>
+                      let v := mkView s rho mStar rStar kStar
+                      ((compileCcaGame1 ucfg.cfg.alg s (mkPk s rho mStar rStar kStar) unpubSeed
+                        ucfg.cfg.ivkC v.challenge (wrap mStar v.challenge (A.run v))).runRandom
+                        (mkLog s rho mStar rStar pkhStar cthStar)).map Prod.fst)
+      (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
+        (uniform (Fin M → T.Seed)).bind fun rho =>
+          (uniform T.Msg).bind fun mStar =>
+            ucfg.cfg.pke.encSecretDist.bind fun rStar =>
+              (uniform T.AeadKey).bind fun kStar =>
+                (uniform T.PkHash).bind fun pkhStar =>
+                  (uniform T.CtHash).bind fun cthStar =>
+                    let v := mkView s rho mStar rStar kStar
+                    let pk := mkPk s rho mStar rStar kStar
+                    ((queryPubPkhFin M (fun j => (pk j).2) >>= fun pubPkh =>
+                      compileCcaGame2 ucfg.cfg.alg pk pubPkh ucfg.cfg.ivkC v.challenge
+                        (wrap mStar v.challenge (A.run v)) []).runRandom
+                      (mkLog s rho mStar rStar pkhStar cthStar)).map Prod.fst) ≤
+      (M.choose 2 : ℕ) / Fintype.card T.Seed +
+      (M.choose 2 : ℕ) / Fintype.card T.PkHash +
+      u12Err (T := T) M A.qRO A.qD δ_DFR γ ε_aead := by
+  intro mkView mkPk mkLog
+  let u12 := u12Err (T := T) M A.qRO A.qD δ_DFR γ ε_aead
+  refine pmfDist_bind_const_le _ _ _ fun s => ?_
+  refine (pmfDist_bind_split_le (uniform (Fin M → T.Seed)) _ _
+    {rho | ¬ Function.Injective rho} (ε := (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12)
+    fun rho hrho => ?_).trans
+    ((add_le_add (uniform_not_injective_le (M := M) (α := T.Seed)) le_rfl).trans_eq
+      (by dsimp only [u12]; ac_rfl))
+  have hinjRho : Function.Injective rho := not_not.mp hrho
+  refine pmfDist_bind_const_le _ _ _ fun mStar =>
+    pmfDist_bind_const_le _ _ _ fun rStar =>
+    pmfDist_bind_const_le _ _ _ fun kStar => ?_
+  have hinjPk : Function.Injective fun j => (mkPk s rho mStar rStar kStar j).2 := by
+    intro j₁ j₂ h
+    dsimp only [mkPk, mkView, Game234Config.toPublicView] at h
+    rw [ucfg.encodePk_roundProd, ucfg.encodePk_roundProd] at h
+    exact hinjRho (hderivePkInj s h)
+  have hDFRs : ∀ (j : Fin M) (m : T.Msg),
+      (uniform T.FoRand).toOuterMeasure
+        {r | ucfg.cfg.alg.pkeDecrypt s
+          (ucfg.cfg.alg.pkeEncrypt r (mkPk s rho mStar rStar kStar j).2 m) ≠ m} ≤ δ_DFR := by
+    intro j m; dsimp only [mkPk, mkView, Game234Config.toPublicView]
+    rw [ucfg.encodePk_roundProd]; exact hDFR s (rho j) m
+  exact game1Dec_pubLog_to_game3_le ucfg.cfg.alg s (mkPk s rho mStar rStar kStar) hinjPk
+    ucfg.cfg.ivkC (mkView s rho mStar rStar kStar).challenge
+    (ucfg.cfg.encodePk (rho ucfg.cfg.challengeIdx)
+      (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s))
+    hDFRs hSpread hAead (hwrapQB mStar _ _ (A.queryBound _))
+
+omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
+  [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
 private theorem unified_prAnyKdfPub_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (A : UnifiedCcaAdversary T M) (b : Bool) :
@@ -3767,25 +3200,18 @@ private theorem unified_prAnyKdfPub_le
       ∑' ssStar : T.SharedSecret, (uniform T.SharedSecret) ssStar *
         ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
           {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} ≤
-      ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret := by
-  calc _ ≤ ∑' x, (unifiedStateDist ucfg) x *
-          (((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) := by
-        refine ENNReal.tsum_le_tsum fun x => ?_
-        have hqb : (x.trComp ucfg A b).QueryBound (ccaGame1Budget A.qRO A.qD) :=
-          compileCcaGame1SkipChalFo_queryBound _ _ _ _ _ _ _ _
-            (guardCtStarTrack_queryBound _ _ (A.queryBound _) [] false)
-        have h0 : (x.logPub ucfg).count .H_KDF = 0 := by
-          simp [UnifiedState.logPub, Game234Config.pubLog, OracleSpec.Log.count]
-        have hle := runRandom_anyKdfSsHit_prob_le _ hqb _ h0
-        simp only [ccaGame1Budget] at hle
-        exact mul_le_mul_right hle _
-    _ = ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret :=
-        pmf_tsum_mul_const _ _
+      ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret :=
+  (ENNReal.tsum_le_tsum fun x => mul_le_mul_right (by
+    have hqb : (x.trComp ucfg A b).QueryBound (ccaGame1Budget A.qRO A.qD) :=
+      compileCcaGame1SkipChalFo_queryBound ucfg.cfg.alg x.s (x.pubKeys ucfg b)
+        x.unpubSeed ucfg.cfg.ivkC (x.view ucfg b).challenge ucfg.cfg.challengeIdx x.mStar
+        (guardCtStarTrack_queryBound _ _ (A.queryBound _) [] false)
+    simpa only [ccaGame1Budget] using runRandom_anyKdfSsHit_prob_le (x.trComp ucfg A b) hqb
+      (x.logPub ucfg) (by simp [UnifiedState.logPub, Game234Config.pubLog, OracleSpec.Log.count])) _).trans_eq
+    (pmf_tsum_mul_const _ _)
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Exact equality between average `HasForgeHit` on `pubLog` and `aeadIntCtxtAdvantage` of
-`unifiedIntCtxtAdversary`. -/
 private theorem unified_prForgePub_eq
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (A : UnifiedCcaAdversary T M) (b : Bool) :
@@ -3802,119 +3228,68 @@ private theorem unified_prForgePub_eq
         decide (∃ c' ∈ y.1.2.1,
           c' ≠ ucfg.cfg.alg.aeadEncrypt x.kStar (ucfg.cfg.challengePt b) ∧
           (ucfg.cfg.alg.aeadDecrypt x.kStar c').isSome)) true := by
-    let f : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log → Bool := fun y =>
-      decide (∃ c' ∈ y.1.2.1,
-        c' ≠ ucfg.cfg.alg.aeadEncrypt x.kStar (ucfg.cfg.challengePt b) ∧
-        (ucfg.cfg.alg.aeadDecrypt x.kStar c').isSome)
-    have hmap := PMF.toOuterMeasure_map_apply f
-      ((x.trComp ucfg A b).runRandom (x.logPub ucfg)) ({true} : Set Bool)
-    have hsing : (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map f).toOuterMeasure
-        ({true} : Set Bool) = (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map f) true := by
-      simp
-    rw [← hsing, hmap]
-    congr 1; ext y; simp [f, HasForgeHit]
+    simpa [HasForgeHit] using pmf_toOuterMeasure_eq_map_bool
+      ((x.trComp ucfg A b).runRandom (x.logPub ucfg)) fun y =>
+        decide (∃ c' ∈ y.1.2.1, c' ≠ ucfg.cfg.alg.aeadEncrypt x.kStar (ucfg.cfg.challengePt b) ∧
+          (ucfg.cfg.alg.aeadDecrypt x.kStar c').isSome)
   simp_rw [hpt]
-  change ((unifiedStateDist ucfg).bind fun x =>
-    ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y =>
-      decide (∃ c' ∈ y.1.2.1,
-        c' ≠ ucfg.cfg.alg.aeadEncrypt x.kStar (ucfg.cfg.challengePt b) ∧
-        (ucfg.cfg.alg.aeadDecrypt x.kStar c').isSome)) true =
-    aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A)
-  let F (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (pkhStar : T.PkHash) (cthStar : T.CtHash) (kStar : T.AeadKey) : PMF Bool :=
-    (uniform T.Seed).bind fun unpubSeed =>
-      let x : UnifiedState T M := ⟨s, rho, mStar, rStar, pkhStar, cthStar, kStar, unpubSeed⟩
-      ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y =>
-        decide (∃ c' ∈ y.1.2.1,
-          c' ≠ ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b) ∧
-          (ucfg.cfg.alg.aeadDecrypt kStar c').isSome)
-  have hLHS :
-      ((unifiedStateDist ucfg).bind fun x =>
-        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y =>
-          decide (∃ c' ∈ y.1.2.1,
-            c' ≠ ucfg.cfg.alg.aeadEncrypt x.kStar (ucfg.cfg.challengePt b) ∧
-            (ucfg.cfg.alg.aeadDecrypt x.kStar c').isSome)) =
-      ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-        (uniform (Fin M → T.Seed)).bind fun rho =>
-          (uniform T.Msg).bind fun mStar =>
-            ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-              (uniform T.PkHash).bind fun pkhStar =>
-                (uniform T.CtHash).bind fun cthStar =>
-                  (uniform T.AeadKey).bind fun kStar => F s rho mStar rStar pkhStar cthStar kStar := by
-    dsimp only [unifiedStateDist, F]
-    simp [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-  have hRHS :
-      ((uniform T.AeadKey).bind fun kStar =>
-        ((unifiedIntCtxtAdversary ucfg A).forge
-            (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))).map fun L =>
-          decide (∃ c' ∈ L, c' ≠ ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b) ∧
-            (ucfg.cfg.alg.aeadDecrypt kStar c').isSome)) =
-      (uniform T.AeadKey).bind fun kStar =>
-        ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-          (uniform (Fin M → T.Seed)).bind fun rho =>
-            (uniform T.Msg).bind fun mStar =>
-              ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-                (uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar := by
-    dsimp only [unifiedIntCtxtAdversary, F, UnifiedState.trComp, UnifiedState.logPub,
-      UnifiedState.pubKeys, UnifiedState.view, UnifiedState.inst, UnifiedState.ctRaw]
-    simp only [PMF.map_bind, PMF.map_comp, Function.comp_def]
-    rfl
-  have hcomm :
-      (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-        (uniform (Fin M → T.Seed)).bind fun rho =>
-          (uniform T.Msg).bind fun mStar =>
-            ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-              (uniform T.PkHash).bind fun pkhStar =>
-                (uniform T.CtHash).bind fun cthStar =>
-                  (uniform T.AeadKey).bind fun kStar => F s rho mStar rStar pkhStar cthStar kStar) =
-      ((uniform T.AeadKey).bind fun kStar =>
-        ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-          (uniform (Fin M → T.Seed)).bind fun rho =>
-            (uniform T.Msg).bind fun mStar =>
-              ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-                (uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
-    calc _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-              (uniform (Fin M → T.Seed)).bind fun rho =>
-                (uniform T.Msg).bind fun mStar =>
-                  ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-                    (uniform T.AeadKey).bind fun kStar =>
-                      (uniform T.PkHash).bind fun pkhStar =>
-                        (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
-          congr 1; funext _; congr 1; funext _; congr 1; funext _; congr 1; funext _
-          exact swap_pkh_cth_aead _
-      _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-            (uniform (Fin M → T.Seed)).bind fun rho =>
-              (uniform T.Msg).bind fun mStar =>
-                (uniform T.AeadKey).bind fun kStar =>
-                  ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-                    (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
-          congr 1; funext _; congr 1; funext _; congr 1; funext _; exact PMF.bind_comm _ _ _
-      _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-            (uniform (Fin M → T.Seed)).bind fun rho =>
-              (uniform T.AeadKey).bind fun kStar =>
-                (uniform T.Msg).bind fun mStar =>
-                  ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-                    (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
-          congr 1; funext _; congr 1; funext _; exact PMF.bind_comm _ _ _
-      _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-            (uniform T.AeadKey).bind fun kStar =>
-              (uniform (Fin M → T.Seed)).bind fun rho =>
-                (uniform T.Msg).bind fun mStar =>
-                  ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-                    (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
-          congr 1; funext _; exact PMF.bind_comm _ _ _
-      _ = _ := PMF.bind_comm _ _ _
-  rw [hLHS, hcomm, ← hRHS]; rfl
+  change ((unifiedStateDist ucfg).bind _) true = aeadIntCtxtAdvantage _ _ _
+  congr 1
+  dsimp only [unifiedStateDist, unifiedIntCtxtAdversary, UnifiedState.trComp, UnifiedState.logPub,
+    UnifiedState.pubKeys, UnifiedState.view, UnifiedState.inst, UnifiedState.ctRaw]
+  simp only [PMF.bind_bind, PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
+  calc _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun _ =>
+            (uniform (Fin M → T.Seed)).bind fun _ =>
+              (uniform T.Msg).bind fun _ =>
+                ucfg.cfg.pke.encSecretDist.bind fun _ =>
+                  (uniform T.AeadKey).bind fun _ =>
+                    (uniform T.PkHash).bind fun _ =>
+                      (uniform T.CtHash).bind fun _ => _) := by
+        refine congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+          congrArg _ (funext fun _ => congrArg _ (funext fun _ => swap_pkh_cth_aead _))))
+    _ = _ := by
+        calc _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun _ =>
+                  (uniform (Fin M → T.Seed)).bind fun _ =>
+                    (uniform T.Msg).bind fun _ =>
+                      (uniform T.AeadKey).bind fun _ =>
+                        ucfg.cfg.pke.encSecretDist.bind fun _ => _) :=
+              congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+                congrArg _ (funext fun _ => PMF.bind_comm _ _ _)))
+          _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun _ =>
+                (uniform (Fin M → T.Seed)).bind fun _ =>
+                  (uniform T.AeadKey).bind fun _ =>
+                    (uniform T.Msg).bind fun _ => _) :=
+              congrArg _ (funext fun _ => congrArg _ (funext fun _ => PMF.bind_comm _ _ _))
+          _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun _ =>
+                (uniform T.AeadKey).bind fun _ =>
+                  (uniform (Fin M → T.Seed)).bind fun _ => _) :=
+              congrArg _ (funext fun _ => PMF.bind_comm _ _ _)
+          _ = _ := PMF.bind_comm _ _ _
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Average probability of `H_pk` collision or `H_div` hit on `rho challengeIdx` under `trComp`
-on `pubLog`. -/
+private theorem pubLog_noCol {T : XiphosTypes} (pk : T.Pk) (pkh : T.PkHash)
+    (ct : T.Ct) (cth : T.CtHash) (i : XiphosOracleId) (hi : i = .H_pk ∨ i = .H_ct) :
+    ¬ OracleSpec.Log.HasCollision
+        ([⟨⟨.H_pk, pk⟩, pkh⟩, ⟨⟨.H_ct, ct⟩, cth⟩] : (xiphosOracleSpec T).Log) i := by
+  rintro ⟨x1, x2, r, hne, h1, h2⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at h1 h2
+  rcases hi with rfl | rfl
+  · rcases h1 with h1 | h1 <;> rcases h2 with h2 | h2
+    · exact hne ((eq_of_heq (Sigma.mk.inj (Sigma.mk.inj h1).1).2).trans
+        (eq_of_heq (Sigma.mk.inj (Sigma.mk.inj h2).1).2).symm)
+    · exact absurd (Sigma.mk.inj (Sigma.mk.inj h2).1).1 (by decide)
+    · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
+    · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
+  · rcases h1 with h1 | h1 <;> rcases h2 with h2 | h2
+    · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
+    · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
+    · exact absurd (Sigma.mk.inj (Sigma.mk.inj h2).1).1 (by decide)
+    · exact hne ((eq_of_heq (Sigma.mk.inj (Sigma.mk.inj h1).1).2).trans
+        (eq_of_heq (Sigma.mk.inj (Sigma.mk.inj h2).1).2).symm)
+
+omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
+  [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
 private theorem unified_prBadLogPub_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (A : UnifiedCcaAdversary T M) (b : Bool) :
@@ -3922,56 +3297,31 @@ private theorem unified_prBadLogPub_le
       ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
         {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} ≤
       ((1 + A.qRO .H_pk + A.qD).choose 2 : ℕ) / Fintype.card T.PkHash +
-      ((A.qRO .H_div + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Seed := by
-  calc _ ≤ ∑' x, (unifiedStateDist ucfg) x *
-          (((1 + A.qRO .H_pk + A.qD).choose 2 : ℕ) / Fintype.card T.PkHash +
-           ((A.qRO .H_div + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Seed) := by
-        refine ENNReal.tsum_le_tsum fun x => ?_
-        have hqb : (x.trComp ucfg A b).QueryBound (ccaGame1Budget A.qRO A.qD) :=
-          compileCcaGame1SkipChalFo_queryBound _ _ _ _ _ _ _ _
-            (guardCtStarTrack_queryBound _ _ (A.queryBound _) [] false)
-        have hnodup : (x.logPub ucfg).NodupKeys := by
-          simp [UnifiedState.logPub, Game234Config.pubLog, List.NodupKeys, List.keys]
-        have hnoColPk : ¬ (x.logPub ucfg).HasCollision .H_pk := by
-          rintro ⟨x1, x2, r, hne, h1, h2⟩
-          simp only [UnifiedState.logPub, Game234Config.pubLog, List.mem_cons, List.not_mem_nil,
-            or_false] at h1 h2
-          rcases h1 with h1 | h1 <;> rcases h2 with h2 | h2
-          · exact hne ((eq_of_heq (Sigma.mk.inj (Sigma.mk.inj h1).1).2).trans
-              (eq_of_heq (Sigma.mk.inj (Sigma.mk.inj h2).1).2).symm)
-          · exact absurd (Sigma.mk.inj (Sigma.mk.inj h2).1).1 (by decide)
-          · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
-          · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
-        have hcntPk : (x.logPub ucfg).count .H_pk = 1 := by
-          simp [UnifiedState.logPub, Game234Config.pubLog, OracleSpec.Log.count]
-        have hcolPk := runRandom_collision_prob_le_of_init hqb .H_pk hnodup hnoColPk
-        rw [hcntPk] at hcolPk
-        simp only [ccaGame1Budget] at hcolPk
-        rw [← add_assoc] at hcolPk
-        have hzeroDiv : ∀ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∉ x.logPub ucfg := by
-          intro t hm
-          simp only [UnifiedState.logPub, Game234Config.pubLog, List.mem_cons, List.not_mem_nil,
-            or_false] at hm
-          rcases hm with h1 | h2
-          · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
-          · exact absurd (Sigma.mk.inj (Sigma.mk.inj h2).1).1 (by decide)
-        have hdiv := runRandom_single_target_hit_prob_le hqb .H_div
-          (x.rho ucfg.cfg.challengeIdx) hzeroDiv
-        simp only [ccaGame1Budget] at hdiv
-        have hunion :
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} ≤
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | y.2.HasCollision .H_pk} +
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} :=
-          pmf_toOuterMeasure_union_le ((x.trComp ucfg A b).runRandom (x.logPub ucfg)) _ _
-        exact mul_le_mul_right (hunion.trans (add_le_add hcolPk hdiv)) _
-    _ = _ := pmf_tsum_mul_const _ _
+      ((A.qRO .H_div + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Seed :=
+  (ENNReal.tsum_le_tsum fun x => mul_le_mul_right (by
+    have hqb : (x.trComp ucfg A b).QueryBound (ccaGame1Budget A.qRO A.qD) :=
+      compileCcaGame1SkipChalFo_queryBound ucfg.cfg.alg x.s (x.pubKeys ucfg b)
+        x.unpubSeed ucfg.cfg.ivkC (x.view ucfg b).challenge ucfg.cfg.challengeIdx x.mStar
+        (guardCtStarTrack_queryBound _ _ (A.queryBound _) [] false)
+    have hnodup : (x.logPub ucfg).NodupKeys := by
+      simp [UnifiedState.logPub, Game234Config.pubLog, List.NodupKeys, List.keys]
+    have hcolPk := runRandom_collision_prob_le_of_init hqb .H_pk hnodup
+      (pubLog_noCol _ _ _ _ .H_pk (Or.inl rfl))
+    simp only [UnifiedState.logPub, Game234Config.pubLog, OracleSpec.Log.count, List.countP_cons,
+      List.countP_nil, reduceCtorEq, decide_false, decide_true, zero_add, ccaGame1Budget] at hcolPk
+    rw [← add_assoc] at hcolPk
+    have hdiv := runRandom_single_target_hit_prob_le (log := x.logPub ucfg) hqb .H_div
+      (x.rho ucfg.cfg.challengeIdx) fun t hm => by
+        rw [UnifiedState.logPub, Game234Config.pubLog] at hm
+        rcases List.mem_cons.mp hm with h1 | hm
+        · have := congrArg (fun e => e.1.1) h1; simp at this
+        · rcases List.mem_cons.mp hm with h2 | hm
+          · have := congrArg (fun e => e.1.1) h2; simp at this
+          · cases hm
+    simp only [ccaGame1Budget] at hdiv
+    exact (pmf_toOuterMeasure_union_le _ _ _).trans (add_le_add hcolPk hdiv)) _).trans_eq
+    (pmf_tsum_mul_const _ _)
 
-/-- Average probability of `hit = true` under `reComp` on `pubLog`, bounded via Piece C
-(`game1Dec_pubLog_to_game3_le`) and `MLWR.mKey_listOwCpa_prob_le` on
-`unifiedGuardOwCpaAdversary`. -/
 private theorem unified_prHitRe_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
@@ -3989,242 +3339,148 @@ private theorem unified_prHitRe_le
       ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} ≤
       (M.choose 2 : ℕ) / Fintype.card T.Seed +
       (M.choose 2 : ℕ) / Fintype.card T.PkHash +
-      ((A.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
-        (A.qRO .H_FO : ℝ≥0∞) * δ_DFR +
-        (A.qD : ℝ≥0∞) * (ε_aead +
-          ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
-          ((M + A.qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
-          (A.qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)) +
+      u12Err (T := T) M A.qRO A.qD δ_DFR γ ε_aead +
       (mlwrAdvantage ucfg.cfg.pke.keyCfg M
           (mKeyKeysDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A b)) +
         mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1
           (mKeyCtDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A b)) +
         ((A.qRO .H_FO + A.qRO .H_ss + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Msg) := by
-  let cfg := ucfg.cfg
-  let alg := cfg.alg
-  let mkView (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (kStar : T.AeadKey) : PublicView T M :=
-    cfg.toPublicView (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
-      (cfg.pke.encrypt (rho cfg.challengeIdx)
-        (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar)
-      (alg.aeadEncrypt kStar (cfg.challengePt b))
-  let mkPubKeys (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (kStar : T.AeadKey) : Fin M → T.Div × T.Pk :=
-    fun j => (cfg.diversifiers j, (mkView s rho mStar rStar kStar).pubKeys j)
-  let mkLog (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (pkhStar : T.PkHash) (cthStar : T.CtHash) :=
-    cfg.pubLog (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
-      (cfg.pke.encrypt (rho cfg.challengeIdx)
-        (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar) pkhStar cthStar
+  let wrap (mStar : T.Msg) (ch : DecapQuery T) (X : CcaAdversary T Bool) :=
+    detectDirectChalHit mStar (guardCtStar ch X) false
   let D_hit_re : PMF Bool :=
-    cfg.pke.keyCfg.secretDist.bind fun s =>
+    ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
       (uniform (Fin M → T.Seed)).bind fun rho =>
         (uniform T.Msg).bind fun mStar =>
-          cfg.pke.encSecretDist.bind fun rStar =>
+          ucfg.cfg.pke.encSecretDist.bind fun rStar =>
             (uniform T.AeadKey).bind fun kStar =>
               (uniform T.PkHash).bind fun pkhStar =>
                 (uniform T.CtHash).bind fun cthStar =>
                   (uniform T.Seed).bind fun unpubSeed =>
-                    let v := mkView s rho mStar rStar kStar
-                    ((compileCcaGame1 alg s (mkPubKeys s rho mStar rStar kStar) unpubSeed cfg.ivkC
-                      v.challenge (detectDirectChalHit mStar (guardCtStar v.challenge (A.run v))
-                        false)).runRandom (mkLog s rho mStar rStar pkhStar cthStar)).map Prod.fst
+                    let v := ucfg.cfg.toPublicView (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                      (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                        (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                      (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
+                    let pk : Fin M → T.Div × T.Pk := fun j => (ucfg.cfg.diversifiers j, v.pubKeys j)
+                    ((compileCcaGame1 ucfg.cfg.alg s pk unpubSeed ucfg.cfg.ivkC v.challenge
+                      (wrap mStar v.challenge (A.run v))).runRandom
+                      (ucfg.cfg.pubLog (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                        (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                          (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                        pkhStar cthStar)).map Prod.fst
   let D_hit_g3 : PMF Bool :=
-    cfg.pke.keyCfg.secretDist.bind fun s =>
+    ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
       (uniform (Fin M → T.Seed)).bind fun rho =>
         (uniform T.Msg).bind fun mStar =>
-          cfg.pke.encSecretDist.bind fun rStar =>
+          ucfg.cfg.pke.encSecretDist.bind fun rStar =>
             (uniform T.AeadKey).bind fun kStar =>
               (uniform T.PkHash).bind fun pkhStar =>
                 (uniform T.CtHash).bind fun cthStar =>
-                  let v := mkView s rho mStar rStar kStar
-                  let pk := mkPubKeys s rho mStar rStar kStar
+                  let v := ucfg.cfg.toPublicView (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                    (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                      (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                    (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
+                  let pk : Fin M → T.Div × T.Pk := fun j => (ucfg.cfg.diversifiers j, v.pubKeys j)
                   ((queryPubPkhFin M (fun j => (pk j).2) >>= fun pubPkh =>
-                    compileCcaGame2 alg pk pubPkh cfg.ivkC v.challenge
-                      (detectDirectChalHit mStar (guardCtStar v.challenge (A.run v)) false) []).runRandom
-                    (mkLog s rho mStar rStar pkhStar cthStar)).map Prod.fst
-  have hEqRe :
-      (∑' x, (unifiedStateDist ucfg) x *
+                    compileCcaGame2 ucfg.cfg.alg pk pubPkh ucfg.cfg.ivkC v.challenge
+                      (wrap mStar v.challenge (A.run v)) []).runRandom
+                    (ucfg.cfg.pubLog (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                      (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                        (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                      pkhStar cthStar)).map Prod.fst
+  have hEqRe : (∑' x, (unifiedStateDist ucfg) x *
         ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true}) =
       D_hit_re true := by
-    have hpt (x : UnifiedState T M) :
-        ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} =
-        (((x.reComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.2.2) true := by
-      have hm := PMF.toOuterMeasure_map_apply
-        (fun y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log => y.1.2.2)
-        ((x.reComp ucfg A b).runRandom (x.logPub ucfg)) ({true} : Set Bool)
-      have hset : (fun y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log => y.1.2.2) ⁻¹'
-          ({true} : Set Bool) = {y | y.1.2.2 = true} := by ext y; simp
-      rw [hset] at hm
-      simpa using hm.symm
-    simp_rw [hpt]
-    change ((unifiedStateDist ucfg).bind fun x =>
-      ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.2.2) true = D_hit_re true
-    congr 1
-    dsimp only [unifiedStateDist, D_hit_re, UnifiedState.reComp, UnifiedState.logPub,
-      UnifiedState.view, UnifiedState.pubKeys, UnifiedState.inst, UnifiedState.ctRaw,
-      mkView, mkPubKeys, mkLog]
+    simp_rw [fun x : UnifiedState T M =>
+      pmf_toOuterMeasure_eq_map_bool ((x.reComp ucfg A b).runRandom (x.logPub ucfg)) (fun y => y.1.2.2)]
+    change ((unifiedStateDist ucfg).bind _) true = D_hit_re true
+    congr 1; dsimp only [unifiedStateDist, D_hit_re, UnifiedState.reComp, UnifiedState.logPub,
+      UnifiedState.view, UnifiedState.pubKeys, UnifiedState.inst, UnifiedState.ctRaw, wrap]
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-    refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
-      congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
+    congr 1; funext s; congr 1; funext rho; congr 1; funext mStar; congr 1; funext rStar
     rw [swap_pkh_cth_aead]
-    exact congrArg _ (funext fun kStar => congrArg _ (funext fun pkhStar =>
-      congrArg _ (funext fun cthStar => congrArg _ (funext fun unpubSeed =>
-        guardCtStarTrack_hit_map_eq alg s _ unpubSeed cfg.ivkC _ mStar _ [] false _))))
-  let u12 : ℝ≥0∞ :=
-    (A.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
-    (A.qRO .H_FO : ℝ≥0∞) * δ_DFR +
-    (A.qD : ℝ≥0∞) * (ε_aead +
-      ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
-      ((M + A.qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
-      (A.qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)
+    congr 1; funext kStar; congr 1; funext pkhStar; congr 1; funext cthStar; congr 1; funext unpubSeed
+    exact guardCtStarTrack_hit_map_eq _ _ _ _ _ _ _ _ [] false _
   have hDistHit : pmfDist D_hit_re D_hit_g3 ≤
-      (M.choose 2 : ℕ) / Fintype.card T.Seed + (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12 := by
-    dsimp only [D_hit_re, D_hit_g3]
-    refine (pmfDist_bind_le _ _ _ (fun _ =>
-        (M.choose 2 : ℕ) / Fintype.card T.Seed + (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12)
-      fun s => ?_).trans (by simp only [pmf_tsum_mul_const]; exact le_rfl)
-    refine (pmfDist_bind_split_le (uniform (Fin M → T.Seed)) _ _
-      {rho | ¬ Function.Injective rho} (ε := (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12)
-      fun rho hrho => ?_).trans
-      (by
-        have h1 := uniform_not_injective_le (M := M) (α := T.Seed)
-        calc (uniform (Fin M → T.Seed)).toOuterMeasure {rho | ¬ Function.Injective rho} +
-              ((M.choose 2 : ℕ) / Fintype.card T.PkHash + u12)
-            ≤ (M.choose 2 : ℕ) / Fintype.card T.Seed +
-              ((M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) := add_le_add h1 le_rfl
-          _ = _ := by ac_rfl)
-    have hinjRho : Function.Injective rho := not_not.mp hrho
-    refine (pmfDist_bind_le _ _ _ (fun _ =>
-        (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) fun mStar =>
-      (pmfDist_bind_le _ _ _ (fun _ =>
-        (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) fun rStar =>
-        (pmfDist_bind_le _ _ _ (fun _ =>
-          (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) fun kStar => ?_).trans
-          (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-        (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-      (by simp only [pmf_tsum_mul_const]; exact le_rfl)
-    have hinjPk : Function.Injective fun j => (mkPubKeys s rho mStar rStar kStar j).2 := by
-      intro j₁ j₂ h
-      dsimp only [mkPubKeys, mkView, Game234Config.toPublicView] at h
-      rw [ucfg.encodePk_roundProd, ucfg.encodePk_roundProd] at h
-      exact hinjRho (hderivePkInj s h)
-    have hDFRs : ∀ (j : Fin M) (m : T.Msg),
-        (uniform T.FoRand).toOuterMeasure
-          {r | alg.pkeDecrypt s
-            (alg.pkeEncrypt r (mkPubKeys s rho mStar rStar kStar j).2 m) ≠ m} ≤ δ_DFR := by
-      intro j m
-      dsimp only [mkPubKeys, mkView, Game234Config.toPublicView]
-      rw [ucfg.encodePk_roundProd]
-      exact hDFR s (rho j) m
-    exact game1Dec_pubLog_to_game3_le alg s (mkPubKeys s rho mStar rStar kStar) hinjPk cfg.ivkC
-      (mkView s rho mStar rStar kStar).challenge
-      (cfg.encodePk (rho cfg.challengeIdx) (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s))
-      hDFRs hSpread hAead
-      (detectDirectChalHit_queryBound mStar (guardCtStar_queryBound _ (A.queryBound _)) false)
+      (M.choose 2 : ℕ) / Fintype.card T.Seed + (M.choose 2 : ℕ) / Fintype.card T.PkHash +
+      u12Err (T := T) M A.qRO A.qD δ_DFR γ ε_aead :=
+    unified_pubLog_game1_to_game3_le ucfg hderivePkInj hDFR hSpread hAead A b wrap
+      fun mStar _ _ _ _ hq => detectDirectChalHit_queryBound mStar (guardCtStar_queryBound _ hq) false
   have hG3HitOw : D_hit_g3 true ≤
-      mlwrAdvantage cfg.pke.keyCfg M
-        (mKeyKeysDistinguisher cfg.pke (unifiedGuardOwCpaAdversary ucfg A b)) +
-      mlwrAdvantage cfg.pke.encMlwrConfig 1
-        (mKeyCtDistinguisher cfg.pke (unifiedGuardOwCpaAdversary ucfg A b)) +
+      mlwrAdvantage ucfg.cfg.pke.keyCfg M
+        (mKeyKeysDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A b)) +
+      mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1
+        (mKeyCtDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A b)) +
       ((A.qRO .H_FO + A.qRO .H_ss + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Msg := by
     have hleGame : D_hit_g3 true ≤
-        (mKeyListOwCpaGame cfg.pke (unifiedGuardOwCpaAdversary ucfg A b)) true := by
+        (mKeyListOwCpaGame ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A b)) true := by
       have hcommD : D_hit_g3 =
-          cfg.pke.keyCfg.secretDist.bind fun s =>
+          ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
             (uniform (Fin M → T.Seed)).bind fun rho =>
               (uniform T.Msg).bind fun mStar =>
-                cfg.pke.encSecretDist.bind fun rStar =>
+                ucfg.cfg.pke.encSecretDist.bind fun rStar =>
                   (uniform T.PkHash).bind fun pkhStar =>
                     (uniform T.CtHash).bind fun cthStar =>
                       (uniform T.AeadKey).bind fun kStar =>
-                        let v := mkView s rho mStar rStar kStar
-                        let pk := mkPubKeys s rho mStar rStar kStar
+                        let v := ucfg.cfg.toPublicView (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                          (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                            (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                          (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
+                        let pk : Fin M → T.Div × T.Pk := fun j => (ucfg.cfg.diversifiers j, v.pubKeys j)
                         ((queryPubPkhFin M (fun j => (pk j).2) >>= fun pubPkh =>
-                          compileCcaGame2 alg pk pubPkh cfg.ivkC v.challenge
-                            (detectDirectChalHit mStar (guardCtStar v.challenge (A.run v)) false)
-                              []).runRandom (mkLog s rho mStar rStar pkhStar cthStar)).map Prod.fst := by
+                          compileCcaGame2 ucfg.cfg.alg pk pubPkh ucfg.cfg.ivkC v.challenge
+                            (wrap mStar v.challenge (A.run v)) []).runRandom
+                          (ucfg.cfg.pubLog (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                            (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                              (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                            pkhStar cthStar)).map Prod.fst := by
         dsimp only [D_hit_g3]
-        refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
-          congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
-        exact (PMF.bind_comm (uniform T.AeadKey) (uniform T.PkHash) _).trans
-          (congrArg _ (funext fun pkhStar => PMF.bind_comm (uniform T.AeadKey) (uniform T.CtHash) _))
-      rw [hcommD]
-      dsimp only [mKeyListOwCpaGame, mlwrRealDist, unifiedGuardOwCpaAdversary]
+        congr 1; funext s; congr 1; funext rho; congr 1; funext mStar; congr 1; funext rStar
+        refine (PMF.bind_comm (uniform T.AeadKey) (uniform T.PkHash) _).trans ?_
+        congr 1; funext pkhStar
+        exact PMF.bind_comm (uniform T.AeadKey) (uniform T.CtHash) _
+      rw [hcommD]; dsimp only [mKeyListOwCpaGame, mlwrRealDist, unifiedGuardOwCpaAdversary]
       simp only [PMF.bind_bind, PMF.bind_map, PMF.map_bind, Function.comp_def, PMF.bind_apply]
-      refine ENNReal.tsum_le_tsum fun s => mul_le_mul_right ?_ _
-      refine ENNReal.tsum_le_tsum fun rho => mul_le_mul_right ?_ _
-      refine ENNReal.tsum_le_tsum fun mStar => mul_le_mul_right ?_ _
-      refine ENNReal.tsum_le_tsum fun rStar => mul_le_mul_right ?_ _
-      refine ENNReal.tsum_le_tsum fun pkhStar => mul_le_mul_right ?_ _
-      refine ENNReal.tsum_le_tsum fun cthStar => mul_le_mul_right ?_ _
-      refine ENNReal.tsum_le_tsum fun kStar => mul_le_mul_right ?_ _
-      set v := mkView s rho mStar rStar kStar
-      set pk := mkPubKeys s rho mStar rStar kStar
-      set l0 := mkLog s rho mStar rStar pkhStar cthStar
-      have hL :
-          (((queryPubPkhFin M (fun j => (pk j).2) >>= fun pubPkh =>
-            compileCcaGame2 alg pk pubPkh cfg.ivkC v.challenge
-              (detectDirectChalHit mStar (guardCtStar v.challenge (A.run v)) false) []).runRandom
-            l0).map Prod.fst) true =
-          ((queryPubPkhFin M (fun j => (pk j).2) >>= fun pubPkh =>
-            compileCcaGame2 alg pk pubPkh cfg.ivkC v.challenge
-              (detectDirectChalHit mStar (guardCtStar v.challenge (A.run v)) false) []).runRandom
-            l0).toOuterMeasure {y | y.1 = true} := by
-        have hm := PMF.toOuterMeasure_map_apply Prod.fst
-          ((queryPubPkhFin M (fun j => (pk j).2) >>= fun pubPkh =>
-            compileCcaGame2 alg pk pubPkh cfg.ivkC v.challenge
-              (detectDirectChalHit mStar (guardCtStar v.challenge (A.run v)) false) []).runRandom l0)
-          ({true} : Set Bool)
-        have hset : (Prod.fst : Bool × (xiphosOracleSpec T).Log → Bool) ⁻¹' ({true} : Set Bool) =
-            {y | y.1 = true} := by ext y; simp
-        rw [hset] at hm
-        simpa using hm
-      have hR :
-          ((((toGuardedGame2Adversary ucfg.cfg.alg A).run v).runRandom l0).map
-            fun y => decide (mStar ∈ game23ExtractMessages y.2.keys)) true =
-          (((toGuardedGame2Adversary ucfg.cfg.alg A).run v).runRandom l0).toOuterMeasure
-            {y | mStar ∈ game23ExtractMessages y.2.keys} := by
-        have hm := PMF.toOuterMeasure_map_apply
-          (fun y : Bool × (xiphosOracleSpec T).Log => decide (mStar ∈ game23ExtractMessages y.2.keys))
-          (((toGuardedGame2Adversary ucfg.cfg.alg A).run v).runRandom l0) ({true} : Set Bool)
-        have hset : (fun y : Bool × (xiphosOracleSpec T).Log =>
-            decide (mStar ∈ game23ExtractMessages y.2.keys)) ⁻¹' ({true} : Set Bool) =
-            {y | mStar ∈ game23ExtractMessages y.2.keys} := by ext y; simp
-        rw [hset] at hm
-        simpa using hm
-      have hGoalEq :
-          (PMF.map (fun y => decide (mStar ∈ game23ExtractMessages y.2.keys))
-            (((toGuardedGame2Adversary ucfg.cfg.alg A).run v).runRandom l0)) true =
-          (PMF.map (fun L => decide (mStar ∈ L))
-            (PMF.map (fun y => game23ExtractMessages y.2.keys)
-              (((toGuardedGame2Adversary ucfg.cfg.alg A).run v).runRandom l0))) true := by
-        simp [PMF.map_comp, Function.comp_def]
-      rw [hL, ← hGoalEq, hR]
-      dsimp only [toGuardedGame2Adversary, toGuardedUnifiedAdversary, toGame2Adversary, toGame2Comp,
-        alg, cfg]
-      rw [runRandom_bind (queryPubPkhFin M (fun j => (pk j).2)),
-        runRandom_bind (queryPubPkhFin M (fun j => (pk j).2)),
+      refine ENNReal.tsum_le_tsum fun s => mul_le_mul_right
+        (ENNReal.tsum_le_tsum fun rho => mul_le_mul_right
+          (ENNReal.tsum_le_tsum fun mStar => mul_le_mul_right
+            (ENNReal.tsum_le_tsum fun rStar => mul_le_mul_right
+              (ENNReal.tsum_le_tsum fun pkhStar => mul_le_mul_right
+                (ENNReal.tsum_le_tsum fun cthStar => mul_le_mul_right
+                  (ENNReal.tsum_le_tsum fun kStar => mul_le_mul_right ?_ _) _) _) _) _) _) _
+      rw [← pmf_toOuterMeasure_eq_map_bool]
+      let v0 := ucfg.cfg.toPublicView (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+        (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+          (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+        (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
+      let pk0 : Fin M → T.Div × T.Pk := fun j => (ucfg.cfg.diversifiers j, v0.pubKeys j)
+      let l0 := ucfg.cfg.pubLog (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+        (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+          (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+        pkhStar cthStar
+      let P0 := ((toGuardedGame2Adversary ucfg.cfg.alg A).run v0).runRandom l0
+      have hR : (PMF.map (fun L => decide (mStar ∈ L)) (PMF.map (fun y => game23ExtractMessages y.2.keys) P0)) true =
+          P0.toOuterMeasure {y | mStar ∈ game23ExtractMessages y.2.keys} := by
+        rw [PMF.map_comp]
+        simpa [Function.comp_def, decide_eq_true_eq] using
+          (pmf_toOuterMeasure_eq_map_bool P0
+            (fun y => decide (mStar ∈ game23ExtractMessages y.2.keys))).symm
+      change _ ≤ (PMF.map (fun L => decide (mStar ∈ L))
+        (PMF.map (fun y => game23ExtractMessages y.2.keys) P0)) true
+      rw [hR]
+      dsimp only [P0, toGuardedGame2Adversary, toGuardedUnifiedAdversary, toGame2Adversary, toGame2Comp, wrap]
+      rw [runRandom_bind (queryPubPkhFin M (fun j => (pk0 j).2)),
+        runRandom_bind (queryPubPkhFin M (fun j => (pk0 j).2)),
         PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply]
       exact ENNReal.tsum_le_tsum fun ⟨pubPkh, l1⟩ =>
-        mul_le_mul_right (detectDirectChalHit_game2_le_extract ucfg.cfg.alg pk pubPkh ucfg.cfg.ivkC
-          v.challenge mStar (guardCtStar v.challenge (A.run v)) [] l1) _
-    exact hleGame.trans (by
-      simpa only [unifiedGuardOwCpaAdversary] using
-        mKey_listOwCpa_prob_le ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A b))
+        mul_le_mul_right (detectDirectChalHit_game2_le_extract ucfg.cfg.alg pk0 pubPkh ucfg.cfg.ivkC
+          v0.challenge mStar (guardCtStar v0.challenge (A.run v0)) [] l1) _
+    exact hleGame.trans (mKey_listOwCpa_prob_le ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A b))
   rw [hEqRe]
-  have hle : D_hit_re true ≤ D_hit_g3 true + pmfDist D_hit_re D_hit_g3 :=
-    tsub_le_iff_left.mp (le_max_left _ _)
-  exact hle.trans (by
-    calc D_hit_g3 true + pmfDist D_hit_re D_hit_g3
-        ≤ _ + ((M.choose 2 : ℕ) / Fintype.card T.Seed +
-            (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) := add_le_add hG3HitOw hDistHit
-      _ = _ := by dsimp only [u12, cfg]; ac_rfl)
+  exact (tsub_le_iff_left.mp (le_max_left _ _)).trans
+    ((add_le_add hG3HitOw hDistHit).trans_eq (by ac_rfl))
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Average probability of hitting `Kmsg` under `trComp` on `pubLog`, via Piece B1, Piece B2,
-and `H_ct` collision bound. -/
 private theorem unified_prKmsgPub_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     {γ : ℝ≥0∞}
@@ -4251,123 +3507,68 @@ private theorem unified_prKmsgPub_le
         2 * ((A.qD : ℝ≥0∞) * γ) +
         ((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash := by
     let P := (x.trComp ucfg A b).runRandom (x.logPub ucfg)
-    have hmemPk : ⟨⟨.H_pk, (x.pubKeys ucfg b ucfg.cfg.challengeIdx).2⟩, x.pkhStar⟩ ∈ x.logPub ucfg := by
-      simp [UnifiedState.logPub, Game234Config.pubLog, UnifiedState.pubKeys, UnifiedState.view,
-        Game234Config.toPublicView, UnifiedState.inst]
-    have hmemCt : ⟨⟨.H_ct, (x.view ucfg b).challenge.ctX⟩, x.cthStar⟩ ∈ x.logPub ucfg := by
-      simp [UnifiedState.logPub, Game234Config.pubLog, UnifiedState.view, Game234Config.toPublicView]
-    have hclean : false = false →
-        ⟨.H_FO, (x.mStar, x.pkhStar)⟩ ∉ (x.logPub ucfg).keys ∧
-        ⟨.H_ss, (x.mStar, x.cthStar)⟩ ∉ (x.logPub ucfg).keys := by
-      intro _; simp [UnifiedState.logPub, Game234Config.pubLog, List.keys]
-    have hsub : {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
-        ∃ q ∈ x.Kmsg, q ∈ y.2.keys} ∩ P.support ⊆
-        {y | y.1.2.2 = true} ∪ {y | y.2.HasCollision .H_ct} ∪
-          {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} := by
-      rintro ⟨⟨out, L, hit'⟩, log'⟩ ⟨⟨q, hq, hqm⟩, hsupp⟩
-      have hhit : ⟨.H_FO, (x.mStar, x.pkhStar)⟩ ∈ log'.keys ∨
-          ⟨.H_ss, (x.mStar, x.cthStar)⟩ ∈ log'.keys := by
-        rcases hq with rfl | rfl
-        · exact Or.inl hqm
-        · exact Or.inr hqm
-      have hcases := guardCtStarTrack_skipChalFo_chalMsgHit_cases ucfg.cfg.alg x.s x.rho hinjRho
-        (x.pubKeys ucfg b) (x.pubKeys_snd_eq ucfg b) x.unpubSeed ucfg.cfg.ivkC
-        (x.view ucfg b).challenge ucfg.cfg.challengeIdx x.mStar x.pkhStar x.cthStar
-        (A.run (x.view ucfg b)) hmemPk hmemCt hclean hsupp hhit
-      rcases hcases with h1 | h2 | h3 | h4
+    have hsplit : P.toOuterMeasure {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} ≤
+        P.toOuterMeasure {y | y.1.2.2 = true} +
+        P.toOuterMeasure {y | y.2.HasCollision .H_ct} +
+        P.toOuterMeasure {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} := by
+      rw [pmf_toOuterMeasure_inter_support P]
+      refine (P.toOuterMeasure.mono ?_).trans
+        ((pmf_toOuterMeasure_union_le P _ _).trans
+          (add_le_add (pmf_toOuterMeasure_union_le P _ _) le_rfl))
+      rintro ⟨⟨_, _, _⟩, _⟩ ⟨⟨q, hq, hqm⟩, hsupp⟩
+      rcases guardCtStarTrack_skipChalFo_chalMsgHit_cases ucfg.cfg.alg x.s x.rho hinjRho
+          (x.pubKeys ucfg b) (x.pubKeys_snd_eq ucfg b) x.unpubSeed ucfg.cfg.ivkC
+          (x.view ucfg b).challenge ucfg.cfg.challengeIdx x.mStar x.pkhStar x.cthStar
+          (A.run (x.view ucfg b))
+          (by simp [UnifiedState.logPub, Game234Config.pubLog, UnifiedState.pubKeys,
+                UnifiedState.view, Game234Config.toPublicView, UnifiedState.inst])
+          (by simp [UnifiedState.logPub, Game234Config.pubLog, UnifiedState.view,
+                Game234Config.toPublicView])
+          (fun _ => by simp [UnifiedState.logPub, Game234Config.pubLog, List.keys])
+          hsupp (hq.elim (fun h => Or.inl (h ▸ hqm)) (fun h => Or.inr (h ▸ hqm)))
+        with h1 | h2 | h3 | h4
       · exact Or.inl (Or.inl h1)
       · exact Or.inl (Or.inr h2)
       · exact Or.inr (Or.inl h3)
       · exact Or.inr (Or.inr h4)
-    have hsuppEq : P.toOuterMeasure {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} =
-        P.toOuterMeasure ({y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} ∩ P.support) := by
-      rw [PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply]
-      refine tsum_congr fun y => ?_
-      by_cases hy : y ∈ P.support
-      · by_cases hS : y ∈ {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}
-        · have hmem : y ∈ {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} ∩ P.support := ⟨hS, hy⟩
-          rw [Set.indicator_of_mem hS, Set.indicator_of_mem hmem]
-        · rw [Set.indicator_of_notMem hS, Set.indicator_of_notMem (fun h => hS h.1)]
-      · have hz : P y = 0 := by simpa [PMF.mem_support_iff] using hy
-        simp [hz]
-    have hsplit : P.toOuterMeasure {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} ≤
-        P.toOuterMeasure {y | y.1.2.2 = true} +
-        P.toOuterMeasure {y | y.2.HasCollision .H_ct} +
-        P.toOuterMeasure
-          {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} := by
-      rw [hsuppEq]
-      exact (P.toOuterMeasure.mono hsub).trans
-        ((pmf_toOuterMeasure_union_le P _ _).trans
-          (add_le_add (pmf_toOuterMeasure_union_le P _ _) le_rfl))
-    have hpkLook : (x.logPub ucfg).dlookup ⟨.H_pk, (x.pubKeys ucfg b ucfg.cfg.challengeIdx).2⟩ =
-        some x.pkhStar := by
-      simp [UnifiedState.logPub, Game234Config.pubLog, UnifiedState.pubKeys, UnifiedState.view,
-        Game234Config.toPublicView, UnifiedState.inst]
-    have hfoNone : (x.logPub ucfg).dlookup ⟨.H_FO, (x.mStar, x.pkhStar)⟩ = none := by
-      simp [UnifiedState.logPub, Game234Config.pubLog, List.dlookup]
     have hb2 := (skipChalFo_vs_game1_on_pubLog_le ucfg.cfg.alg x.s x.rho hinjRho
       (x.pubKeys ucfg b) (x.pubKeys_snd_eq ucfg b) x.unpubSeed ucfg.cfg.ivkC
       (x.view ucfg b).challenge ucfg.cfg.challengeIdx x.mStar x.pkhStar hSpread
-      (A.queryBound (x.view ucfg b)) (E := {o | o.2.2 = true}) (acc := []) (hit := false)
-      hpkLook hfoNone).1
+      (A.queryBound (x.view ucfg b)) (acc := []) (hit := false) (log := x.logPub ucfg)
+      (by simp [UnifiedState.logPub, Game234Config.pubLog, UnifiedState.pubKeys,
+            UnifiedState.view, Game234Config.toPublicView, UnifiedState.inst])
+      (by simp [UnifiedState.logPub, Game234Config.pubLog, List.dlookup])
+      {o | o.2.2 = true}).1
     have hqb : (x.trComp ucfg A b).QueryBound (ccaGame1Budget A.qRO A.qD) :=
-      compileCcaGame1SkipChalFo_queryBound _ _ _ _ _ _ _ _
+      compileCcaGame1SkipChalFo_queryBound ucfg.cfg.alg x.s (x.pubKeys ucfg b)
+        x.unpubSeed ucfg.cfg.ivkC (x.view ucfg b).challenge ucfg.cfg.challengeIdx x.mStar
         (guardCtStarTrack_queryBound _ _ (A.queryBound _) [] false)
-    have hnodup : (x.logPub ucfg).NodupKeys := by
-      simp [UnifiedState.logPub, Game234Config.pubLog, List.NodupKeys, List.keys]
-    have hnoColCt : ¬ (x.logPub ucfg).HasCollision .H_ct := by
-      rintro ⟨x1, x2, r, hne, h1, h2⟩
-      simp only [UnifiedState.logPub, Game234Config.pubLog, List.mem_cons, List.not_mem_nil,
-        or_false] at h1 h2
-      rcases h1 with h1 | h1 <;> rcases h2 with h2 | h2
-      · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
-      · exact absurd (Sigma.mk.inj (Sigma.mk.inj h1).1).1 (by decide)
-      · exact absurd (Sigma.mk.inj (Sigma.mk.inj h2).1).1 (by decide)
-      · exact hne ((eq_of_heq (Sigma.mk.inj (Sigma.mk.inj h1).1).2).trans
-          (eq_of_heq (Sigma.mk.inj (Sigma.mk.inj h2).1).2).symm)
-    have hcntCt : (x.logPub ucfg).count .H_ct = 1 := by
-      simp [UnifiedState.logPub, Game234Config.pubLog, OracleSpec.Log.count]
-    have hcolCt := runRandom_collision_prob_le_of_init hqb .H_ct hnodup hnoColCt
-    rw [hcntCt] at hcolCt
-    simp only [ccaGame1Budget] at hcolCt
-    rw [← add_assoc] at hcolCt
-    have hb2' : P.toOuterMeasure {y | y.1.2.2 = true} ≤
-        ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
-        ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
-        P.toOuterMeasure
-          {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} +
-        (A.qD : ℝ≥0∞) * (2 * γ) := hb2
-    calc P.toOuterMeasure {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}
-        ≤ _ := hsplit
-      _ ≤ (((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
-            ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
-            P.toOuterMeasure
-              {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} +
-            (A.qD : ℝ≥0∞) * (2 * γ)) +
-          ((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash +
-          P.toOuterMeasure
-            {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} :=
-          add_le_add (add_le_add hb2' hcolCt) le_rfl
-      _ = _ := by ring
-  calc ∑' x, (unifiedStateDist ucfg) x *
-        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-          {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}
-      ≤ ∑' x, ({x : UnifiedState T M | ¬ Function.Injective x.rho}.indicator (unifiedStateDist ucfg) x +
+    have hcolCt : ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+        {y | y.2.HasCollision .H_ct} ≤
+        ((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash := by
+      have h := runRandom_collision_prob_le_of_init (log := x.logPub ucfg) hqb .H_ct
+        (by simp [UnifiedState.logPub, Game234Config.pubLog, List.NodupKeys, List.keys])
+        (by simp only [UnifiedState.logPub, Game234Config.pubLog]; exact pubLog_noCol _ _ _ _ .H_ct (Or.inr rfl))
+      simp only [UnifiedState.logPub, Game234Config.pubLog, OracleSpec.Log.count, List.countP_cons,
+        List.countP_nil, reduceCtorEq, decide_false, decide_true, ↓reduceIte, zero_add, add_zero,
+        ccaGame1Budget] at h
+      exact h.trans_eq (by rw [← add_assoc])
+    exact (hsplit.trans (add_le_add (add_le_add hb2 hcolCt) le_rfl)).trans_eq
+      (by simp only [P, UnifiedState.trComp, UnifiedState.reComp, Set.mem_ofPred_eq]; ring)
+  calc _ ≤ ∑' x, ({x : UnifiedState T M | ¬ Function.Injective x.rho}.indicator (unifiedStateDist ucfg) x +
           (unifiedStateDist ucfg) x *
             (2 * ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
              2 * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
                {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} +
              2 * ((A.qD : ℝ≥0∞) * γ) +
-             ((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash)) := by
-        refine ENNReal.tsum_le_tsum fun x => ?_
-        by_cases hrho : Function.Injective x.rho
-        · rw [Set.indicator_of_notMem (show x ∉ {x : UnifiedState T M | ¬ Function.Injective x.rho}
-              from not_not.mpr hrho), zero_add]
-          exact mul_le_mul_right (hstep x hrho) _
-        · rw [Set.indicator_of_mem (show x ∈ {x : UnifiedState T M | ¬ Function.Injective x.rho}
-              from hrho)]
-          exact ((mul_le_mul_right (unified_pmf_le_one _ _) _).trans (by rw [mul_one])).trans
-            (le_add_right le_rfl)
+             ((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash)) :=
+        ENNReal.tsum_le_tsum fun x => by
+          by_cases hrho : Function.Injective x.rho
+          · rw [Set.indicator_of_notMem (by simp [hrho]), zero_add]
+            exact mul_le_mul_right (hstep x hrho) _
+          · rw [Set.indicator_of_mem (show x ∈ {x : UnifiedState T M | ¬ Function.Injective x.rho} from hrho)]
+            exact ((mul_le_mul_right (pmf_toOuterMeasure_le_one _ _) _).trans_eq (mul_one _)).trans
+              (le_add_right le_rfl)
     _ = (unifiedStateDist ucfg).toOuterMeasure {x | ¬ Function.Injective x.rho} +
           (2 * (∑' x, (unifiedStateDist ucfg) x *
               ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true}) +
@@ -4410,367 +3611,242 @@ private theorem unified_hop123_le
           {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}) +
       7 * (((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
       (A.qD : ℝ≥0∞) * ε_aead := by
-  let cfg := ucfg.cfg
-  let alg := cfg.alg
-  let μ := unifiedStateDist ucfg
-  let G1_tr_g2 : PMF Bool :=
-    μ.bind fun x => (uniform T.SharedSecret).bind fun ssStar =>
-      ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).map fun y => y.1.1
-  let G1_tr_g25 : PMF Bool :=
-    μ.bind fun x => (uniform T.SharedSecret).bind fun ssStar =>
-      ((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).map fun y => y.1.1
-  let G1_tr_pub : PMF Bool :=
-    μ.bind fun x => ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1
-  let prKmsg : ℝ≥0∞ :=
-    ∑' x, μ x * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-      {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}
-  let prForge : ℝ≥0∞ :=
-    ∑' x, μ x * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-      {y | HasForgeHit alg x.kStar (alg.aeadEncrypt x.kStar (cfg.challengePt b)) y.1.2.1}
-  let prAnyKdf : ℝ≥0∞ :=
-    ∑' x, μ x * ∑' ssStar : T.SharedSecret, (uniform T.SharedSecret) ssStar *
-      ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-        {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}
+  let cfg := ucfg.cfg; let alg := cfg.alg; let μ := unifiedStateDist ucfg
+  let G1_tr_g2 : PMF Bool := μ.bind fun x => (uniform T.SharedSecret).bind fun ssStar =>
+    ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).map fun y => y.1.1
+  let G1_tr_g25 : PMF Bool := μ.bind fun x => (uniform T.SharedSecret).bind fun ssStar =>
+    ((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).map fun y => y.1.1
+  let G1_tr_pub : PMF Bool := μ.bind fun x =>
+    ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1
   let Fother (ssStar : T.SharedSecret) : Set (xiphosOracleSpec T).Query :=
     {q | ∃ ec ep, (ec, ep) ≠ (cfg.challengeEcdhSS, cfg.epkStar) ∧ q = ⟨.H_KDF, (ec, ep, ssStar)⟩}
-  have hagree2_25 (x : UnifiedState T M) (ssStar : T.SharedSecret) :
-      ∀ q, q ∉ x.Kmsg → (x.log2 ucfg ssStar).dlookup q = (x.log25 ucfg ssStar).dlookup q := by
-    intro q hq
-    have h1 : q ≠ ⟨.H_FO, (x.mStar, x.pkhStar)⟩ := fun h => hq (Or.inl h)
-    have h2 : q ≠ ⟨.H_ss, (x.mStar, x.cthStar)⟩ := fun h => hq (Or.inr h)
-    simp [UnifiedState.log2, UnifiedState.log25, Game234Config.game2Log, List.dlookup,
-      Ne.symm h1, Ne.symm h2]
-  have hKmsgNot25 (x : UnifiedState T M) (ssStar : T.SharedSecret) :
-      ∀ q ∈ x.Kmsg, q ∉ (x.log25 ucfg ssStar).keys := by
-    intro q hq; rcases hq with rfl | rfl <;>
+  have hagree2_25 (x : UnifiedState T M) (ss : T.SharedSecret) :
+      ∀ q, q ∉ x.Kmsg → (x.log2 ucfg ss).dlookup q = (x.log25 ucfg ss).dlookup q :=
+    fun _ hq => by
+      simp [UnifiedState.log2, UnifiedState.log25, Game234Config.game2Log, List.dlookup,
+        Ne.symm (fun h => hq (Or.inl h)), Ne.symm (fun h => hq (Or.inr h))]
+  have hagree25_pub (x : UnifiedState T M) (ss : T.SharedSecret) :
+      ∀ q, q ∉ UnifiedState.Kkdf ucfg ss → (x.log25 ucfg ss).dlookup q = (x.logPub ucfg).dlookup q :=
+    fun _ hq => by
+      simp [UnifiedState.log25, UnifiedState.logPub, Game234Config.game25Log, List.dlookup,
+        Ne.symm hq]
+  have hKmsgNot25 (x : UnifiedState T M) (ss : T.SharedSecret) :
+      ∀ q ∈ x.Kmsg, q ∉ (x.log25 ucfg ss).keys :=
+    fun _ hq => by rcases hq with rfl | rfl <;>
       simp [UnifiedState.log25, Game234Config.game25Log, Game234Config.pubLog, List.keys]
-  have hagree25_pub (x : UnifiedState T M) (ssStar : T.SharedSecret) :
-      ∀ q, q ∉ UnifiedState.Kkdf ucfg ssStar →
-        (x.log25 ucfg ssStar).dlookup q = (x.logPub ucfg).dlookup q := by
-    intro q hq
-    have h1 : q ≠ ⟨.H_KDF, (ucfg.cfg.challengeEcdhSS, ucfg.cfg.epkStar, ssStar)⟩ := hq
-    simp [UnifiedState.log25, UnifiedState.logPub, Game234Config.game25Log, List.dlookup, Ne.symm h1]
-  have hKkdfNotPub (x : UnifiedState T M) (ssStar : T.SharedSecret) :
-      ∀ q ∈ UnifiedState.Kkdf ucfg ssStar, q ∉ (x.logPub ucfg).keys := by
-    intro q hq; rcases hq with rfl
-    simp [UnifiedState.logPub, Game234Config.pubLog, List.keys]
-  have hKmsg25_le (x : UnifiedState T M) (ssStar : T.SharedSecret) :
-      ((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).toOuterMeasure
-        {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} ≤
+  have hKkdfNotPub (x : UnifiedState T M) (ss : T.SharedSecret) :
+      ∀ q ∈ UnifiedState.Kkdf ucfg ss, q ∉ (x.logPub ucfg).keys :=
+    fun _ hq => by rcases hq with rfl; simp [UnifiedState.logPub, Game234Config.pubLog, List.keys]
+  have hKkdfSub (x : UnifiedState T M) (ss : T.SharedSecret) :
       ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-        {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
+        {y | ∃ q ∈ UnifiedState.Kkdf ucfg ss, q ∈ y.2.keys} ≤
       ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-        {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} := by
-    have h := runRandom_identical_until_bad_keyEvent_le (x.trComp ucfg A b)
-      (UnifiedState.Kkdf ucfg ssStar) x.Kmsg
-      (hagree25_pub x ssStar) (hKkdfNotPub x ssStar) (hKmsgNot25 x ssStar)
-      (by intro q hq; rcases hq with rfl | rfl <;>
-            simp [UnifiedState.logPub, Game234Config.pubLog, List.keys])
-      (by intro q hq hk; rcases hq with rfl | rfl <;> cases hk)
-    refine h.trans (add_le_add le_rfl (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure.mono ?_))
-    rintro y ⟨q, rfl, hqm⟩; exact ⟨cfg.challengeEcdhSS, cfg.epkStar, hqm⟩
+        {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys} :=
+    ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure.mono
+      fun _ ⟨_, hq, hm⟩ => by rcases hq with rfl; exact ⟨cfg.challengeEcdhSS, cfg.epkStar, hm⟩
+  have hKmsg25_le (x : UnifiedState T M) (ss : T.SharedSecret) :=
+    (runRandom_identical_until_bad_keyEvent_le (x.trComp ucfg A b) (UnifiedState.Kkdf ucfg ss) x.Kmsg
+      (hagree25_pub x ss) (hKkdfNotPub x ss) (hKmsgNot25 x ss)
+      (fun _ hq => by rcases hq with rfl | rfl <;> simp [UnifiedState.logPub, Game234Config.pubLog, List.keys])
+      (fun _ hq hk => by rcases hq with rfl | rfl <;> cases hk)).trans
+      (add_le_add le_rfl (hKkdfSub x ss))
   have hHop1 : pmfDist (unifiedGame1Dist ucfg A b) G1_tr_g2 ≤
-      δ_DFR + prForge + 2 * prKmsg + 5 * prAnyKdf + (A.qD : ℝ≥0∞) * ε_aead := by
+      δ_DFR +
+      (∑' x, μ x * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+        {y | HasForgeHit alg x.kStar (alg.aeadEncrypt x.kStar (cfg.challengePt b)) y.1.2.1}) +
+      2 * (∑' x, μ x * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+        {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}) +
+      5 * (∑' x, μ x * ∑' ss : T.SharedSecret, (uniform T.SharedSecret) ss *
+        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+          {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys}) +
+      (A.qD : ℝ≥0∞) * ε_aead := by
     have hG1Eq : unifiedGame1Dist ucfg A b =
-        μ.bind fun x => (uniform T.SharedSecret).bind fun ssStar =>
+        μ.bind fun x => (uniform T.SharedSecret).bind fun ss =>
           let v := x.view ucfg b
           ((compileCcaGame1 alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC v.challenge
-            (A.run v)).runRandom (x.log2 ucfg ssStar)).map Prod.fst := by
+            (A.run v)).runRandom (x.log2 ucfg ss)).map Prod.fst := by
       rw [unifiedGame1Dist_eq_game2Log]
       dsimp only [μ, unifiedStateDist, UnifiedState.log2, UnifiedState.view, UnifiedState.pubKeys,
         UnifiedState.inst, UnifiedState.ctRaw]
       simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-      refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
-        congrArg _ (funext fun mStar => congrArg _ (funext fun rStar =>
-          congrArg _ (funext fun pkhStar => congrArg _ (funext fun cthStar => ?_))))))
-      calc _ = ((uniform T.AeadKey).bind fun kStar =>
-                (uniform T.SharedSecret).bind fun ssStar =>
-                  (uniform T.Seed).bind fun unpubSeed => _) :=
-            PMF.bind_comm (uniform T.SharedSecret) (uniform T.AeadKey) _
-        _ = _ := congrArg _ (funext fun kStar =>
-            PMF.bind_comm (uniform T.SharedSecret) (uniform T.Seed) _)
+      exact congrArg _ (funext fun _ => congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+        congrArg _ (funext fun _ => congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+          (PMF.bind_comm _ _ _).trans (congrArg _ (funext fun _ => PMF.bind_comm _ _ _))))))))
     rw [hG1Eq]
-    let BadDfr : Set (UnifiedState T M) :=
-      {x | alg.pkeDecrypt x.s
-        (alg.pkeEncrypt x.rStar (alg.derivePk x.s (x.rho cfg.challengeIdx)) x.mStar) ≠ x.mStar}
-    refine (pmfDist_bind_split_sum_le μ _ _ BadDfr
-      (fun x =>
-        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+    refine (pmfDist_bind_split_sum_le μ _ _
+      {x | alg.pkeDecrypt x.s (alg.pkeEncrypt x.rStar (alg.derivePk x.s (x.rho cfg.challengeIdx)) x.mStar) ≠ x.mStar}
+      (fun x => ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
           {y | HasForgeHit alg x.kStar (alg.aeadEncrypt x.kStar (cfg.challengePt b)) y.1.2.1} +
         2 * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
           {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
-        5 * (∑' ssStar : T.SharedSecret, (uniform T.SharedSecret) ssStar *
+        5 * (∑' ss : T.SharedSecret, (uniform T.SharedSecret) ss *
           ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) +
-        (A.qD : ℝ≥0∞) * ε_aead)
-      fun x _ hx => ?_).trans ?_
-    · have hdec0 : alg.pkeDecrypt x.s
-          (alg.pkeEncrypt x.rStar (alg.derivePk x.s (x.rho cfg.challengeIdx)) x.mStar) = x.mStar :=
-        not_not.mp hx
-      have hctS := x.ctX_eq ucfg b
+            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys}) +
+        (A.qD : ℝ≥0∞) * ε_aead) fun x _ hx => ?_).trans ?_
+    · have hctS := x.ctX_eq ucfg b
       have hdec : alg.pkeDecrypt x.s (x.view ucfg b).challenge.ctX = x.mStar := by
-        rw [hctS, x.pubKeys_snd_eq]; exact hdec0
+        rw [hctS, x.pubKeys_snd_eq]; exact not_not.mp hx
       refine (pmfDist_bind_le (uniform T.SharedSecret) _ _
-        (fun ssStar =>
-          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+        (fun ss => ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
             {y | HasForgeHit alg x.kStar (alg.aeadEncrypt x.kStar (cfg.challengePt b)) y.1.2.1} +
           2 * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
             {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
           5 * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} +
-          (A.qD : ℝ≥0∞) * ε_aead)
-        fun ssStar => ?_).trans ?_
-      · have hka : alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk = cfg.challengeEcdhSS := rfl
-        have hpk2 : (x.log2 ucfg ssStar).dlookup ⟨.H_pk, (x.pubKeys ucfg b ucfg.cfg.challengeIdx).2⟩ =
-            some x.pkhStar := by
-          simp [UnifiedState.log2, Game234Config.game2Log, Game234Config.game25Log,
-            Game234Config.pubLog, UnifiedState.pubKeys, UnifiedState.view,
-            Game234Config.toPublicView, UnifiedState.inst]
-        have hfo2 : (x.log2 ucfg ssStar).dlookup ⟨.H_FO, (x.mStar, x.pkhStar)⟩ = some x.rStar := by
-          simp [UnifiedState.log2, Game234Config.game2Log]
-        have hct2 : (x.log2 ucfg ssStar).dlookup ⟨.H_ct, (x.view ucfg b).challenge.ctX⟩ =
-            some x.cthStar := by
-          simp [UnifiedState.log2, Game234Config.game2Log, Game234Config.game25Log,
-            Game234Config.pubLog, UnifiedState.view, Game234Config.toPublicView, List.dlookup]
-        have hss2 : (x.log2 ucfg ssStar).dlookup ⟨.H_ss, (x.mStar, x.cthStar)⟩ = some ssStar := by
-          simp [UnifiedState.log2, Game234Config.game2Log, List.dlookup]
-        have hkdf2 : (x.log2 ucfg ssStar).dlookup
-            ⟨.H_KDF, (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk,
-              (x.view ucfg b).challenge.epk, ssStar)⟩ = some x.kStar := by
-          simp [UnifiedState.log2, Game234Config.game2Log, Game234Config.game25Log,
-            UnifiedState.view, Game234Config.toPublicView, Game234Config.challengeEcdhSS,
-            alg, cfg, List.dlookup]
-        have hnoKdf2 : ¬ HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
-            (x.view ucfg b).challenge.epk ssStar (x.log2 ucfg ssStar) := by
-          rintro ⟨ec, ep, hne, hmem⟩
-          simp only [UnifiedState.log2, Game234Config.game2Log, Game234Config.game25Log,
-            Game234Config.pubLog, List.keys, List.map_cons, List.map_nil, List.mem_cons,
-            List.not_mem_nil, or_false] at hmem
-          rcases hmem with h1 | h2 | h3 | h4 | h5
-          · cases h1
-          · cases h2
-          · have hEq := eq_of_heq (Sigma.mk.inj h3).2
-            apply hne
-            exact Prod.ext ((Prod.mk.inj hEq).1.trans hka.symm)
-              (Prod.mk.inj (Prod.mk.inj hEq).2).1
-          · cases h4
-          · cases h5
-        have hA := guardCtStar_game1_fixed_le alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC
-          (x.view ucfg b).challenge cfg.challengeIdx x.mStar x.pkhStar x.rStar x.cthStar ssStar
-          x.kStar hAead hdec hctS (A.queryBound (x.view ucfg b)) (E := ({true} : Set Bool))
-          (acc := []) (hit := false) hpk2 hfo2 hct2 hss2 hkdf2 hnoKdf2
-        have hdistA : pmfDist
-            (((compileCcaGame1 alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC
-              (x.view ucfg b).challenge (A.run (x.view ucfg b))).runRandom
-              (x.log2 ucfg ssStar)).map Prod.fst)
-            (((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).map fun y => y.1.1) ≤
-            ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).toOuterMeasure
-              {y | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt y.1.2.1} +
-            ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).toOuterMeasure
-              {y | HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
-                (x.view ucfg b).challenge.epk ssStar y.2} +
-            (A.qD : ℝ≥0∞) * ε_aead := by
-          have hp1 := pmf_toOuterMeasure_eq_map_true
-            ((compileCcaGame1 alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC
-              (x.view ucfg b).challenge (A.run (x.view ucfg b))).runRandom (x.log2 ucfg ssStar))
-            Prod.fst
-          have hp2 := pmf_toOuterMeasure_eq_map_true
-            ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)) (fun y => y.1.1)
-          have h1 := hA.1; have h2 := hA.2
-          dsimp only [UnifiedState.trComp, alg, cfg] at hp2 ⊢
-          have h1' : (((compileCcaGame1 alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC
-                (x.view ucfg b).challenge (A.run (x.view ucfg b))).runRandom
-                (x.log2 ucfg ssStar)).map Prod.fst) true ≤
-              (((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).map fun y => y.1.1) true +
-              (((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).toOuterMeasure
-                  {y | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt y.1.2.1} +
-                ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).toOuterMeasure
-                  {y | HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
-                    (x.view ucfg b).challenge.epk ssStar y.2} +
-                (A.qD : ℝ≥0∞) * ε_aead) := by
-            dsimp only [UnifiedState.trComp, alg, cfg]
-            rw [← hp1, ← hp2]
-            simpa only [Set.mem_singleton_iff, add_assoc] using h1
-          have h2' : (((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).map fun y => y.1.1) true ≤
-              (((compileCcaGame1 alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC
-                (x.view ucfg b).challenge (A.run (x.view ucfg b))).runRandom
-                (x.log2 ucfg ssStar)).map Prod.fst) true +
-              (((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).toOuterMeasure
-                  {y | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt y.1.2.1} +
-                ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).toOuterMeasure
-                  {y | HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
-                    (x.view ucfg b).challenge.epk ssStar y.2} +
-                (A.qD : ℝ≥0∞) * ε_aead) := by
-            dsimp only [UnifiedState.trComp, alg, cfg]
-            rw [← hp1, ← hp2]
-            simpa only [Set.mem_singleton_iff, add_assoc] using h2
-          exact max_le (tsub_le_iff_left.mpr h1') (tsub_le_iff_left.mpr h2')
-        have hKkdfSub :
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ q ∈ UnifiedState.Kkdf ucfg ssStar, q ∈ y.2.keys} ≤
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} :=
-          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure.mono fun y ⟨q, hq, hm⟩ => by
-            rcases hq with rfl; exact ⟨cfg.challengeEcdhSS, cfg.epkStar, hm⟩
-        have hF_g2_25 := (runRandom_identical_until_bad_le (A := x.trComp ucfg A b)
-          (hagree2_25 x ssStar)
-          {o | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt o.2.1}).1
-        have hF_25_pub := (runRandom_identical_until_bad_le (A := x.trComp ucfg A b)
-          (hagree25_pub x ssStar)
-          {o | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt o.2.1}).1
-        have hF_le :
-            ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).toOuterMeasure
-              {y | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt y.1.2.1} ≤
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | HasForgeHit alg x.kStar (alg.aeadEncrypt x.kStar (cfg.challengePt b)) y.1.2.1} +
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
-            2 * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} := by
-          calc _ ≤ _ + _ := hF_g2_25
-            _ ≤ (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-                    {y | HasForgeHit alg x.kStar (alg.aeadEncrypt x.kStar (cfg.challengePt b)) y.1.2.1} +
-                  ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-                    {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) +
-                (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-                    {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
-                  ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-                    {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) :=
-                add_le_add (hF_25_pub.trans (add_le_add le_rfl hKkdfSub)) (hKmsg25_le x ssStar)
-            _ = _ := by ring
-        have hFotherNot2 : ∀ q ∈ Fother ssStar, q ∉ (x.log2 ucfg ssStar).keys := by
-          rintro q ⟨ec, ep, hne, rfl⟩ hmem
-          exact hnoKdf2 ⟨ec, ep, by rwa [hka], hmem⟩
-        have hFotherNot25 : ∀ q ∈ Fother ssStar, q ∉ (x.log25 ucfg ssStar).keys := by
-          rintro q ⟨ec, ep, hne, rfl⟩ hmem
-          exact hFotherNot2 ⟨.H_KDF, (ec, ep, ssStar)⟩ ⟨ec, ep, hne, rfl⟩
-            (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hmem))
-        have hFotherNotPub : ∀ q ∈ Fother ssStar, q ∉ (x.logPub ucfg).keys := by
-          rintro q ⟨ec, ep, hne, rfl⟩ hmem
-          exact hFotherNot25 ⟨.H_KDF, (ec, ep, ssStar)⟩ ⟨ec, ep, hne, rfl⟩
-            (List.mem_cons_of_mem _ hmem)
-        have hK_g2_25 := runRandom_identical_until_bad_keyEvent_le (x.trComp ucfg A b)
-          x.Kmsg (Fother ssStar) (hagree2_25 x ssStar) (hKmsgNot25 x ssStar)
-          hFotherNot2 hFotherNot25 (by rintro q ⟨ec, ep, _, rfl⟩ (h | h) <;> cases h)
-        have hK_25_pub := runRandom_identical_until_bad_keyEvent_le (x.trComp ucfg A b)
-          (UnifiedState.Kkdf ucfg ssStar) (Fother ssStar) (hagree25_pub x ssStar)
-          (hKkdfNotPub x ssStar) hFotherNot25 hFotherNotPub
-          (by rintro q ⟨ec, ep, hne, rfl⟩ hk
-              have hEq := eq_of_heq (Sigma.mk.inj hk).2
-              exact hne (Prod.ext (Prod.mk.inj hEq).1 (Prod.mk.inj (Prod.mk.inj hEq).2).1))
-        have hFotherSub :
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ q ∈ Fother ssStar, q ∈ y.2.keys} ≤
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} :=
-          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure.mono
-            (by rintro y ⟨q, ⟨ec, ep, _, rfl⟩, hm⟩; exact ⟨ec, ep, hm⟩)
-        have hK_le :
-            ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).toOuterMeasure
-              {y | HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
-                (x.view ucfg b).challenge.epk ssStar y.2} ≤
-            ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
-            3 * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-              {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} := by
-          have hset : {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
-              HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
-                (x.view ucfg b).challenge.epk ssStar y.2} =
-              {y | ∃ q ∈ Fother ssStar, q ∈ y.2.keys} := by
-            ext y; constructor
-            · rintro ⟨ec, ep, hne, hm⟩
-              exact ⟨⟨.H_KDF, (ec, ep, ssStar)⟩, ⟨ec, ep, by rwa [← hka], rfl⟩, hm⟩
-            · rintro ⟨q, ⟨ec, ep, hne, rfl⟩, hm⟩
-              exact ⟨ec, ep, by rwa [hka], hm⟩
-          rw [hset]
-          calc _ ≤ _ + _ := hK_g2_25
-            _ ≤ (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-                    {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} +
-                  ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-                    {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) +
-                (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-                    {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
-                  ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-                    {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) :=
-                add_le_add (hK_25_pub.trans (add_le_add hFotherSub hKkdfSub)) (hKmsg25_le x ssStar)
-            _ = _ := by ring
-        calc pmfDist _ _ ≤ _ := hdistA
-          _ ≤ (_ + _ + 2 * _) + (_ + 3 * _) + (A.qD : ℝ≥0∞) * ε_aead :=
-              add_le_add (add_le_add hF_le hK_le) le_rfl
-          _ = _ := by ring
-      · simp_rw [mul_add, ENNReal.tsum_add, ← mul_assoc, mul_comm ((uniform T.SharedSecret) _) 5,
-          mul_assoc, ENNReal.tsum_mul_left, ENNReal.tsum_mul_right,
-          (uniform T.SharedSecret).tsum_coe, one_mul]
-        exact le_rfl
+            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys} +
+          (A.qD : ℝ≥0∞) * ε_aead) fun ss => ?_).trans_eq (by
+          simp_rw [mul_add, ENNReal.tsum_add, ← mul_assoc, mul_comm ((uniform T.SharedSecret) _) 5,
+            mul_assoc, ENNReal.tsum_mul_left, ENNReal.tsum_mul_right,
+            (uniform T.SharedSecret).tsum_coe, one_mul])
+      have hka : alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk = cfg.challengeEcdhSS := rfl
+      have hnoKdf2 : ¬ HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
+          (x.view ucfg b).challenge.epk ss (x.log2 ucfg ss) := by
+        rintro ⟨ec, ep, hne, hm⟩
+        simp only [UnifiedState.log2, Game234Config.game2Log, Game234Config.game25Log,
+          Game234Config.pubLog, List.keys, List.map_cons, List.map_nil, List.mem_cons,
+          List.not_mem_nil, or_false] at hm
+        rcases hm with h | h | h | h | h
+        · cases h
+        · cases h
+        · have hEq := eq_of_heq (Sigma.mk.inj h).2
+          exact hne (Prod.ext ((Prod.mk.inj hEq).1.trans hka.symm) (Prod.mk.inj (Prod.mk.inj hEq).2).1)
+        · cases h
+        · cases h
+      have hA := guardCtStar_game1_fixed_le alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC
+        (x.view ucfg b).challenge cfg.challengeIdx x.mStar x.pkhStar x.rStar x.cthStar ss
+        x.kStar hAead hdec hctS (A.queryBound (x.view ucfg b)) (E := ({true} : Set Bool))
+        (acc := []) (hit := false) (log := x.log2 ucfg ss)
+        (by simp [UnifiedState.log2, Game234Config.game2Log, Game234Config.game25Log,
+              Game234Config.pubLog, UnifiedState.pubKeys, UnifiedState.view,
+              Game234Config.toPublicView, UnifiedState.inst, cfg, List.dlookup])
+        (by simp [UnifiedState.log2, Game234Config.game2Log])
+        (by simp [UnifiedState.log2, Game234Config.game2Log, Game234Config.game25Log,
+              Game234Config.pubLog, UnifiedState.view, Game234Config.toPublicView, List.dlookup])
+        (by simp [UnifiedState.log2, Game234Config.game2Log, List.dlookup])
+        (by simp [UnifiedState.log2, Game234Config.game2Log, Game234Config.game25Log,
+              UnifiedState.view, Game234Config.toPublicView, Game234Config.challengeEcdhSS,
+              alg, cfg, List.dlookup])
+        hnoKdf2
+      have hdistA : pmfDist
+          (((compileCcaGame1 alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC
+            (x.view ucfg b).challenge (A.run (x.view ucfg b))).runRandom
+            (x.log2 ucfg ss)).map Prod.fst)
+          (((x.trComp ucfg A b).runRandom (x.log2 ucfg ss)).map fun y => y.1.1) ≤
+          ((x.trComp ucfg A b).runRandom (x.log2 ucfg ss)).toOuterMeasure
+            {y | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt y.1.2.1} +
+          ((x.trComp ucfg A b).runRandom (x.log2 ucfg ss)).toOuterMeasure
+            {y | HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
+              (x.view ucfg b).challenge.epk ss y.2} +
+          (A.qD : ℝ≥0∞) * ε_aead := by
+        have hp1 := pmf_toOuterMeasure_eq_map_true
+          ((compileCcaGame1 alg x.s (x.pubKeys ucfg b) x.unpubSeed cfg.ivkC
+            (x.view ucfg b).challenge (A.run (x.view ucfg b))).runRandom (x.log2 ucfg ss)) Prod.fst
+        have hp2 := pmf_toOuterMeasure_eq_map_true
+          ((x.trComp ucfg A b).runRandom (x.log2 ucfg ss)) (fun y => y.1.1)
+        exact max_le
+          (tsub_le_iff_left.mpr (by rw [← hp1, ← hp2]; simpa [UnifiedState.trComp, add_assoc] using hA.1))
+          (tsub_le_iff_left.mpr (by rw [← hp1, ← hp2]; simpa [UnifiedState.trComp, add_assoc] using hA.2))
+      have hF_le :
+          ((x.trComp ucfg A b).runRandom (x.log2 ucfg ss)).toOuterMeasure
+            {y | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt y.1.2.1} ≤
+          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+            {y | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt y.1.2.1} +
+          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+            {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
+          2 * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys} :=
+        ((runRandom_identical_until_bad_le (A := x.trComp ucfg A b) (hagree2_25 x ss)
+          {o | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt o.2.1}).1.trans
+          (add_le_add
+            (((runRandom_identical_until_bad_le (A := x.trComp ucfg A b) (hagree25_pub x ss)
+              {o | HasForgeHit alg x.kStar (x.view ucfg b).challenge.aeadCt o.2.1}).1).trans
+              (add_le_add le_rfl (hKkdfSub x ss)))
+            (hKmsg25_le x ss))).trans_eq (by simp only [Set.mem_ofPred_eq]; ring)
+      have hFotherNot2 : ∀ q ∈ Fother ss, q ∉ (x.log2 ucfg ss).keys :=
+        fun _ ⟨ec, ep, hne, h⟩ hm => by subst h; exact hnoKdf2 ⟨ec, ep, by rwa [hka], hm⟩
+      have hFotherNot25 : ∀ q ∈ Fother ss, q ∉ (x.log25 ucfg ss).keys :=
+        fun q hq hm => hFotherNot2 q hq (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hm))
+      have hFotherSub :
+          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+            {y | ∃ q ∈ Fother ss, q ∈ y.2.keys} ≤
+          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys} :=
+        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure.mono
+          fun _ ⟨_, ⟨ec, ep, _, rfl⟩, hm⟩ => ⟨ec, ep, hm⟩
+      have hK_le :
+          ((x.trComp ucfg A b).runRandom (x.log2 ucfg ss)).toOuterMeasure
+            {y | HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
+              (x.view ucfg b).challenge.epk ss y.2} ≤
+          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+            {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
+          3 * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys} := by
+        rw [show {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
+            HasOtherKdfSsHit (alg.kaAgree cfg.ivkC (x.view ucfg b).challenge.epk)
+              (x.view ucfg b).challenge.epk ss y.2} = {y | ∃ q ∈ Fother ss, q ∈ y.2.keys} by
+          ext; exact ⟨fun ⟨ec, ep, hne, hm⟩ => ⟨_, ⟨ec, ep, by rwa [← hka], rfl⟩, hm⟩,
+            fun ⟨_, ⟨ec, ep, hne, rfl⟩, hm⟩ => ⟨ec, ep, by rwa [hka], hm⟩⟩]
+        exact ((runRandom_identical_until_bad_keyEvent_le (x.trComp ucfg A b) x.Kmsg (Fother ss)
+          (hagree2_25 x ss) (hKmsgNot25 x ss) hFotherNot2 hFotherNot25
+          (by rintro _ ⟨_, _, _, rfl⟩ (h | h) <;> cases h)).trans
+          (add_le_add
+            ((runRandom_identical_until_bad_keyEvent_le (x.trComp ucfg A b)
+              (UnifiedState.Kkdf ucfg ss) (Fother ss) (hagree25_pub x ss) (hKkdfNotPub x ss)
+              hFotherNot25 (fun q hq hm => hFotherNot25 q hq (List.mem_cons_of_mem _ hm))
+              (by rintro _ ⟨_, _, hne, rfl⟩ hk
+                  have hEq := eq_of_heq (Sigma.mk.inj hk).2
+                  exact hne (Prod.ext (Prod.mk.inj hEq).1 (Prod.mk.inj (Prod.mk.inj hEq).2).1))).trans
+              (add_le_add hFotherSub (hKkdfSub x ss)))
+            (hKmsg25_le x ss))).trans_eq (by ring)
+      exact (hdistA.trans (add_le_add (add_le_add hF_le hK_le) le_rfl)).trans_eq (by
+        simp only [UnifiedState.view, Game234Config.toPublicView]; ring)
     · simp_rw [mul_add, ENNReal.tsum_add, ← mul_assoc, mul_comm (μ _) 2, mul_comm (μ _) 5,
         mul_assoc, ENNReal.tsum_mul_left, ENNReal.tsum_mul_right, μ.tsum_coe, one_mul]
-      calc μ.toOuterMeasure BadDfr + (prForge + 2 * prKmsg + 5 * prAnyKdf + (A.qD : ℝ≥0∞) * ε_aead)
-          ≤ δ_DFR + (prForge + 2 * prKmsg + 5 * prAnyKdf + (A.qD : ℝ≥0∞) * ε_aead) :=
-            add_le_add (unifiedStateDist_badDfr_le ucfg hDFR) le_rfl
-        _ = _ := by ac_rfl
-  have hHop2 : pmfDist G1_tr_g2 G1_tr_g25 ≤ prKmsg + prAnyKdf := by
-    refine (pmfDist_bind_le μ _ _
-      (fun x => ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-          {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
-        ∑' ssStar : T.SharedSecret, (uniform T.SharedSecret) ssStar *
+      exact (add_le_add (unifiedStateDist_badDfr_le ucfg hDFR) le_rfl).trans_eq (by
+        simp_rw [mul_comm (μ _)]; ring)
+  have hHop2 : pmfDist G1_tr_g2 G1_tr_g25 ≤
+      (∑' x, μ x * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+        {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}) +
+      (∑' x, μ x * ∑' ss : T.SharedSecret, (uniform T.SharedSecret) ss *
+        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+          {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys}) :=
+    (pmfDist_bind_le μ _ _ _ fun x =>
+      (pmfDist_bind_le (uniform T.SharedSecret) _ _ _ fun ss => by
+        have h := runRandom_identical_until_bad_le (A := x.trComp ucfg A b)
+          (hagree2_25 x ss) {o | o.1 = true}
+        exact (pmfDist_map_fst1_le _ _ h.1 h.2).trans (hKmsg25_le x ss)).trans_eq
+        (by simp_rw [mul_add]; rw [ENNReal.tsum_add, ENNReal.tsum_mul_right,
+          (uniform T.SharedSecret).tsum_coe, one_mul])).trans_eq
+      (by simp_rw [mul_add]; exact ENNReal.tsum_add)
+  have hHop3 : pmfDist G1_tr_g25 G1_tr_pub ≤
+      ∑' x, μ x * ∑' ss : T.SharedSecret, (uniform T.SharedSecret) ss *
+        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+          {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys} := by
+    rw [show G1_tr_pub = μ.bind fun x => (uniform T.SharedSecret).bind fun _ =>
+        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1 from by
+      dsimp only [G1_tr_pub]; congr 1; funext x; exact (PMF.bind_const _ _).symm]
+    exact pmfDist_bind_le μ _ _ _ fun x =>
+      pmfDist_bind_le (uniform T.SharedSecret) _ _ _ fun ss => by
+        have h := runRandom_identical_until_bad_le (A := x.trComp ucfg A b)
+          (hagree25_pub x ss) {o | o.1 = true}
+        exact (pmfDist_map_fst1_le _ _ h.1 h.2).trans (hKkdfSub x ss)
+  refine ((pmfDist_triangle _ G1_tr_g2 _).trans
+    (add_le_add hHop1 ((pmfDist_triangle _ G1_tr_g25 _).trans (add_le_add hHop2 hHop3)))).trans ?_
+  calc _ = δ_DFR +
+        (∑' x, μ x * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+          {y | HasForgeHit alg x.kStar (alg.aeadEncrypt x.kStar (cfg.challengePt b)) y.1.2.1}) +
+        3 * (∑' x, μ x * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+          {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}) +
+        7 * (∑' x, μ x * ∑' ss : T.SharedSecret, (uniform T.SharedSecret) ss *
           ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys})
-      fun x => ?_).trans (by simp_rw [mul_add, ENNReal.tsum_add]; exact le_rfl)
-    refine (pmfDist_bind_le (uniform T.SharedSecret) _ _
-      (fun ssStar =>
-        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-          {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} +
-        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-          {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys})
-      fun ssStar => ?_).trans
-      (by simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right,
-            (uniform T.SharedSecret).tsum_coe, one_mul]; exact le_rfl)
-    have h := runRandom_identical_until_bad_le (A := x.trComp ucfg A b)
-      (hagree2_25 x ssStar) {o | o.1 = true}
-    exact (pmfDist_map_fst1_le _ _ h.1 h.2).trans (hKmsg25_le x ssStar)
-  have hHop3 : pmfDist G1_tr_g25 G1_tr_pub ≤ prAnyKdf := by
-    have hEqPub : G1_tr_pub =
-        μ.bind fun x => (uniform T.SharedSecret).bind fun _ =>
-          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1 :=
-      congrArg (μ.bind ·) (funext fun x => (PMF.bind_const _ _).symm)
-    rw [hEqPub]
-    refine (pmfDist_bind_le μ _ _
-      (fun x => ∑' ssStar : T.SharedSecret, (uniform T.SharedSecret) ssStar *
-        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-          {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys})
-      fun x => ?_).trans le_rfl
-    refine pmfDist_bind_le (uniform T.SharedSecret) _ _
-      (fun ssStar => ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-        {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys})
-      fun ssStar => ?_
-    have h := runRandom_identical_until_bad_le (A := x.trComp ucfg A b)
-      (hagree25_pub x ssStar) {o | o.1 = true}
-    exact (pmfDist_map_fst1_le _ _ h.1 h.2).trans
-      (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure.mono
-        fun y ⟨q, hq, hm⟩ => by rcases hq with rfl; exact ⟨cfg.challengeEcdhSS, cfg.epkStar, hm⟩)
-  calc pmfDist (unifiedGame1Dist ucfg A b) G1_tr_pub
-      ≤ pmfDist (unifiedGame1Dist ucfg A b) G1_tr_g2 + pmfDist G1_tr_g2 G1_tr_pub :=
-        pmfDist_triangle _ _ _
-    _ ≤ pmfDist (unifiedGame1Dist ucfg A b) G1_tr_g2 +
-        (pmfDist G1_tr_g2 G1_tr_g25 + pmfDist G1_tr_g25 G1_tr_pub) :=
-        add_le_add le_rfl (pmfDist_triangle _ _ _)
-    _ ≤ (δ_DFR + prForge + 2 * prKmsg + 5 * prAnyKdf + (A.qD : ℝ≥0∞) * ε_aead) +
-        ((prKmsg + prAnyKdf) + prAnyKdf) :=
-        add_le_add hHop1 (add_le_add hHop2 hHop3)
-    _ = δ_DFR + prForge + 3 * prKmsg + 7 * prAnyKdf + (A.qD : ℝ≥0∞) * ε_aead := by ring
+            {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ss)⟩ ∈ y.2.keys}) +
+        (A.qD : ℝ≥0∞) * ε_aead := by ring
     _ ≤ _ := by
-        have hf : prForge =
-            aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A) :=
-          unified_prForgePub_eq ucfg A b
-        have hk : prAnyKdf ≤
-            ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret :=
-          unified_prAnyKdfPub_le ucfg A b
-        rw [hf]; gcongr
+        rw [unified_prForgePub_eq ucfg A b]
+        have hk := unified_prAnyKdfPub_le ucfg A b
+        gcongr
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Hop 4: switches `trComp` (`compileCcaGame1SkipChalFo`) to `reComp` (`compileCcaGame1`) on
-`pubLog` via Piece B2 (`skipChalFo_vs_game1_on_pubLog_le`). -/
 private theorem unified_hop4_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     {γ : ℝ≥0∞}
@@ -4789,47 +3865,29 @@ private theorem unified_hop4_le
         ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
           {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2}) +
       2 * ((A.qD : ℝ≥0∞) * γ) := by
-  refine (pmfDist_bind_split_sum_le (unifiedStateDist ucfg) _ _
-    {x | ¬ Function.Injective x.rho}
-    (fun x =>
-      ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
+  refine (pmfDist_bind_split_sum_le (unifiedStateDist ucfg) _ _ {x | ¬ Function.Injective x.rho}
+    (fun x => ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
       ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
         {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} +
-      2 * ((A.qD : ℝ≥0∞) * γ))
-    fun x _ hx => ?_).trans ?_
-  · have hinjRho : Function.Injective x.rho := not_not.mp hx
-    have hpkLook : (x.logPub ucfg).dlookup ⟨.H_pk, (x.pubKeys ucfg b ucfg.cfg.challengeIdx).2⟩ =
-        some x.pkhStar := by
-      simp [UnifiedState.logPub, Game234Config.pubLog, UnifiedState.pubKeys, UnifiedState.view,
-        Game234Config.toPublicView, UnifiedState.inst]
-    have hfoNone : (x.logPub ucfg).dlookup ⟨.H_FO, (x.mStar, x.pkhStar)⟩ = none := by
-      simp [UnifiedState.logPub, Game234Config.pubLog, List.dlookup]
-    have hb2 := skipChalFo_vs_game1_on_pubLog_le ucfg.cfg.alg x.s x.rho hinjRho
+      2 * ((A.qD : ℝ≥0∞) * γ)) fun x _ hx => ?_).trans ?_
+  · have hb2 := skipChalFo_vs_game1_on_pubLog_le ucfg.cfg.alg x.s x.rho (not_not.mp hx)
       (x.pubKeys ucfg b) (x.pubKeys_snd_eq ucfg b) x.unpubSeed ucfg.cfg.ivkC
       (x.view ucfg b).challenge ucfg.cfg.challengeIdx x.mStar x.pkhStar hSpread
       (A.queryBound (x.view ucfg b)) (E := {o | o.1 = true}) (acc := []) (hit := false)
-      hpkLook hfoNone
+      (log := x.logPub ucfg)
+      (by simp [UnifiedState.logPub, Game234Config.pubLog, UnifiedState.pubKeys, UnifiedState.view,
+            Game234Config.toPublicView, UnifiedState.inst])
+      (by simp [UnifiedState.logPub, Game234Config.pubLog, List.dlookup])
     have hmul : (A.qD : ℝ≥0∞) * (2 * γ) = 2 * ((A.qD : ℝ≥0∞) * γ) := by ring
     exact pmfDist_map_fst1_le _ _
-      (by dsimp only [UnifiedState.trComp, UnifiedState.reComp]
-          rw [show {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log | y.1.1 ∈ ({true} : Set Bool)} =
-            {y | y.1 ∈ ({o | o.1 = true} : Set (Bool × List T.AeadCt × Bool))} by ext y; simp]
-          simpa only [hmul, add_assoc] using hb2.1)
-      (by dsimp only [UnifiedState.trComp, UnifiedState.reComp]
-          rw [show {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log | y.1.1 ∈ ({true} : Set Bool)} =
-            {y | y.1 ∈ ({o | o.1 = true} : Set (Bool × List T.AeadCt × Bool))} by ext y; simp]
-          simpa only [hmul, add_assoc] using hb2.2)
+      (by simpa [UnifiedState.trComp, UnifiedState.reComp, hmul, add_assoc] using hb2.1)
+      (by simpa [UnifiedState.trComp, UnifiedState.reComp, hmul, add_assoc] using hb2.2)
   · simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right,
       (unifiedStateDist ucfg).tsum_coe, one_mul]
-    calc (unifiedStateDist ucfg).toOuterMeasure {x | ¬ Function.Injective x.rho} + _
-        ≤ (M.choose 2 : ℕ) / Fintype.card T.Seed + _ :=
-          add_le_add (unifiedStateDist_badRho_le ucfg) le_rfl
-      _ = _ := by ac_rfl
+    exact (add_le_add (unifiedStateDist_badRho_le ucfg) le_rfl).trans_eq (by ac_rfl)
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Hop 5: switches `reComp` on `pubLog` to guarded Game 3 (`toGuardedGame2Adversary`) via
-Piece C (`game1Dec_pubLog_to_game3_le` / `Game12.u12_zero_s_leakage_prob_le`). -/
 private theorem unified_hop5_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
@@ -4849,126 +3907,68 @@ private theorem unified_hop5_le
       (game3Dist ucfg.cfg (toGuardedGame2Adversary ucfg.cfg.alg A) b) ≤
       (M.choose 2 : ℕ) / Fintype.card T.Seed +
       (M.choose 2 : ℕ) / Fintype.card T.PkHash +
-      ((A.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
-        (A.qRO .H_FO : ℝ≥0∞) * δ_DFR +
-        (A.qD : ℝ≥0∞) * (ε_aead +
-          ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
-          ((M + A.qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
-          (A.qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)) := by
-  let cfg := ucfg.cfg
-  let alg := cfg.alg
-  let mkView (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (kStar : T.AeadKey) : PublicView T M :=
-    cfg.toPublicView (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
-      (cfg.pke.encrypt (rho cfg.challengeIdx)
-        (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar)
-      (alg.aeadEncrypt kStar (cfg.challengePt b))
-  let mkPubKeys (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (kStar : T.AeadKey) : Fin M → T.Div × T.Pk :=
-    fun j => (cfg.diversifiers j, (mkView s rho mStar rStar kStar).pubKeys j)
-  let mkLog (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (pkhStar : T.PkHash) (cthStar : T.CtHash) :=
-    cfg.pubLog (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
-      (cfg.pke.encrypt (rho cfg.challengeIdx)
-        (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar) pkhStar cthStar
-  have hEqRe :
-      ((unifiedStateDist ucfg).bind fun x =>
-        ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) =
-      cfg.pke.keyCfg.secretDist.bind fun s =>
+      u12Err (T := T) M A.qRO A.qD δ_DFR γ ε_aead := by
+  have hEqRe : ((unifiedStateDist ucfg).bind fun x =>
+      ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) =
+      ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
         (uniform (Fin M → T.Seed)).bind fun rho =>
           (uniform T.Msg).bind fun mStar =>
-            cfg.pke.encSecretDist.bind fun rStar =>
+            ucfg.cfg.pke.encSecretDist.bind fun rStar =>
               (uniform T.AeadKey).bind fun kStar =>
                 (uniform T.PkHash).bind fun pkhStar =>
                   (uniform T.CtHash).bind fun cthStar =>
                     (uniform T.Seed).bind fun unpubSeed =>
-                      let v := mkView s rho mStar rStar kStar
-                      ((compileCcaGame1 alg s (mkPubKeys s rho mStar rStar kStar) unpubSeed cfg.ivkC
-                        v.challenge (guardCtStar v.challenge (A.run v))).runRandom
-                        (mkLog s rho mStar rStar pkhStar cthStar)).map Prod.fst := by
+                      let v := ucfg.cfg.toPublicView (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                        (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                          (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                        (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
+                      let pk : Fin M → T.Div × T.Pk := fun j => (ucfg.cfg.diversifiers j, v.pubKeys j)
+                      ((compileCcaGame1 ucfg.cfg.alg s pk unpubSeed ucfg.cfg.ivkC v.challenge
+                        (guardCtStar v.challenge (A.run v))).runRandom
+                        (ucfg.cfg.pubLog (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                          (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                            (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                          pkhStar cthStar)).map Prod.fst := by
     dsimp only [unifiedStateDist, UnifiedState.reComp, UnifiedState.logPub, UnifiedState.view,
-      UnifiedState.pubKeys, UnifiedState.inst, UnifiedState.ctRaw, mkView, mkPubKeys, mkLog]
+      UnifiedState.pubKeys, UnifiedState.inst, UnifiedState.ctRaw]
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-    refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
-      congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
+    refine congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+      congrArg _ (funext fun _ => congrArg _ (funext fun _ => ?_))))
     rw [swap_pkh_cth_aead]
-    exact congrArg _ (funext fun kStar => congrArg _ (funext fun pkhStar =>
-      congrArg _ (funext fun cthStar => congrArg _ (funext fun unpubSeed =>
-        guardCtStarTrack_fst_map_eq alg s _ unpubSeed cfg.ivkC _ mStar _ [] false _))))
-  have hEqG3g :
-      game3Dist cfg (toGuardedGame2Adversary alg A) b =
-      cfg.pke.keyCfg.secretDist.bind fun s =>
+    exact congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+      congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+        guardCtStarTrack_fst_map_eq _ _ _ _ _ _ _ _ [] false _))))
+  have hEqG3g : game3Dist ucfg.cfg (toGuardedGame2Adversary ucfg.cfg.alg A) b =
+      ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
         (uniform (Fin M → T.Seed)).bind fun rho =>
           (uniform T.Msg).bind fun mStar =>
-            cfg.pke.encSecretDist.bind fun rStar =>
+            ucfg.cfg.pke.encSecretDist.bind fun rStar =>
               (uniform T.AeadKey).bind fun kStar =>
                 (uniform T.PkHash).bind fun pkhStar =>
                   (uniform T.CtHash).bind fun cthStar =>
-                    let v := mkView s rho mStar rStar kStar
-                    let pk := mkPubKeys s rho mStar rStar kStar
+                    let v := ucfg.cfg.toPublicView (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                      (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                        (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                      (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b))
+                    let pk : Fin M → T.Div × T.Pk := fun j => (ucfg.cfg.diversifiers j, v.pubKeys j)
                     ((queryPubPkhFin M (fun j => (pk j).2) >>= fun pubPkh =>
-                      compileCcaGame2 alg pk pubPkh cfg.ivkC v.challenge
+                      compileCcaGame2 ucfg.cfg.alg pk pubPkh ucfg.cfg.ivkC v.challenge
                         (guardCtStar v.challenge (A.run v)) []).runRandom
-                      (mkLog s rho mStar rStar pkhStar cthStar)).map Prod.fst := by
+                      (ucfg.cfg.pubLog (rho, fun j => ucfg.cfg.pke.keyCfg.roundProd (rho j) s)
+                        (ucfg.cfg.pke.encrypt (rho ucfg.cfg.challengeIdx)
+                          (ucfg.cfg.pke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s) rStar mStar)
+                        pkhStar cthStar)).map Prod.fst := by
     dsimp only [game3Dist, mlwrRealDist, toGuardedGame2Adversary, toGuardedUnifiedAdversary,
-      toGame2Adversary, toGame2Comp, mkView, mkPubKeys, mkLog]
+      toGame2Adversary, toGame2Comp]
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-    refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
-      congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
-    exact swap_pkh_cth_aead _
-  let u12 : ℝ≥0∞ :=
-    (A.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
-    (A.qRO .H_FO : ℝ≥0∞) * δ_DFR +
-    (A.qD : ℝ≥0∞) * (ε_aead +
-      ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
-      ((M + A.qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
-      (A.qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)
+    exact congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+      congrArg _ (funext fun _ => congrArg _ (funext fun _ => swap_pkh_cth_aead _))))
   rw [hEqRe, hEqG3g]
-  refine (pmfDist_bind_le _ _ _ (fun _ =>
-      (M.choose 2 : ℕ) / Fintype.card T.Seed + (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12)
-    fun s => ?_).trans (by simp only [pmf_tsum_mul_const]; exact le_rfl)
-  refine (pmfDist_bind_split_le (uniform (Fin M → T.Seed)) _ _
-    {rho | ¬ Function.Injective rho} (ε := (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12)
-    fun rho hrho => ?_).trans
-    (by
-      have h1 := uniform_not_injective_le (M := M) (α := T.Seed)
-      calc (uniform (Fin M → T.Seed)).toOuterMeasure {rho | ¬ Function.Injective rho} +
-            ((M.choose 2 : ℕ) / Fintype.card T.PkHash + u12)
-          ≤ (M.choose 2 : ℕ) / Fintype.card T.Seed +
-            ((M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) := add_le_add h1 le_rfl
-        _ = _ := by ac_rfl)
-  have hinjRho : Function.Injective rho := not_not.mp hrho
-  refine (pmfDist_bind_le _ _ _ (fun _ =>
-      (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) fun mStar =>
-    (pmfDist_bind_le _ _ _ (fun _ =>
-      (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) fun rStar =>
-      (pmfDist_bind_le _ _ _ (fun _ =>
-        (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) fun kStar => ?_).trans
-        (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-      (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-    (by simp only [pmf_tsum_mul_const]; exact le_rfl)
-  have hinjPk : Function.Injective fun j => (mkPubKeys s rho mStar rStar kStar j).2 := by
-    intro j₁ j₂ h
-    dsimp only [mkPubKeys, mkView, Game234Config.toPublicView] at h
-    rw [ucfg.encodePk_roundProd, ucfg.encodePk_roundProd] at h
-    exact hinjRho (hderivePkInj s h)
-  have hDFRs : ∀ (j : Fin M) (m : T.Msg),
-      (uniform T.FoRand).toOuterMeasure
-        {r | alg.pkeDecrypt s
-          (alg.pkeEncrypt r (mkPubKeys s rho mStar rStar kStar j).2 m) ≠ m} ≤ δ_DFR := by
-    intro j m
-    dsimp only [mkPubKeys, mkView, Game234Config.toPublicView]
-    rw [ucfg.encodePk_roundProd]
-    exact hDFR s (rho j) m
-  exact game1Dec_pubLog_to_game3_le alg s (mkPubKeys s rho mStar rStar kStar) hinjPk cfg.ivkC
-    (mkView s rho mStar rStar kStar).challenge
-    (cfg.encodePk (rho cfg.challengeIdx) (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s))
-    hDFRs hSpread hAead (guardCtStar_queryBound _ (A.queryBound _))
+  exact unified_pubLog_game1_to_game3_le ucfg hderivePkInj hDFR hSpread hAead A b
+    (fun _ ch X => guardCtStar ch X) (fun _ _ _ _ _ hq => guardCtStar_queryBound _ hq)
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- Hop 6: removes the `dq.ctX = ct*` guard under Game 3 via Piece D
-(`game3_guarded_to_unguarded_fixed_le`). -/
 private theorem unified_hop6_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
@@ -4982,21 +3982,6 @@ private theorem unified_hop6_le
       (M.choose 2 : ℕ) / Fintype.card T.PkHash +
       (A.qRO .H_FO : ℝ≥0∞) * γ := by
   let cfg := ucfg.cfg
-  let alg := cfg.alg
-  let mkView (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (kStar : T.AeadKey) : PublicView T M :=
-    cfg.toPublicView (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
-      (cfg.pke.encrypt (rho cfg.challengeIdx)
-        (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar)
-      (alg.aeadEncrypt kStar (cfg.challengePt b))
-  let mkPubKeys (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (kStar : T.AeadKey) : Fin M → T.Div × T.Pk :=
-    fun j => (cfg.diversifiers j, (mkView s rho mStar rStar kStar).pubKeys j)
-  let mkLog (s : T.SecretVec) (rho : Fin M → T.Seed) (mStar : T.Msg) (rStar : T.FoRand)
-      (pkhStar : T.PkHash) (cthStar : T.CtHash) :=
-    cfg.pubLog (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
-      (cfg.pke.encrypt (rho cfg.challengeIdx)
-        (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar) pkhStar cthStar
   have hSwap (B : Game2Adversary T M) :
       game3Dist cfg B b =
       cfg.pke.keyCfg.secretDist.bind fun s =>
@@ -5006,73 +3991,54 @@ private theorem unified_hop6_le
               (uniform T.AeadKey).bind fun kStar =>
                 (uniform T.PkHash).bind fun pkhStar =>
                   (uniform T.CtHash).bind fun cthStar =>
-                    ((B.run (mkView s rho mStar rStar kStar)).runRandom
-                      (mkLog s rho mStar rStar pkhStar cthStar)).map Prod.fst := by
-    dsimp only [game3Dist, mlwrRealDist, mkView, mkLog]
+                    let v := cfg.toPublicView (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
+                      (cfg.pke.encrypt (rho cfg.challengeIdx)
+                        (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar)
+                      (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
+                    ((B.run v).runRandom
+                      (cfg.pubLog (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
+                        (cfg.pke.encrypt (rho cfg.challengeIdx)
+                          (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar)
+                        pkhStar cthStar)).map Prod.fst := by
+    dsimp only [game3Dist, mlwrRealDist]
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-    refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
-      congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
-    exact swap_pkh_cth_aead _
-  change pmfDist (game3Dist cfg (toGuardedGame2Adversary alg A) b)
-    (game3Dist cfg (toGame2Adversary alg A) b) ≤ _
+    exact congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+      congrArg _ (funext fun _ => congrArg _ (funext fun _ => swap_pkh_cth_aead _))))
+  change pmfDist (game3Dist cfg (toGuardedGame2Adversary cfg.alg A) b)
+    (game3Dist cfg (toGame2Adversary cfg.alg A) b) ≤ _
   rw [hSwap, hSwap]
-  refine (pmfDist_bind_le _ _ _ (fun _ =>
-      (M.choose 2 : ℕ) / Fintype.card T.Seed +
-      (M.choose 2 : ℕ) / Fintype.card T.PkHash + (A.qRO .H_FO : ℝ≥0∞) * γ) fun s => ?_).trans
-    (by simp only [pmf_tsum_mul_const]; exact le_rfl)
-  refine (pmfDist_bind_split_le (uniform (Fin M → T.Seed)) _ _
-    {rho | ¬ Function.Injective rho}
+  refine pmfDist_bind_const_le _ _ _ fun s => ?_
+  refine (pmfDist_bind_split_le (uniform (Fin M → T.Seed)) _ _ {rho | ¬ Function.Injective rho}
     (ε := (M.choose 2 : ℕ) / Fintype.card T.PkHash + (A.qRO .H_FO : ℝ≥0∞) * γ)
     fun rho hrho => ?_).trans
-    (by
-      have h1 := uniform_not_injective_le (M := M) (α := T.Seed)
-      calc (uniform (Fin M → T.Seed)).toOuterMeasure {rho | ¬ Function.Injective rho} +
-            ((M.choose 2 : ℕ) / Fintype.card T.PkHash + (A.qRO .H_FO : ℝ≥0∞) * γ)
-          ≤ (M.choose 2 : ℕ) / Fintype.card T.Seed +
-            ((M.choose 2 : ℕ) / Fintype.card T.PkHash + (A.qRO .H_FO : ℝ≥0∞) * γ) :=
-            add_le_add h1 le_rfl
-        _ = _ := by ac_rfl)
+    ((add_le_add (uniform_not_injective_le (M := M) (α := T.Seed)) le_rfl).trans_eq (by ac_rfl))
   have hinjRho : Function.Injective rho := not_not.mp hrho
-  refine (pmfDist_bind_le _ _ _ (fun _ =>
-      (M.choose 2 : ℕ) / Fintype.card T.PkHash + (A.qRO .H_FO : ℝ≥0∞) * γ) fun mStar =>
-    (pmfDist_bind_le _ _ _ (fun _ =>
-      (M.choose 2 : ℕ) / Fintype.card T.PkHash + (A.qRO .H_FO : ℝ≥0∞) * γ) fun rStar =>
-      (pmfDist_bind_le _ _ _ (fun _ =>
-        (M.choose 2 : ℕ) / Fintype.card T.PkHash + (A.qRO .H_FO : ℝ≥0∞) * γ) fun kStar => ?_).trans
-        (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-      (by simp only [pmf_tsum_mul_const]; exact le_rfl)).trans
-    (by simp only [pmf_tsum_mul_const]; exact le_rfl)
-  have hinjPk : Function.Injective fun j => (mkPubKeys s rho mStar rStar kStar j).2 := by
-    intro j₁ j₂ h
-    dsimp only [mkPubKeys, mkView, Game234Config.toPublicView] at h
+  refine pmfDist_bind_const_le _ _ _ fun mStar =>
+    pmfDist_bind_const_le _ _ _ fun rStar =>
+    pmfDist_bind_const_le _ _ _ fun kStar => ?_
+  let v := cfg.toPublicView (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
+    (cfg.pke.encrypt (rho cfg.challengeIdx)
+      (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar)
+    (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
+  have hinjPk : Function.Injective v.pubKeys := by
+    intro j₁ j₂ h; dsimp only [v, Game234Config.toPublicView] at h
     rw [ucfg.encodePk_roundProd, ucfg.encodePk_roundProd] at h
     exact hinjRho (hderivePkInj s h)
-  dsimp only [mkLog, Game234Config.pubLog, toGuardedGame2Adversary, toGuardedUnifiedAdversary,
+  dsimp only [Game234Config.pubLog, toGuardedGame2Adversary, toGuardedUnifiedAdversary,
     toGame2Adversary, toGame2Comp]
-  rw [pubLog_runRandom_fst_eq_nil
-    (cfg.encodePk (rho cfg.challengeIdx) (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s))
-    (cfg.encodeCt (cfg.pke.encrypt (rho cfg.challengeIdx)
-      (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar)),
-    pubLog_runRandom_fst_eq_nil
-    (cfg.encodePk (rho cfg.challengeIdx) (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s))
-    (cfg.encodeCt (cfg.pke.encrypt (rho cfg.challengeIdx)
-      (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar))]
-  rw [queryPubPkhFin_runRandom_bind_eq M (fun j => (mkPubKeys s rho mStar rStar kStar j).2)
-      hinjPk [] (fun _ => rfl),
-    queryPubPkhFin_runRandom_bind_eq M (fun j => (mkPubKeys s rho mStar rStar kStar j).2)
-      hinjPk [] (fun _ => rfl)]
+  rw [pubLog_runRandom_fst_eq_nil, pubLog_runRandom_fst_eq_nil,
+    queryPubPkhFin_runRandom_bind_eq M v.pubKeys hinjPk [] (fun _ => rfl),
+    queryPubPkhFin_runRandom_bind_eq M v.pubKeys hinjPk [] (fun _ => rfl)]
   refine (pmfDist_bind_split_le (uniform (Fin M → T.PkHash)) _ _
     {pubPkh | ¬ Function.Injective pubPkh} (ε := (A.qRO .H_FO : ℝ≥0∞) * γ)
     fun pubPkh hpubPkh => ?_).trans
     (add_le_add (uniform_not_injective_le (M := M) (α := T.PkHash)) le_rfl)
-  have hinjPkh : Function.Injective pubPkh := not_not.mp hpubPkh
-  have hsync0 : FoLogSynced [] (pkLog (fun j => (mkPubKeys s rho mStar rStar kStar j).2) pubPkh ++ []) := by
-    refine ⟨(fun _ _ _ hm => by cases hm), fun m' pkh' r' hl => ?_⟩
-    rw [List.append_nil, pkLog_dlookup_none _ _ _ (fun _ h => by cases h)] at hl
-    cases hl
-  exact game3_guarded_to_unguarded_fixed_le alg (mkPubKeys s rho mStar rStar kStar) pubPkh hinjPkh
-    cfg.ivkC (mkView s rho mStar rStar kStar).challenge hSpread
-    (A.queryBound (mkView s rho mStar rStar kStar)) hsync0 (fun _ _ _ hm => by cases hm)
+  have hsync0 : FoLogSynced [] (pkLog v.pubKeys pubPkh ++ []) :=
+    ⟨(fun _ _ _ hm => by cases hm), fun _ _ _ hl => by
+      rw [List.append_nil, pkLog_dlookup_none _ _ _ (fun _ h => by cases h)] at hl; cases hl⟩
+  exact game3_guarded_to_unguarded_fixed_le cfg.alg (fun j => (v.diversifiers j, v.pubKeys j))
+    pubPkh (not_not.mp hpubPkh) cfg.ivkC v.challenge hSpread (A.queryBound v) hsync0
+    fun _ _ _ hm => by cases hm
 
 /-- **Unified Game 1 → Game 3 hop (`unified_game13_hop_prob_le`).** Directly connects
 `unifiedGame1Dist ucfg A b` (real secret-key `O_Dec^{U12}` on `game2Log`) to
@@ -5121,24 +4087,6 @@ theorem unified_game13_hop_prob_le
       13 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
       9 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash) := by
   intro u12 owCpa
-  let G1_tr_pub : PMF Bool :=
-    (unifiedStateDist ucfg).bind fun x =>
-      ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1
-  let G1_re_pub : PMF Bool :=
-    (unifiedStateDist ucfg).bind fun x =>
-      ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1
-  let G3_g : PMF Bool := game3Dist ucfg.cfg (toGuardedGame2Adversary ucfg.cfg.alg A) b
-  let prHitRe : ℝ≥0∞ :=
-    ∑' x, (unifiedStateDist ucfg) x *
-      ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true}
-  let prBadLog : ℝ≥0∞ :=
-    ∑' x, (unifiedStateDist ucfg) x *
-      ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-        {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2}
-  let prKmsg : ℝ≥0∞ :=
-    ∑' x, (unifiedStateDist ucfg) x *
-      ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-        {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys}
   have h123 := unified_hop123_le ucfg hDFR hAead A b
   have h4 := unified_hop4_le ucfg hSpread A b
   have h5 := unified_hop5_le ucfg hderivePkInj hDFR hSpread hAead A b
@@ -5146,66 +4094,37 @@ theorem unified_game13_hop_prob_le
   have hKmsg := unified_prKmsgPub_le ucfg hSpread A b
   have hHitRe := unified_prHitRe_le ucfg hderivePkInj hDFR hSpread hAead A b
   have hBadLog := unified_prBadLogPub_le ucfg A b
+  have htri := (pmfDist_triangle (unifiedGame1Dist ucfg A b) _ (unifiedGame3Dist ucfg A b)).trans
+    (add_le_add h123 ((pmfDist_triangle _ _ _).trans
+      (add_le_add h4 ((pmfDist_triangle _ _ _).trans (add_le_add h5 h6)))))
+  have h123' := h123.trans (add_le_add (add_le_add (add_le_add le_rfl
+    (mul_le_mul_right hKmsg 3)) le_rfl) le_rfl)
+  dsimp only [u12Err, u12] at h5 hHitRe ⊢
   calc pmfDist (unifiedGame1Dist ucfg A b) (unifiedGame3Dist ucfg A b)
-      ≤ pmfDist (unifiedGame1Dist ucfg A b) G1_tr_pub +
-        pmfDist G1_tr_pub (unifiedGame3Dist ucfg A b) := pmfDist_triangle _ _ _
-    _ ≤ pmfDist (unifiedGame1Dist ucfg A b) G1_tr_pub +
-        (pmfDist G1_tr_pub G1_re_pub + pmfDist G1_re_pub (unifiedGame3Dist ucfg A b)) :=
-        add_le_add le_rfl (pmfDist_triangle _ _ _)
-    _ ≤ pmfDist (unifiedGame1Dist ucfg A b) G1_tr_pub +
-        (pmfDist G1_tr_pub G1_re_pub +
-          (pmfDist G1_re_pub G3_g + pmfDist G3_g (unifiedGame3Dist ucfg A b))) :=
-        add_le_add le_rfl (add_le_add le_rfl (pmfDist_triangle _ _ _))
-    _ ≤ (δ_DFR +
-          aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A) +
-          3 * prKmsg +
+      ≤ _ := (pmfDist_triangle (unifiedGame1Dist ucfg A b) _ (unifiedGame3Dist ucfg A b)).trans
+        (add_le_add h123' ((pmfDist_triangle _ _ _).trans
+          (add_le_add h4 ((pmfDist_triangle _ _ _).trans (add_le_add h5 h6)))))
+    _ = δ_DFR + aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A) +
+          (A.qD : ℝ≥0∞) * ε_aead + u12 +
+          7 * (∑' x, (unifiedStateDist ucfg) x * ((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true}) +
+          7 * (∑' x, (unifiedStateDist ucfg) x * ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
+            {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2}) +
           7 * (((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
-          (A.qD : ℝ≥0∞) * ε_aead) +
-        (((M.choose 2 : ℕ) / Fintype.card T.Seed + prHitRe + prBadLog + 2 * ((A.qD : ℝ≥0∞) * γ)) +
-          (((M.choose 2 : ℕ) / Fintype.card T.Seed + (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12) +
-            ((M.choose 2 : ℕ) / Fintype.card T.Seed + (M.choose 2 : ℕ) / Fintype.card T.PkHash +
-              (A.qRO .H_FO : ℝ≥0∞) * γ))) :=
-        add_le_add h123 (add_le_add h4 (add_le_add h5 h6))
-    _ = δ_DFR +
-        aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A) +
-        (A.qD : ℝ≥0∞) * ε_aead + u12 +
-        3 * prKmsg + prHitRe + prBadLog +
-        7 * (((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
-        2 * ((A.qD : ℝ≥0∞) * γ) + (A.qRO .H_FO : ℝ≥0∞) * γ +
-        3 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
-        2 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash) := by ring
-    _ ≤ δ_DFR +
-        aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A) +
-        (A.qD : ℝ≥0∞) * ε_aead + u12 +
-        3 * ((M.choose 2 : ℕ) / Fintype.card T.Seed + 2 * prHitRe + 2 * prBadLog +
-          2 * ((A.qD : ℝ≥0∞) * γ) +
-          ((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash) +
-        prHitRe + prBadLog +
-        7 * (((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
-        2 * ((A.qD : ℝ≥0∞) * γ) + (A.qRO .H_FO : ℝ≥0∞) * γ +
-        3 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
-        2 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash) := by gcongr
-    _ = δ_DFR +
-        aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A) +
-        (A.qD : ℝ≥0∞) * ε_aead + u12 +
-        7 * prHitRe + 7 * prBadLog +
-        7 * (((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
-        3 * (((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash) +
-        8 * ((A.qD : ℝ≥0∞) * γ) + (A.qRO .H_FO : ℝ≥0∞) * γ +
-        6 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
-        2 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash) := by ring
-    _ ≤ δ_DFR +
-        aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A) +
-        (A.qD : ℝ≥0∞) * ε_aead + u12 +
-        7 * ((M.choose 2 : ℕ) / Fintype.card T.Seed +
-          (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12 + owCpa) +
-        7 * (((1 + A.qRO .H_pk + A.qD).choose 2 : ℕ) / Fintype.card T.PkHash +
-          ((A.qRO .H_div + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Seed) +
-        7 * (((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
-        3 * (((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash) +
-        8 * ((A.qD : ℝ≥0∞) * γ) + (A.qRO .H_FO : ℝ≥0∞) * γ +
-        6 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
-        2 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash) := by gcongr
+          3 * (((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash) +
+          8 * ((A.qD : ℝ≥0∞) * γ) + (A.qRO .H_FO : ℝ≥0∞) * γ +
+          6 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
+          2 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash) := by ring
+    _ ≤ δ_DFR + aeadIntCtxtAdvantage ucfg.cfg.alg (ucfg.cfg.challengePt b) (unifiedIntCtxtAdversary ucfg A) +
+          (A.qD : ℝ≥0∞) * ε_aead + u12 +
+          7 * ((M.choose 2 : ℕ) / Fintype.card T.Seed + (M.choose 2 : ℕ) / Fintype.card T.PkHash + u12 + owCpa) +
+          7 * (((1 + A.qRO .H_pk + A.qD).choose 2 : ℕ) / Fintype.card T.PkHash +
+            ((A.qRO .H_div + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Seed) +
+          7 * (((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
+          3 * (((1 + A.qRO .H_ct + A.qD).choose 2 : ℕ) / Fintype.card T.CtHash) +
+          8 * ((A.qD : ℝ≥0∞) * γ) + (A.qRO .H_FO : ℝ≥0∞) * γ +
+          6 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
+          2 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash) := by
+        gcongr
     _ = _ := by ring
 
 /-- **Unified Game 1 → Game 2 hop (`unified_game12_hop_prob_le`).** Directly connects
@@ -5267,15 +4186,9 @@ theorem unified_game12_hop_prob_le
   have hsymm : pmfDist (unifiedGame3Dist ucfg A b) (unifiedGame2Dist ucfg A b) =
       pmfDist (unifiedGame2Dist ucfg A b) (unifiedGame3Dist ucfg A b) := by
     simp only [pmfDist, max_comm]
-  calc pmfDist (unifiedGame1Dist ucfg A b) (unifiedGame2Dist ucfg A b)
-      ≤ pmfDist (unifiedGame1Dist ucfg A b) (unifiedGame3Dist ucfg A b) +
-        pmfDist (unifiedGame3Dist ucfg A b) (unifiedGame2Dist ucfg A b) :=
-        pmfDist_triangle _ _ _
-    _ = pmfDist (unifiedGame1Dist ucfg A b) (unifiedGame3Dist ucfg A b) +
-        pmfDist (unifiedGame2Dist ucfg A b) (unifiedGame3Dist ucfg A b) := by rw [hsymm]
-    _ ≤ _ + (owCpaG2 + ((A.qRO .H_KDF + A.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) :=
-        add_le_add h13 (by simpa only [owCpaG2, add_assoc] using h23)
-    _ = _ := by ring
+  refine (pmfDist_triangle _ (unifiedGame3Dist ucfg A b) _).trans ?_
+  rw [hsymm]
+  exact (add_le_add h13 h23).trans_eq (by dsimp only [u12, owCpaGuard, owCpaG2]; ring)
 
 /-! ## End-to-end single-adversary Game 0 → 1 → 2 → 3 → 4 theorems -/
 
@@ -5329,33 +4242,18 @@ theorem unified_game04_hop_prob_le
         mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1
           (game34CtDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A) b)) := by
   intro u12 owCpa
-  have h01 := unified_game01_hop_prob_le ucfg A b
-  have h13 := unified_game13_hop_prob_le ucfg hderivePkInj hDFR hSpread hAead A b
-  have h34 := unified_game34_hop_prob_le ucfg A b
-  calc pmfDist (unifiedGame0Dist ucfg A b) (unifiedGame4Dist ucfg A b)
-      ≤ pmfDist (unifiedGame0Dist ucfg A b) (unifiedGame1Dist ucfg A b) +
-        pmfDist (unifiedGame1Dist ucfg A b) (unifiedGame4Dist ucfg A b) :=
-        pmfDist_triangle _ _ _
-    _ ≤ pmfDist (unifiedGame0Dist ucfg A b) (unifiedGame1Dist ucfg A b) +
-        (pmfDist (unifiedGame1Dist ucfg A b) (unifiedGame3Dist ucfg A b) +
-          pmfDist (unifiedGame3Dist ucfg A b) (unifiedGame4Dist ucfg A b)) :=
-        add_le_add le_rfl (pmfDist_triangle _ _ _)
-    _ = (pmfDist (unifiedGame0Dist ucfg A b) (unifiedGame1Dist ucfg A b) +
-          pmfDist (unifiedGame1Dist ucfg A b) (unifiedGame3Dist ucfg A b)) +
-        pmfDist (unifiedGame3Dist ucfg A b) (unifiedGame4Dist ucfg A b) := by ac_rfl
-    _ ≤ _ := add_le_add (add_le_add h01 h13) h34
+  exact ((pmfDist_triangle _ (unifiedGame1Dist ucfg A b) _).trans
+    (add_le_add (unified_game01_hop_prob_le ucfg A b)
+      ((pmfDist_triangle _ (unifiedGame3Dist ucfg A b) _).trans
+        (add_le_add (unified_game13_hop_prob_le ucfg hderivePkInj hDFR hSpread hAead A b)
+          (unified_game34_hop_prob_le ucfg A b))))).trans_eq (by dsimp only [u12, owCpa]; ring)
 
 /-- **End-to-end Unified Classical-ROM IND-CCA2 + Berik U-12 Theorem (through Game 4).**
 For ONE single adaptive `UnifiedCcaAdversary A` holding classical `ivk_c` and querying all seven
 random oracles and the 3-outcome `O_Dec^{U12}` oracle (`botStage1 | botStage2 | note`), chains
 `unifiedGame0Dist ucfg A false → unifiedGame4Dist ucfg A false → unifiedGame4Dist ucfg A true →
 unifiedGame0Dist ucfg A true` via a single `pmfDist` triangle inequality (zero un-wired
-multi-adversary bundling, zero factor-of-`M` MLWR hybrid loss).
-
-Residual assumptions (explicit terms): one-shot `M`-block and `1`-block Decision-MLWR, AEAD
-IND-CPA (`game4AeadAdversary`), one-ciphertext AEAD INT-CTXT (`unifiedIntCtxtAdversary`,
-`A.qD` attempts), unqueried random-key AEAD integrity `ε_aead`, PKE honest DFR `δ_DFR`, PKE
-ciphertext spreadness `γ`, and injectivity of `alg.derivePk s`. Classical ROM only. -/
+multi-adversary bundling, zero factor-of-`M` MLWR hybrid loss). Classical ROM only. -/
 theorem xiphos_unified_rom_ind_cca2_u12_prob_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
@@ -5413,30 +4311,14 @@ theorem xiphos_unified_rom_ind_cca2_u12_prob_le
   intro u12
   have h04f := unified_game04_hop_prob_le ucfg hderivePkInj hDFR hSpread hAead A false
   have h04t := unified_game04_hop_prob_le ucfg hderivePkInj hDFR hSpread hAead A true
-  have h4 : pmfDist (unifiedGame4Dist ucfg A false) (unifiedGame4Dist ucfg A true) ≤
-      aeadIndCpaAdvantage ucfg.cfg.aeadScheme
-        (game4AeadAdversary ucfg.cfg (toGame2Adversary ucfg.cfg.alg A)) :=
-    game4_aead_indCpa_prob_le ucfg.cfg (toGame2Adversary ucfg.cfg.alg A)
+  have h4 := game4_aead_indCpa_prob_le ucfg.cfg (toGame2Adversary ucfg.cfg.alg A)
   have hsymm : pmfDist (unifiedGame4Dist ucfg A true) (unifiedGame0Dist ucfg A true) =
       pmfDist (unifiedGame0Dist ucfg A true) (unifiedGame4Dist ucfg A true) := by
     simp only [pmfDist, max_comm]
-  calc pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true)
-      ≤ pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame4Dist ucfg A false) +
-        pmfDist (unifiedGame4Dist ucfg A false) (unifiedGame0Dist ucfg A true) :=
-        pmfDist_triangle _ _ _
-    _ ≤ pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame4Dist ucfg A false) +
-        (pmfDist (unifiedGame4Dist ucfg A false) (unifiedGame4Dist ucfg A true) +
-          pmfDist (unifiedGame4Dist ucfg A true) (unifiedGame0Dist ucfg A true)) :=
-        add_le_add le_rfl (pmfDist_triangle _ _ _)
-    _ = pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame4Dist ucfg A false) +
-        pmfDist (unifiedGame4Dist ucfg A false) (unifiedGame4Dist ucfg A true) +
-        pmfDist (unifiedGame0Dist ucfg A true) (unifiedGame4Dist ucfg A true) := by
-        rw [hsymm]; ac_rfl
-    _ ≤ _ + _ + _ := add_le_add (add_le_add h04f h4) h04t
-    _ = _ := by
-        simp only [Game234Config.challengePt, Bool.false_eq_true, ↓reduceIte]
-        dsimp only [u12]
-        ring
+  exact ((pmfDist_triangle _ (unifiedGame4Dist ucfg A false) _).trans
+    (add_le_add h04f ((pmfDist_triangle _ (unifiedGame4Dist ucfg A true) _).trans
+      (add_le_add h4 (hsymm ▸ h04t))))).trans_eq
+    (by simp only [Game234Config.challengePt, Bool.false_eq_true, ↓reduceIte]; dsimp only [u12]; ring)
 
 /-- **Tight End-to-End Unified Classical-ROM IND-CCA2 + Berik U-12 Theorem (through Game 3).**
 Directly invokes AEAD IND-CPA at Game 3 (`Game234.game3Dist_eq_aeadIndCpaGame` via
@@ -5489,56 +4371,27 @@ theorem xiphos_unified_rom_ind_cca2_u12_tight_prob_le
         13 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
         9 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash)) := by
   intro u12
-  have h01f := unified_game01_hop_prob_le ucfg A false
-  have h13f := unified_game13_hop_prob_le ucfg hderivePkInj hDFR hSpread hAead A false
-  have h01t := unified_game01_hop_prob_le ucfg A true
-  have h13t := unified_game13_hop_prob_le ucfg hderivePkInj hDFR hSpread hAead A true
+  have h03 (b : Bool) := (pmfDist_triangle (unifiedGame0Dist ucfg A b)
+    (unifiedGame1Dist ucfg A b) (unifiedGame3Dist ucfg A b)).trans
+    (add_le_add (unified_game01_hop_prob_le ucfg A b)
+      (unified_game13_hop_prob_le ucfg hderivePkInj hDFR hSpread hAead A b))
   have h3 : pmfDist (unifiedGame3Dist ucfg A false) (unifiedGame3Dist ucfg A true) ≤
       aeadIndCpaAdvantage ucfg.cfg.aeadScheme
         (game3AeadAdversary ucfg.cfg (toGame2Adversary ucfg.cfg.alg A)) := by
     unfold unifiedGame3Dist
     rw [game3Dist_eq_aeadIndCpaGame, game3Dist_eq_aeadIndCpaGame]
     exact le_rfl
-  have h03f : pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame3Dist ucfg A false) ≤ _ :=
-    (pmfDist_triangle _ (unifiedGame1Dist ucfg A false) _).trans (add_le_add h01f h13f)
-  have h03t : pmfDist (unifiedGame0Dist ucfg A true) (unifiedGame3Dist ucfg A true) ≤ _ :=
-    (pmfDist_triangle _ (unifiedGame1Dist ucfg A true) _).trans (add_le_add h01t h13t)
   have hsymm : pmfDist (unifiedGame3Dist ucfg A true) (unifiedGame0Dist ucfg A true) =
       pmfDist (unifiedGame0Dist ucfg A true) (unifiedGame3Dist ucfg A true) := by
     simp only [pmfDist, max_comm]
-  calc pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true)
-      ≤ pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame3Dist ucfg A false) +
-        pmfDist (unifiedGame3Dist ucfg A false) (unifiedGame0Dist ucfg A true) :=
-        pmfDist_triangle _ _ _
-    _ ≤ pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame3Dist ucfg A false) +
-        (pmfDist (unifiedGame3Dist ucfg A false) (unifiedGame3Dist ucfg A true) +
-          pmfDist (unifiedGame3Dist ucfg A true) (unifiedGame0Dist ucfg A true)) :=
-        add_le_add le_rfl (pmfDist_triangle _ _ _)
-    _ = pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame3Dist ucfg A false) +
-        pmfDist (unifiedGame3Dist ucfg A false) (unifiedGame3Dist ucfg A true) +
-        pmfDist (unifiedGame0Dist ucfg A true) (unifiedGame3Dist ucfg A true) := by
-        rw [hsymm]; ac_rfl
-    _ ≤ _ + _ + _ := add_le_add (add_le_add h03f h3) h03t
-    _ = _ := by
-        simp only [Game234Config.challengePt, Bool.false_eq_true, ↓reduceIte]
-        dsimp only [u12]
-        ring
+  exact ((pmfDist_triangle _ (unifiedGame3Dist ucfg A false) _).trans
+    (add_le_add (h03 false) ((pmfDist_triangle _ (unifiedGame3Dist ucfg A true) _).trans
+      (add_le_add h3 (hsymm ▸ h03 true))))).trans_eq
+    (by simp only [Game234Config.challengePt, Bool.false_eq_true, ↓reduceIte]; dsimp only [u12]; ring)
 
-/-- Lifting `guessBit_le_half_add_half_pmfDist` to `guessBitGame (d : Bool → PMF Bool)`. -/
-private theorem guessBitGame_le_half_add_half_pmfDist (d : Bool → PMF Bool) :
-    (guessBitGame d) true ≤ (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * pmfDist (d false) (d true) := by
-  have heq : guessBitGame d = (uniform Bool).bind fun b =>
-      (if b then d true else d false).map fun b' => decide (b' = b) := by
-    unfold guessBitGame
-    refine congrArg ((uniform Bool).bind ·) (funext fun b => ?_)
-    cases b <;> rfl
-  rw [heq]
-  exact guessBit_le_half_add_half_pmfDist (d false) (d true)
-
-/-- **Unified bit-guessing IND-CCA2 + U-12 advantage (`xiphos_unified_rom_guess_prob_le`).**
-Bounds `Pr[Game0(A) = b] ≤ 1/2 + 1/2 * (unified Game 0 → 4 distinguishing bound)` for a single
-`UnifiedCcaAdversary A` via `guessBit_le_half_add_half_pmfDist` and
-`xiphos_unified_rom_ind_cca2_u12_prob_le`. -/
+/-- **Unified bit-guessing IND-CCA2 + Berik U-12 bound.** Converts
+`xiphos_unified_rom_ind_cca2_u12_prob_le` into the `1/2 + 1/2 · Adv` guessing-game bound for the
+same single `UnifiedCcaAdversary A`. -/
 theorem xiphos_unified_rom_guess_prob_le
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
@@ -5594,8 +4447,14 @@ theorem xiphos_unified_rom_guess_prob_le
           (A.qRO .H_FO : ℝ≥0∞) * γ +
           13 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
           9 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash))) := by
-  intro u12
-  exact (guessBitGame_le_half_add_half_pmfDist (unifiedGame0Dist ucfg A)).trans
+  have heq : (guessBitGame (unifiedGame0Dist ucfg A)) true =
+      ((uniform Bool).bind fun b =>
+        (if b then unifiedGame0Dist ucfg A true else unifiedGame0Dist ucfg A false).map
+          fun b' => decide (b' = b)) true := by
+    dsimp only [guessBitGame]; congr 2; funext b; cases b <;> rfl
+  rw [heq]
+  exact (guessBit_le_half_add_half_pmfDist (unifiedGame0Dist ucfg A false)
+      (unifiedGame0Dist ucfg A true)).trans
     (add_le_add le_rfl (mul_le_mul_right
       (xiphos_unified_rom_ind_cca2_u12_prob_le ucfg hderivePkInj hDFR hSpread hAead A) _))
 
@@ -5611,8 +4470,6 @@ LWR samples sharing one secret vector `s`. -/
 theorem xiphos1024_unified_samples_eq :
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6) = 1024000000 := rfl
 
-/-- Lift an exact natural-number power-of-two inequality `a * 2 ^ k ≤ 2 ^ m` to
-`(a : ℝ≥0∞) / 2 ^ m ≤ (2 ^ k)⁻¹`. -/
 private theorem unified_ennreal_div_le_inv_pow {a m k : ℕ} (h : a * 2 ^ k ≤ 2 ^ m) :
     (a : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ m) ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ := by
   rw [ENNReal.div_le_iff_le_mul (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num)))]
@@ -5622,7 +4479,6 @@ private theorem unified_ennreal_div_le_inv_pow {a m k : ℕ} (h : a * 2 ^ k ≤ 
           ENNReal.inv_mul_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
     _ ≤ _ := by gcongr
 
-/-- Numerical evaluation helper for the unified classical-ROM + DFR error total. -/
 private theorem unified_rom_plus_dfr_le {qH qD M dfrExp outExp : ℕ}
     (hdfr : 2 * (1 + 8 * qH) * 2 ^ (outExp + 1) ≤ 2 ^ dfrExp)
     (hrom : (76 * qH + 44 * qD + 16 * qD * (3 * qH + qD + M) +
@@ -5631,74 +4487,48 @@ private theorem unified_rom_plus_dfr_le {qH qD M dfrExp outExp : ℕ}
       ((76 * qH + 44 * qD + 16 * qD * (3 * qH + qD + M) +
         20 * (1 + qH + qD).choose 2 + 44 * M.choose 2 : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
     ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
-  have hc1 : (1 + qH + qD).choose 2 = (1 + qH + qD) * (qH + qD) / 2 := by
-    rw [Nat.choose_two_right]; congr 2; omega
-  have hc2 : M.choose 2 = M * (M - 1) / 2 := Nat.choose_two_right M
-  rw [hc1, hc2]
+  rw [show (1 + qH + qD).choose 2 = (1 + qH + qD) * (qH + qD) / 2 by
+        rw [Nat.choose_two_right]; congr 2; omega, Nat.choose_two_right M]
   have hterm1 : 2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ ≤
       ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ := by
     have hdiv := unified_ennreal_div_le_inv_pow (a := 2 * (1 + 8 * qH)) (m := dfrExp)
       (k := outExp + 1) hdfr
     simpa [div_eq_mul_inv, Nat.cast_mul] using hdiv
-  have hterm2 := unified_ennreal_div_le_inv_pow hrom
-  have hhalf : ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ + ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ =
-      ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
-    have h2top : (2 : ℝ≥0∞) ≠ ⊤ := by norm_num
-    have hpne0 : ((2 : ℝ≥0∞) ^ outExp) ≠ 0 := by positivity
-    have hptop : ((2 : ℝ≥0∞) ^ outExp) ≠ ⊤ := ENNReal.pow_ne_top h2top
-    rw [pow_succ, ENNReal.mul_inv (Or.inl hpne0) (Or.inl hptop), ← mul_add,
-      ENNReal.inv_two_add_inv_two, mul_one]
-  exact (add_le_add hterm1 hterm2).trans (le_of_eq hhalf)
+  refine (add_le_add hterm1 (unified_ennreal_div_le_inv_pow hrom)).trans_eq ?_
+  rw [pow_succ, ENNReal.mul_inv (Or.inl (by positivity))
+      (Or.inl (ENNReal.pow_ne_top (by norm_num : (2 : ℝ≥0∞) ≠ ⊤))),
+    ← mul_add, ENNReal.inv_two_add_inv_two, mul_one]
 
-/-- Monotonicity helper collapsing the 256-bit ROM + DFR + `ε_aead` + `γ` terms of
-`xiphos_unified_rom_ind_cca2_u12_prob_le` under uniform query caps `(qRO ≤ qH, A.qD ≤ qD)`. -/
 private theorem unified_tail_mono {T : XiphosTypes} {M qH qD : ℕ}
     {qRO : XiphosOracleId → ℕ} {qD' : ℕ} {δ γ ε_aead : ℝ≥0∞}
     (hqRO : ∀ i, qRO i ≤ qH) (hqD : qD' ≤ qD)
-    (hSeed : Fintype.card T.Seed = 2 ^ 256)
-    (hMsg : Fintype.card T.Msg = 2 ^ 256)
-    (hSS : Fintype.card T.SharedSecret = 2 ^ 256)
-    (hPkh : Fintype.card T.PkHash = 2 ^ 256)
+    (hSeed : Fintype.card T.Seed = 2 ^ 256) (hMsg : Fintype.card T.Msg = 2 ^ 256)
+    (hSS : Fintype.card T.SharedSecret = 2 ^ 256) (hPkh : Fintype.card T.PkHash = 2 ^ 256)
     (hCth : Fintype.card T.CtHash = 2 ^ 256) :
-    let u12 : ℝ≥0∞ :=
-      (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
-      (qRO .H_FO : ℝ≥0∞) * δ +
-      (qD' : ℝ≥0∞) * (ε_aead +
-        ((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
-        ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
-        (qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)
     2 * (((qRO .H_div + qD' + qRO .H_fb : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
-      δ +
-      (qD' : ℝ≥0∞) * ε_aead +
-      8 * u12 +
+      δ + (qD' : ℝ≥0∞) * ε_aead + 8 * u12Err (T := T) M qRO qD' δ γ ε_aead +
       7 * (((qRO .H_FO + qRO .H_ss + qD' : ℕ) : ℝ≥0∞) / Fintype.card T.Msg) +
       7 * (((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
       7 * (((1 + qRO .H_pk + qD').choose 2 : ℕ) / Fintype.card T.PkHash +
         ((qRO .H_div + qD' : ℕ) : ℝ≥0∞) / Fintype.card T.Seed) +
       3 * (((1 + qRO .H_ct + qD').choose 2 : ℕ) / Fintype.card T.CtHash) +
-      8 * ((qD' : ℝ≥0∞) * γ) +
-      (qRO .H_FO : ℝ≥0∞) * γ +
+      8 * ((qD' : ℝ≥0∞) * γ) + (qRO .H_FO : ℝ≥0∞) * γ +
       13 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
       9 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash)) ≤
     2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * δ +
       ((76 * qH + 44 * qD + 16 * qD * (3 * qH + qD + M) +
         20 * (1 + qH + qD).choose 2 + 44 * M.choose 2 : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-      18 * (qD : ℝ≥0∞) * ε_aead +
-      (32 * (qD : ℝ≥0∞) + 2 * (qH : ℝ≥0∞)) * γ := by
-  intro u12
+      18 * (qD : ℝ≥0∞) * ε_aead + (32 * (qD : ℝ≥0∞) + 2 * (qH : ℝ≥0∞)) * γ := by
   have hS : (Fintype.card T.Seed : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by rw [hSeed]; norm_cast
   have hM : (Fintype.card T.Msg : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by rw [hMsg]; norm_cast
   have hK : (Fintype.card T.SharedSecret : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by rw [hSS]; norm_cast
   have hP : (Fintype.card T.PkHash : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by rw [hPkh]; norm_cast
   have hC : (Fintype.card T.CtHash : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by rw [hCth]; norm_cast
-  dsimp only [u12]
-  rw [hS, hM, hK, hP, hC]
+  dsimp only [u12Err]; rw [hS, hM, hK, hP, hC]
   have h1 := hqRO .H_div; have h2 := hqRO .H_ct; have h3 := hqRO .H_ss; have h4 := hqRO .H_fb
   have h5 := hqRO .H_pk; have h6 := hqRO .H_FO; have h7 := hqRO .H_KDF
-  have hchPk : (1 + qRO .H_pk + qD').choose 2 ≤ (1 + qH + qD).choose 2 :=
-    Nat.choose_le_choose 2 (by omega)
-  have hchCt : (1 + qRO .H_ct + qD').choose 2 ≤ (1 + qH + qD).choose 2 :=
-    Nat.choose_le_choose 2 (by omega)
+  have hchPk := Nat.choose_le_choose 2 (show 1 + qRO .H_pk + qD' ≤ 1 + qH + qD by omega)
+  have hchCt := Nat.choose_le_choose 2 (show 1 + qRO .H_ct + qD' ≤ 1 + qH + qD by omega)
   have hsum1 : qRO .H_div + qD' + qRO .H_fb ≤ 2 * qH + qD := by omega
   have hsum2 : qRO .H_FO + qRO .H_ss + qD' ≤ 2 * qH + qD := by omega
   have hsum3 : qRO .H_KDF + qD' ≤ qH + qD := by omega
@@ -5707,12 +4537,13 @@ private theorem unified_tail_mono {T : XiphosTypes} {M qH qD : ℕ}
       ε_aead + ((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
         ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
         (qRO .H_FO : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ ≤
-      ε_aead + ((3 * qH + qD + M : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ := by
-    calc _ = ε_aead + (((qRO .H_KDF + qD') + (M + qRO .H_pk) + qRO .H_FO : ℕ) : ℝ≥0∞) /
-              ((2 : ℝ≥0∞) ^ 256) + γ := by simp only [Nat.cast_add, ENNReal.add_div]; ac_rfl
-      _ ≤ _ := add_le_add_left (add_le_add_right (ENNReal.div_le_div_right (by
-            exact_mod_cast (by omega : (qRO .H_KDF + qD') + (M + qRO .H_pk) + qRO .H_FO ≤ 3 * qH + qD + M)) _) _) _
-  calc _ ≤ 2 * (((2 * qH + qD : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
+      ε_aead + ((3 * qH + qD + M : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ :=
+    (show _ = ε_aead + (((qRO .H_KDF + qD') + (M + qRO .H_pk) + qRO .H_FO : ℕ) : ℝ≥0∞) /
+        ((2 : ℝ≥0∞) ^ 256) + γ by simp only [Nat.cast_add, ENNReal.add_div]; ac_rfl).le.trans
+      (add_le_add_left (add_le_add_right (ENNReal.div_le_div_right (by
+        exact_mod_cast (by omega : (qRO .H_KDF + qD') + (M + qRO .H_pk) + qRO .H_FO ≤
+          3 * qH + qD + M)) _) _) _)
+  refine (show _ ≤ 2 * (((2 * qH + qD : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
         δ + (qD : ℝ≥0∞) * ε_aead +
         8 * ((qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + (qH : ℝ≥0∞) * δ +
           (qD : ℝ≥0∞) * (ε_aead + ((3 * qH + qD + M : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ)) +
@@ -5723,8 +4554,9 @@ private theorem unified_tail_mono {T : XiphosTypes} {M qH qD : ℕ}
         3 * (((1 + qH + qD).choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256)) +
         8 * ((qD : ℝ≥0∞) * γ) + (qH : ℝ≥0∞) * γ +
         13 * ((M.choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256)) +
-        9 * ((M.choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256))) := by gcongr
-    _ = _ := by simp only [div_eq_mul_inv, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]; ring
+        9 * ((M.choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256))) by gcongr).trans_eq ?_
+  generalize ((2 : ℝ≥0∞) ^ 256)⁻¹ = inv
+  simp only [div_eq_mul_inv, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]; ring
 
 private theorem unified_rom_capstone_of
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag (10 ^ 6))
@@ -5772,12 +4604,17 @@ private theorem unified_rom_capstone_of
         (32 * (qD : ℝ≥0∞) + 2 * (qH : ℝ≥0∞)) * γ)
     pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound ∧
       (guessBitGame (unifiedGame0Dist ucfg A)) true ≤ (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * totalBound := by
-  intro totalBound
-  have hmain : pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound :=
-    (xiphos_unified_rom_ind_cca2_u12_prob_le ucfg hderivePkInj hDFR hSpread hAead A).trans
-      (add_le_add le_rfl (unified_tail_mono hqRO hqD hSeed hMsg hSS hPkh hCth))
-  exact ⟨hmain, (guessBitGame_le_half_add_half_pmfDist (unifiedGame0Dist ucfg A)).trans
-    (add_le_add le_rfl (mul_le_mul_right hmain _))⟩
+  have hmain := (xiphos_unified_rom_ind_cca2_u12_prob_le ucfg hderivePkInj hDFR hSpread hAead A).trans
+    (add_le_add le_rfl (unified_tail_mono hqRO hqD hSeed hMsg hSS hPkh hCth))
+  have heq : (guessBitGame (unifiedGame0Dist ucfg A)) true =
+      ((uniform Bool).bind fun b =>
+        (if b then unifiedGame0Dist ucfg A true else unifiedGame0Dist ucfg A false).map
+          fun b' => decide (b' = b)) true := by
+    dsimp only [guessBitGame]; congr 2; funext b; cases b <;> rfl
+  exact ⟨hmain, by
+    rw [heq]
+    exact (guessBit_le_half_add_half_pmfDist _ _).trans
+      (add_le_add le_rfl (mul_le_mul_right hmain _))⟩
 
 /-- **Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
 Single-adversary end-to-end Game `0 → 1 → 2 → 3 → 4` theorem at Xiphos-768 literals (`768,000,000`
@@ -5788,10 +4625,8 @@ theorem xiphos768_unified_rom_capstone
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag (10 ^ 6))
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
     {γ ε_aead : ℝ≥0∞}
-    (hSeed : Fintype.card T.Seed = 2 ^ 256)
-    (hMsg : Fintype.card T.Msg = 2 ^ 256)
-    (hSS : Fintype.card T.SharedSecret = 2 ^ 256)
-    (hPkh : Fintype.card T.PkHash = 2 ^ 256)
+    (hSeed : Fintype.card T.Seed = 2 ^ 256) (hMsg : Fintype.card T.Msg = 2 ^ 256)
+    (hSS : Fintype.card T.SharedSecret = 2 ^ 256) (hPkh : Fintype.card T.PkHash = 2 ^ 256)
     (hCth : Fintype.card T.CtHash = 2 ^ 256)
     (hDFR : ∀ (s : T.SecretVec) (rho : T.Seed) (m : T.Msg),
       (uniform T.FoRand).toOuterMeasure
@@ -5842,9 +4677,9 @@ theorem xiphos768_unified_rom_capstone
           ((76 * 2 ^ 64 + 44 * 2 ^ 40 + 16 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) +
             20 * (1 + 2 ^ 64 + 2 ^ 40).choose 2 + 44 * (10 ^ 6).choose 2 : ℕ) : ℝ≥0∞) /
               ((2 : ℝ≥0∞) ^ 256) ≤
-        ((2 : ℝ≥0∞) ^ 66)⁻¹) := by
-  have hb := unified_rom_capstone_of ucfg hderivePkInj hSeed hMsg hSS hPkh hCth hDFR hSpread hAead A hqRO hqD
-  exact ⟨xiphos768_unified_samples_eq, hb.1, hb.2,
+        ((2 : ℝ≥0∞) ^ 66)⁻¹) :=
+  let hb := unified_rom_capstone_of ucfg hderivePkInj hSeed hMsg hSS hPkh hCth hDFR hSpread hAead A hqRO hqD
+  ⟨xiphos768_unified_samples_eq, hb.1, hb.2,
     unified_rom_plus_dfr_le (by norm_num) (by norm_num),
     unified_rom_plus_dfr_le (by norm_num) (by norm_num)⟩
 
@@ -5856,10 +4691,8 @@ theorem xiphos1024_unified_rom_capstone
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag (10 ^ 6))
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
     {γ ε_aead : ℝ≥0∞}
-    (hSeed : Fintype.card T.Seed = 2 ^ 256)
-    (hMsg : Fintype.card T.Msg = 2 ^ 256)
-    (hSS : Fintype.card T.SharedSecret = 2 ^ 256)
-    (hPkh : Fintype.card T.PkHash = 2 ^ 256)
+    (hSeed : Fintype.card T.Seed = 2 ^ 256) (hMsg : Fintype.card T.Msg = 2 ^ 256)
+    (hSS : Fintype.card T.SharedSecret = 2 ^ 256) (hPkh : Fintype.card T.PkHash = 2 ^ 256)
     (hCth : Fintype.card T.CtHash = 2 ^ 256)
     (hDFR : ∀ (s : T.SecretVec) (rho : T.Seed) (m : T.Msg),
       (uniform T.FoRand).toOuterMeasure
@@ -5910,9 +4743,9 @@ theorem xiphos1024_unified_rom_capstone
           ((76 * 2 ^ 64 + 44 * 2 ^ 40 + 16 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) +
             20 * (1 + 2 ^ 64 + 2 ^ 40).choose 2 + 44 * (10 ^ 6).choose 2 : ℕ) : ℝ≥0∞) /
               ((2 : ℝ≥0∞) ^ 256) ≤
-        ((2 : ℝ≥0∞) ^ 95)⁻¹) := by
-  have hb := unified_rom_capstone_of ucfg hderivePkInj hSeed hMsg hSS hPkh hCth hDFR hSpread hAead A hqRO hqD
-  exact ⟨xiphos1024_unified_samples_eq, hb.1, hb.2,
+        ((2 : ℝ≥0∞) ^ 95)⁻¹) :=
+  let hb := unified_rom_capstone_of ucfg hderivePkInj hSeed hMsg hSS hPkh hCth hDFR hSpread hAead A hqRO hqD
+  ⟨xiphos1024_unified_samples_eq, hb.1, hb.2,
     unified_rom_plus_dfr_le (by norm_num) (by norm_num),
     unified_rom_plus_dfr_le (by norm_num) (by norm_num)⟩
 
