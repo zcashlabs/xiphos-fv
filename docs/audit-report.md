@@ -1,8 +1,8 @@
-# Xiphos Formal Verification Audit Report (Wave 1 + Wave 2 + Wave 3)
+# Xiphos Formal Verification Audit Report (Wave 1 + Wave 2 + Wave 3 + Wave 4A)
 
-**Commit audited:** `fe4b6937ca040fb7e91e69c096b84149372e3da4` (integrating all 4 new Wave 3 Lean modules and `scripts/check_rust_vectors.py` on top of Wave 2 baseline `bc35531` and Wave 1 baseline `c5ef4ab`, plus uncommitted release files `LICENSE-MIT`, `LICENSE-APACHE`, minimal `README.md`, and updated `docs/xiphos-security-analysis.md` from swarm message `#60` verified against `fe4b693`; upstream draft spec pinned to `zcash/zips` PR #1499 commit `b31d2534e9d2c3deb490affe4e124398962ae8bf`, `docs/draft-str4d-xiphos.md`, `docs/draft-str4d-full-pq-privacy.md`, and `ref/xiphos-zcash-prototype/` commit `e990d6431d3440000370705faacd64a818bf05f7`).
+**Latest branch audited:** `helium-elegance` (Wave 4A elegance & simplification pass on top of base commit `82374de`; Wave 3 baseline `fe4b6937ca040fb7e91e69c096b84149372e3da4` integrating all 4 Wave 3 Lean modules and `scripts/check_rust_vectors.py` on top of Wave 2 baseline `bc35531` and Wave 1 baseline `c5ef4ab`; upstream draft spec pinned to `zcash/zips` PR #1499 commit `b31d2534e9d2c3deb490affe4e124398962ae8bf`, `docs/draft-str4d-xiphos.md`, `docs/draft-str4d-full-pq-privacy.md`, and `ref/xiphos-zcash-prototype/` commit `e990d6431d3440000370705faacd64a818bf05f7`).
 
-**Lead verdict:** **Spec incomplete (and wrong in one encoding-rejection claim, machine-checked in Lean); prototype implementation faithful on Xiphos-768 KEM but diverges on draft note-closure constant-time requirements and omits Sapling; Lean formalization (42 default-target modules / 38 non-test modules / 37,949 LOC / 1,053 theorems) faithfully models Xiphos, Kopis PKE, bit-packing serialization, Kopis-to-Xiphos/MLWR bridge, CBD min-entropy/spread, discrete Chernoff/MGF CBD DFR bounds under the explicit independent-uniform rounding-error model, bit-exact Rust differential vectors, Batch, U-12, unified single-adversary classical-ROM IND-CCA2+U-12, and interactive 7-oracle Hilbert-space QROM (O2H, Zhandry/CFHL21/DFMS22 compressed oracle, deferred-measurement purification, single/two-oracle folding, adaptive `q_D`-round classical-oracle telescoping, HHM22+DFMS22 Closure-FO) with explicit residual and Hop 1→2 bridge boundaries; `docs/xiphos-security-analysis.md` matches all cited Lean declarations (80 fully-qualified `Xiphos.*` / 220 total resolved declarations) with zero overclaiming, `README.md` meets the minimal zero-claims release format, and `LICENSE-MIT` / `LICENSE-APACHE` provide clean dual licensing; trusted base fully disclosed (standard Lean axioms only, 493 direct TrustBoundary pins, 152/152 endpoints pinned, 0 `sorry`, 0 bespoke `axiom`, 0 `native_decide` in library proofs, 0 `@[csimp]`).**
+**Lead verdict:** **Spec incomplete (and wrong in one encoding-rejection claim, machine-checked in Lean); prototype implementation faithful on Xiphos-768 KEM but diverges on draft note-closure constant-time requirements and omits Sapling; Lean formalization (42 default-target modules / 38 non-test modules / 29,194 LOC after Wave 4A vs. 37,913 LOC at `82374de`, −23.0% / 1,088 theorems & lemmas / 813 defs & structures) faithfully models Xiphos, Kopis PKE, bit-packing serialization, Kopis-to-Xiphos/MLWR bridge, CBD min-entropy/spread, discrete Chernoff/MGF CBD DFR bounds under the explicit independent-uniform rounding-error model, bit-exact Rust differential vectors, Batch, U-12, unified single-adversary classical-ROM IND-CCA2+U-12, and interactive 7-oracle Hilbert-space QROM (O2H, Zhandry/CFHL21/DFMS22 compressed oracle, deferred-measurement purification, unified `OracleRouter` single/two-oracle folding, adaptive `q_D`-round classical-oracle telescoping, HHM22+DFMS22 Closure-FO) with explicit residual and Hop 1→2 bridge boundaries; `docs/xiphos-security-analysis.md` matches all 80 cited `Xiphos.*` declarations with zero overclaiming; trusted base fully disclosed (standard Lean axioms only, 493 direct TrustBoundary pins unchanged, 0 pruned, 152/152 endpoints pinned, 0 `sorry`, 0 bespoke `axiom`, 0 `native_decide` in library proofs, 0 `@[csimp]`, 6/6 CI gates passing, 39/39 cumulative mutation tests caught including 15/15 fresh Wave 4A tests, and 0 missing public docstrings — including all 493 pinned declarations; 80 private helpers remain without immediately preceding docstrings, noted in Section 6.5).**
 
 **Tag counts (spec wrong vs. spec incomplete kept separate):**
 - `Spec wrong, implementation follows it`: **0**
@@ -178,3 +178,123 @@ Remaining open formalization gaps:
 - Concrete Rust test execution (`cargo test`, `make ct`, `make bench`) and vendored `kopis` AVX2/NEON assembly backends were inspected statically in source/measurements (and cross-checked via `scripts/check_rust_vectors.py` against `vectors/xiphos768.json` and `vendor/kopis/src/`) rather than re-executed under Cargo/Valgrind in this environment.
 - External C2SP `kopis@v1.0.0` specification text was cross-checked via the vendored `ref/xiphos-zcash-prototype/vendor/kopis/` implementation and comments rather than fetched over the network.
 - Independent cryptanalytic hardness of Multi-Sample Decision-MLWR at `768,000,000` / `1,024,000,000` samples, Multi-Key Non-Generic Find-Failing-Plaintext (`M-FFP-NG`), fixed-matrix Kopis ciphertext `γ`-spreadness, and lattice-correlated Kopis rounding-error DFR convolution (`2⁻¹³⁶` / `2⁻¹⁶⁵`) are external computational/statistical assumptions outside the Lean proof.
+
+---
+
+## 6. Wave 4A Elegance & Simplification Audit (`helium-elegance`, base `82374de`)
+
+Independent verification across all 5 refactoring lanes (`elegance-core-fixtures`, `elegance-kopis`, `elegance-rom`, `elegance-qrom-core`, `elegance-qrom-xiphos`) with zero edits made by the auditor to any `.lean` file, `Xiphos.lean`, `Xiphos/TrustBoundary.lean`, or `README.md`.
+
+### 6.1 CI & Differential Gates (Re-run on `helium-elegance`)
+
+| Gate | Command | Result |
+|---|---|---|
+| Default-target build | `lake build --wfail` (`Xiphos`, `MetaCheck`, `CensusCheck`) | **PASS** (3,092 jobs, 0 warnings, 0 errors; **1.58s** warm / **9.59s** incremental after refactor) |
+| Endpoint census | `./scripts/check_endpoint_census.sh` | **PASS** (`endpoint census: 152 endpoint declaration(s), all pinned.`) |
+| `@[csimp]` census | `./scripts/check_csimp_census.sh` | **PASS** (`csimp census: 0 csimp declaration(s), all covered.`) |
+| No umbrella imports | `./scripts/check_no_umbrella_imports.sh` | **PASS** (0 violations) |
+| Build coverage | `./scripts/check_build_coverage.sh` | **PASS** (`3 target(s)` agree with CI; `42 module(s), all covered by the default targets.`) |
+| Rust differential vectors | `python3 scripts/check_rust_vectors.py --require-ref` | **PASS** (`vectors/xiphos768.json` SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`, 10 pks & 20 cts round-tripped, `vendor/kopis/src/{consts,pke,ser}.rs` matched) |
+
+### 6.2 Before vs. After LOC & Declaration Metrics (Base `82374de` → `helium-elegance`)
+
+All 31 modified files (`git diff --stat 82374de -- Xiphos/`: **+8,584 / −17,303**, net **−8,719 LOC**):
+
+| File | Lane | Before (`82374de`) | After | Delta | Cut % | Thm/Lem | Def/Struct |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `Xiphos/Params.lean` | core-fixtures | 480 | 277 | −203 | −42.3% | 35 → 35 | 37 → 37 |
+| `Xiphos/Spec.lean` | core-fixtures | 606 | 377 | −229 | −37.8% | 19 → 19 | 26 → 26 |
+| `Xiphos/Batch.lean` | core-fixtures | 372 | 243 | −129 | −34.7% | 9 → 9 | 15 → 15 |
+| `Xiphos/U12.lean` | core-fixtures | 438 | 264 | −174 | −39.7% | 10 → 11 | 11 → 11 |
+| `Xiphos/Fixtures/Vectors.lean` | core-fixtures | 533 | 315 | −218 | −40.9% | 12 → 12 | 53 → 14 |
+| `Xiphos/Fixtures/RustVectors.lean` | core-fixtures | 1,284 | 775 | −509 | −39.6% | 36 → 34 | 64 → 64 |
+| `Xiphos/Kopis/Ring.lean` | kopis | 1,015 | 771 | −244 | −24.0% | 55 → 56 | 53 → 53 |
+| `Xiphos/Kopis/PKE.lean` | kopis | 421 | 301 | −120 | −28.5% | 13 → 13 | 12 → 12 |
+| `Xiphos/Kopis/Serialize.lean` | kopis | 883 | 521 | −362 | −41.0% | 42 → 46 | 27 → 27 |
+| `Xiphos/Kopis/Spread.lean` | kopis | 739 | 531 | −208 | −28.1% | 40 → 38 | 22 → 22 |
+| `Xiphos/Kopis/DFR.lean` | kopis | 1,682 | 1,068 | −614 | −36.5% | 67 → 67 | 24 → 24 |
+| `Xiphos/Kopis/Bridge.lean` | kopis | 582 | 397 | −185 | −31.8% | 17 → 14 | 15 → 15 |
+| `Xiphos/Security/Model.lean` | rom | 547 | 906 | +359 | +65.6% | 4 → 26 | 52 → 52 |
+| `Xiphos/Security/Game01.lean` | rom | 638 | 345 | −293 | −45.9% | 16 → 12 | 6 → 6 |
+| `Xiphos/Security/Game12.lean` | rom | 2,638 | 2,191 | −447 | −16.9% | 40 → 35 | 24 → 26 |
+| `Xiphos/Security/MLWR.lean` | rom | 928 | 918 | −10 | −1.1% | 29 → 34 | 25 → 25 |
+| `Xiphos/Security/Game234.lean` | rom | 1,400 | 1,009 | −391 | −27.9% | 19 → 18 | 31 → 31 |
+| `Xiphos/Security/Unlinkability.lean` | rom | 552 | 529 | −23 | −4.2% | 12 → 11 | 14 → 14 |
+| `Xiphos/Security/UnifiedROM.lean` | rom | 6,323 | 5,921 | −402 | −6.4% | 85 → 86 | 48 → 49 |
+| `Xiphos/Security/QROMBounds.lean` | rom | 335 | 208 | −127 | −37.9% | 14 → 17 | 0 → 0 |
+| `Xiphos/Capstones.lean` | rom | 756 | 728 | −28 | −3.7% | 24 → 27 | 0 → 0 |
+| `Xiphos/QROM/Hilbert.lean` | qrom-core | 357 | 275 | −82 | −23.0% | 26 → 26 | 6 → 6 |
+| `Xiphos/QROM/Oracle.lean` | qrom-core | 496 | 415 | −81 | −16.3% | 35 → 38 | 13 → 14 |
+| `Xiphos/QROM/O2H.lean` | qrom-core | 985 | 717 | −268 | −27.2% | 47 → 46 | 13 → 13 |
+| `Xiphos/QROM/WalshHadamard.lean` | qrom-core | 472 | 332 | −140 | −29.7% | 35 → 34 | 9 → 9 |
+| `Xiphos/QROM/CompressedOracle.lean` | qrom-core | 2,814 | 1,950 | −864 | −30.7% | 102 → 111 | 46 → 46 |
+| `Xiphos/QROM/FailingGracefully.lean` | qrom-xiphos | 970 | 749 | −221 | −22.8% | 24 → 24 | 18 → 18 |
+| `Xiphos/QROM/XiphosQROM.lean` | qrom-xiphos | 783 | 572 | −211 | −26.9% | 14 → 14 | 7 → 7 |
+| `Xiphos/QROM/MultiOracle.lean` | qrom-xiphos | 3,125 | 2,031 | −1,094 | −35.0% | 109 → 105 | 77 → 77 |
+| `Xiphos/QROM/InteractiveQROM.lean` | qrom-xiphos | 2,281 | 1,300 | −981 | −43.0% | 25 → 31 | 46 → 46 |
+| `Xiphos/QROM/Capstones.lean` | qrom-xiphos | 616 | 396 | −220 | −35.7% | 19 → 20 | 1 → 1 |
+| **31 modified files total** | — | **36,051** | **27,332** | **−8,719** | **−24.2%** | — | — |
+| **Non-test `Xiphos/` (excl. `Meta/Tests`)** | — | **37,913** | **29,194** | **−8,719** | **−23.0%** | **1,053 → 1,088** | **848 → 813** |
+| **All 41 `Xiphos/**/*.lean` files** | — | **38,491** | **29,772** | **−8,719** | **−22.7%** | **1,079 → 1,114** | **867 → 832** |
+
+Unchanged files (10): `Xiphos/TrustBoundary.lean` (568L), `Xiphos/CensusCheck.lean` (5L), `Xiphos/Oracle/Comp.lean` (220L), `Xiphos/Oracle/Random.lean` (425L), `Xiphos/Meta/{AxiomCheck,EndpointCensus}.lean` (513L, 131L), `Xiphos/Meta/Tests/*.lean` (578L total).
+
+**Why reduction landed at −23.0% (−8,719 LOC) vs. the 50%–65% stretch target:** All 5 lanes prioritized preserving 100% of `TrustBoundary.lean` pins (0 pruned), cross-lane public APIs, readable proof structure (zero code-golfing), and zero theorem-strength regressions. Reaching 50%–65% would require pruning superseded Wave 1 wrappers in `Capstones.lean` (with corresponding `TrustBoundary.lean` pin removals) and structurally rewriting the largest remaining indivisible ROM proofs listed below for Wave 4B awareness:
+
+- `Xiphos/Security/UnifiedROM.lean` (5,921L): `skipChalFo_vs_game1_on_pubLog_le` (438L), `unified_hop123_le` (381L), `guardCtStar_game1_fixed_le` (285L), `unified_prHitRe_le` (253L), `game3_guarded_to_unguarded_fixed_le` (203L).
+- `Xiphos/Security/Game12.lean` (2,191L): `game12_fixed_seed_ind` (435L), `decapU12Game1Comp_unmatched_prob_le` (158L), `game12_hop_prob_le` (150L), `compileCcaGame2_div_count_le` (124L).
+- `Xiphos/QROM/MultiOracle.lean` (2,031L): `purifiedStateAt_eq_branchState` (77L), `twoOracleRouter` (61L), `runSeqAux_conjUnitary` (57L).
+- `Xiphos/QROM/CompressedOracle.lean` (1,950L): `norm_comm_dbPropProj_compO_le` (103L), `online_extract_error_bound` (76L), `commutator_collision_bound` (58L).
+
+### 6.3 `TrustBoundary.lean` Pin Accounting (`fv-preflight` §1.5)
+
+- **Deleted / pruned pins:** **0** (`git diff 82374de -- Xiphos/TrustBoundary.lean Xiphos.lean` is completely empty).
+- **Total direct pins:** **493** (`326 assert_axioms` + `167 assert_computable`, **0 `+native`**), covering **152/152** semantic endpoints.
+
+| Category | Count at `82374de` | Pruned | Added | Count on `helium-elegance` |
+|---|---:|---:|---:|---:|
+| `assert_axioms` | 326 | 0 | 0 | 326 |
+| `assert_computable` | 167 | 0 | 0 | 167 |
+| `+native(...)` | 0 | 0 | 0 | 0 |
+| **Total direct pins** | **493** | **0** | **0** | **493** |
+
+### 6.4 Theorem-Strength Regression & Forbidden-Token Audit
+
+- **Signature & statement parity vs. `82374de`:**
+  - All 18 non-QROM modified files: **100% byte-identical** pinned signatures.
+  - 80 QROM pins had source-text signature diffs strictly from `section`/`variable` factoring (plus one parameter reorder in `xiphos_interactive_qrom_ind_cca2_u12_prob_le`: `InteractiveClosureFoBridge E A Z_ffp` vs. `Z_ffp E A`). All core IND-CCA2, zero-`s`, unlinkability, O2H, compressed-oracle, and Closure-FO conclusions verified identical with zero spurious `section` hypotheses (`#check` confirmed on `xiphos768_interactive_qrom_capstone` and `qrom_ind_cca2_u12_prob_le`).
+  - All 80 backticked `Xiphos.*` declaration references in `docs/xiphos-security-analysis.md` elaborate cleanly against `import Xiphos`. (The 7 remaining `Xiphos.*` tokens are module names such as `Xiphos.Batch`.)
+- **Forbidden-token sweep across 33 core library files (code-only, comments stripped; excl. `Meta/`, `TrustBoundary.lean`, `CensusCheck.lean`):** **0 hits** for `sorry`, `admit`, `axiom`, `native_decide`, `@[csimp]`, `@[extern]`, `@[implemented_by]`, `unsafe`, `partial`, `opaque`, `set_option linter.*`, `maxHeartbeats`, and umbrella imports (`import Mathlib` / `import Mathlib.Tactic`). **0** structure field defaults.
+
+### 6.5 `proof-comment-style` & Docstring Audit (`fv-preflight` §5)
+
+- **Mechanical red-flag grep:** 0 hits for `§[0-9]`, `Step [0-9]`, stale process prose, unspaced em-dashes, and `Fiat-Shamir` (incl. 0 hits on all 7 docstring-polished files); 1 benign match for `Hop 1 → 2 bridge` (`Xiphos/QROM/InteractiveQROM.lean:611`).
+- **Public docstrings: CLOSED (0 missing across all 33 core library files).** Following the initial audit finding (152 public + 80 private missing), `elegance-kopis` (+101 lines) and `elegance-qrom-xiphos` (+69 lines) restored concise 1-line `proof-comment-style` docstrings on every missing public declaration (including all 24 previously missing `TrustBoundary.lean`-pinned declarations), confirmed via re-sweep and 6/6 CI gates.
+- **Remaining private helpers without immediately preceding docstrings (80 total, 0 public):**
+  - `elegance-core-fixtures`: **0** missing.
+  - `elegance-rom`: **17** private (`Capstones` 2, `Game12` 9, `QROMBounds` 2, `UnifiedROM` 4).
+  - `elegance-qrom-core`: **29** private (`CompressedOracle` 25, `O2H` 1, `Oracle` 3).
+  - `elegance-qrom-xiphos`: **11** private (`Capstones` 2, `InteractiveQROM` 4, `MultiOracle` 5).
+  - `elegance-kopis`: **23** private (`DFR` 14, `Serialize` 9).
+
+### 6.6 Wave 4A Read-Only Scratch Mutation Test Log (15/15 Caught; 39/39 Cumulative)
+
+All 15 mutations were executed read-only via `lake env lean --stdin` (zero working-tree edits or reverts needed):
+
+| ID | Lane | File | Mutation | Result |
+|---|---|---|---|---|
+| M01 | core-fixtures | `Xiphos/Params.lean` | `DOMSEP_DIVERSIFY` `0x51` → `0x04` (collides with `DOMSEP_PKHASH`) | **CAUGHT** (`decide` failure) |
+| M02 | core-fixtures | `Xiphos/Spec.lean` | Drop `ctEq P ct cprime` check in `XiphosDecapTrace` | **CAUGHT** (`change` tactic failed) |
+| M03 | core-fixtures | `Xiphos/U12.lean` | Map `.botStage1` → `.botStage2` in `DeferredOrderStage2` | **CAUGHT** (unsolved goals) |
+| M04 | core-fixtures | `Xiphos/Fixtures/RustVectors.lean` | Flip `keygen0PkPrefix8Coeffs` `39` → `38` | **CAUGHT** (`rfl` failure) |
+| M05 | kopis | `Xiphos/Kopis/PKE.lean` | Sign flip `-` → `+` in `pkeDecrypt` | **CAUGHT** (type mismatch) |
+| M06 | kopis | `Xiphos/Kopis/Serialize.lean` | Group stride `idx.val / 5` → `idx.val / 4` in `serializeElem10` | **CAUGHT** (`omega` failure) |
+| M07 | kopis | `Xiphos/Kopis/DFR.lean` | Drop 256 union factor `(2^131)⁻¹` → `(2^139)⁻¹` | **CAUGHT** (proof failure) |
+| M08 | kopis | `Xiphos/Kopis/DFR.lean` | Tighten Kopis-1024 MGF `10601/10000` → `10599/10000` | **CAUGHT** (unsolved goals) |
+| M09 | rom | `Xiphos/Capstones.lean` | Tighten Xiphos-768 finite security `(2^86)⁻¹` → `(2^90)⁻¹` | **CAUGHT** (unsolved goals) |
+| M10 | rom | `Xiphos/Security/Game01.lean` | Drop `q .H_div` from `game01_hop_prob_le` | **CAUGHT** (unsolved goals) |
+| M11 | rom | `Xiphos/Security/UnifiedROM.lean` | Replace `aeadIntCtxtAdvantage ...` with `0` in `unified_hop123_le` | **CAUGHT** (unsolved goals) |
+| M12 | qrom-core | `Xiphos/QROM/O2H.lean` | Drop factor `2` in `semiclassical_o2h_prob_le` | **CAUGHT** (`linarith` failure) |
+| M13 | qrom-core | `Xiphos/QROM/CompressedOracle.lean` | Halve `8 * q^3` → `4 * q^3` in `qrom_collision_prob_le` | **CAUGHT** (unsolved goals) |
+| M14 | qrom-xiphos | `Xiphos/QROM/MultiOracle.lean` | Off-by-one `k.val < r.val` → `k.val ≤ r.val` in `hybridClassicalOracle` | **CAUGHT** (unsolved goals) |
+| M15 | qrom-xiphos | `Xiphos/QROM/InteractiveQROM.lean` | Zero out `2 * ε_ik` in `xiphos768_interactive_qrom_capstone` | **CAUGHT** (`linarith` failure) |

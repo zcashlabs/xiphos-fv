@@ -258,32 +258,10 @@ theorem game23ExtractMessages_length_le {T : XiphosTypes}
   | nil => simp [game23ExtractMessages, OracleSpec.Log.count]
   | cons e log ih =>
     obtain ⟨⟨i, t⟩, r⟩ := e
-    cases i
-    · simp only [List.keys_cons, game23ExtractMessages, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractMessages, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · rcases t with ⟨m, cth⟩
+    cases i <;> (try rcases t with ⟨_, _⟩) <;>
       simp only [List.keys_cons, game23ExtractMessages, List.filterMap_cons, List.length_cons,
         OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, decide_true,
-        ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractMessages, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractMessages, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · rcases t with ⟨m, pkh⟩
-      simp only [List.keys_cons, game23ExtractMessages, List.filterMap_cons, List.length_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, decide_true,
-        ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractMessages, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
+        ↓reduceIte] at ih ⊢ <;> omega
 
 /-- The number of candidate shared secrets extracted from `log.keys` is at most
 `log.count .H_KDF`. -/
@@ -294,31 +272,12 @@ theorem game23ExtractKdfSeeds_length_le {T : XiphosTypes}
   | nil => simp [game23ExtractKdfSeeds, OracleSpec.Log.count]
   | cons e log ih =>
     obtain ⟨⟨i, t⟩, r⟩ := e
-    cases i
-    · simp only [List.keys_cons, game23ExtractKdfSeeds, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractKdfSeeds, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractKdfSeeds, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractKdfSeeds, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractKdfSeeds, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · simp only [List.keys_cons, game23ExtractKdfSeeds, List.filterMap_cons,
-        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, ↓reduceIte] at ih ⊢
-      omega
-    · rcases t with ⟨ec, ep, ss⟩
+    cases i <;> (try rcases t with ⟨_, _, _⟩) <;>
       simp only [List.keys_cons, game23ExtractKdfSeeds, List.filterMap_cons, List.length_cons,
-        OracleSpec.Log.count, List.countP_cons, decide_true, ↓reduceIte] at ih ⊢
-      omega
+        OracleSpec.Log.count, List.countP_cons, reduceCtorEq, decide_false, decide_true,
+        ↓reduceIte] at ih ⊢ <;> omega
 
-/-! ## General `runRandom` identical-until-bad and log-growth lemmas -/
+/-! ## Reusable `runRandom` identical-until-bad and log-growth lemmas -/
 
 section RunRandomLemmas
 
@@ -329,126 +288,30 @@ variable {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
 /-- Entries already in the initial log remain in every final log in the support of `runRandom`. -/
 theorem mem_log_of_mem_support_runRandom {α : Type*} {A : MultiOracleComp spec α}
     {log log' : spec.Log} {a : α} (h : (a, log') ∈ (A.runRandom log).support) :
-    ∀ e ∈ log, e ∈ log' := by
-  induction A generalizing log with
-  | pure b =>
-    obtain ⟨_, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    exact fun _ he => he
-  | query i t k ih =>
-    rw [MultiOracleComp.runRandom] at h
-    split at h
-    · exact ih _ h
-    · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      intro e he
-      exact ih r hr e (List.mem_cons_of_mem _ he)
+    ∀ e ∈ log, e ∈ log' := fun _ he => runRandom_log_subset h he
 
 /-- A run with budget `q` increases `log.count i` by at most `q i` on every support outcome. -/
 theorem log_count_le_of_mem_support_runRandom {α : Type*} {A : MultiOracleComp spec α}
     {q : ι → ℕ} (hq : A.QueryBound q) {log log' : spec.Log} {a : α}
     (h : (a, log') ∈ (A.runRandom log).support) (i : ι) :
-    log'.count i ≤ log.count i + q i := by
-  induction hq generalizing log with
-  | pure b q =>
-    obtain ⟨_, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    exact Nat.le_add_right _ _
-  | @query j t k q _ ih =>
-    rw [MultiOracleComp.runRandom] at h
-    split at h
-    · have hle := ih _ h
-      rcases eq_or_ne i j with rfl | hij
-      · rw [Function.update_self]; omega
-      · rw [Function.update_of_ne hij]; exact hle
-    · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      have hle := ih r hr
-      have hcons : OracleSpec.Log.count (⟨⟨j, t⟩, r⟩ :: log) i =
-          log.count i + if j = i then 1 else 0 := by
-        simp [OracleSpec.Log.count, List.countP_cons]
-      rw [hcons] at hle
-      rcases eq_or_ne i j with rfl | hij
-      · rw [Function.update_self]; simp only [↓reduceIte] at hle; omega
-      · rw [Function.update_of_ne hij]
-        simp only [hij.symm, ↓reduceIte, add_zero] at hle
-        exact hle
+    log'.count i ≤ log.count i + q i :=
+  runRandom_log_count_le hq h i
 
-/-- **Identical-until-bad for `runRandom` (reprogramming bound).** If two initial logs `log₁`
-and `log₂` agree on every query outside a secret set `S`, and `log₂` contains no key in `S`,
-then the Boolean output distributions of `A.runRandom log₁` and `A.runRandom log₂` differ by at
-most the probability that `A.runRandom log₂` logs a query in `S`. -/
+/-- **Identical-until-bad for `runRandom` (reprogramming bound).** Thin `pmfDist` corollary of
+`runRandom_identical_until_bad_le` (`Model.lean`). -/
 theorem runRandom_reprogram_dist_le (A : MultiOracleComp spec Bool)
     (S : Set spec.Query) (log₁ log₂ : spec.Log)
     (hagree : ∀ q, q ∉ S → log₁.dlookup q = log₂.dlookup q)
-    (hdisj : ∀ e ∈ log₂, e.1 ∉ S) :
+    (_hdisj : ∀ e ∈ log₂, e.1 ∉ S) :
     pmfDist ((A.runRandom log₁).map Prod.fst) ((A.runRandom log₂).map Prod.fst) ≤
       (A.runRandom log₂).toOuterMeasure {y | ∃ e ∈ y.2, e.1 ∈ S} := by
-  induction A generalizing log₁ log₂ with
-  | pure b =>
-    simp [MultiOracleComp.runRandom, PMF.pure_map, pmfDist_self]
-  | query i t k ih =>
-    by_cases hS : (⟨i, t⟩ : spec.Query) ∈ S
-    · -- `A` queries a point in `S`; since `log₂` has no key in `S`, `runRandom log₂` logs
-      -- `⟨i, t⟩` on every branch, so the hit event holds with probability `1`.
-      have hnone : log₂.dlookup ⟨i, t⟩ = none :=
-        List.dlookup_eq_none.mpr fun hmem => by
-          obtain ⟨r, hr⟩ := List.exists_of_mem_keys hmem
-          exact hdisj ⟨⟨i, t⟩, r⟩ hr hS
-      have hone : (MultiOracleComp.runRandom (.query i t k) log₂).toOuterMeasure
-          {y | ∃ e ∈ y.2, e.1 ∈ S} = 1 := by
-        rw [PMF.toOuterMeasure_apply_eq_one_iff]
-        rintro ⟨b, log'⟩ hsupp
-        rw [MultiOracleComp.runRandom, hnone] at hsupp
-        obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-        exact ⟨⟨⟨i, t⟩, r⟩, mem_log_of_mem_support_runRandom hr _ List.mem_cons_self, hS⟩
-      rw [hone]
-      exact pmfDist_le_one _ _
-    · -- `⟨i, t⟩ ∉ S`: both runs see the exact same lookup result.
-      have hl : log₁.dlookup ⟨i, t⟩ = log₂.dlookup ⟨i, t⟩ := hagree ⟨i, t⟩ hS
-      simp only [MultiOracleComp.runRandom, hl]
-      cases hlook : log₂.dlookup ⟨i, t⟩ with
-      | some r => exact ih r log₁ log₂ hagree hdisj
-      | none =>
-        have hagree' (r : spec.range i) :
-            ∀ q, q ∉ S →
-              (⟨⟨i, t⟩, r⟩ :: log₁).dlookup q = (⟨⟨i, t⟩, r⟩ :: log₂).dlookup q := by
-          intro q hq
-          by_cases hqt : q = ⟨i, t⟩
-          · subst hqt; simp [List.dlookup_cons_eq]
-          · rw [List.dlookup_cons_ne _ _ hqt, List.dlookup_cons_ne _ _ hqt]
-            exact hagree q hq
-        have hdisj' (r : spec.range i) :
-            ∀ e ∈ (⟨⟨i, t⟩, r⟩ :: log₂), e.1 ∉ S := by
-          intro e he
-          rcases List.mem_cons.mp he with rfl | he'
-          · exact hS
-          · exact hdisj e he'
-        have hstep (r : spec.range i) := ih r _ _ (hagree' r) (hdisj' r)
-        set U := uniform (spec.range i)
-        set p₁ : spec.range i → PMF Bool := fun r =>
-          ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₁)).map Prod.fst
-        set p₂ : spec.range i → PMF Bool := fun r =>
-          ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₂)).map Prod.fst
-        set bad : spec.range i → ℝ≥0∞ := fun r =>
-          ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₂)).toOuterMeasure {y | ∃ e ∈ y.2, e.1 ∈ S}
-        have hmap1 : (U.bind fun r => (k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₁)).map Prod.fst =
-            U.bind p₁ := PMF.map_bind ..
-        have hmap2 : (U.bind fun r => (k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₂)).map Prod.fst =
-            U.bind p₂ := PMF.map_bind ..
-        have hbad_eq :
-            (U.bind fun r => (k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₂)).toOuterMeasure
-              {y | ∃ e ∈ y.2, e.1 ∈ S} = ∑' r, U r * bad r :=
-          PMF.toOuterMeasure_bind_apply ..
-        rw [hmap1, hmap2, hbad_eq]
-        -- Both sides of `pmfDist (U.bind p₁) (U.bind p₂)` are bounded by `∑' r, U r * bad r`.
-        refine max_le ?_ ?_
-        · rw [tsub_le_iff_left, PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_add]
-          refine ENNReal.tsum_le_tsum fun r => ?_
-          rw [← mul_add]
-          gcongr
-          exact (le_add_pmfDist (p₁ r) (p₂ r)).trans (add_le_add_right (hstep r) _)
-        · rw [tsub_le_iff_left, PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_add]
-          refine ENNReal.tsum_le_tsum fun r => ?_
-          rw [← mul_add]
-          gcongr
-          exact (le_add_pmfDist_symm (p₁ r) (p₂ r)).trans (add_le_add_right (hstep r) _)
+  have h := runRandom_identical_until_bad_le (A := A) (K := S) hagree ({true} : Set Bool)
+  have hbad : (A.runRandom log₂).toOuterMeasure {y | ∃ x ∈ S, x ∈ y.2.keys} ≤
+      (A.runRandom log₂).toOuterMeasure {y | ∃ e ∈ y.2, e.1 ∈ S} :=
+    (A.runRandom log₂).toOuterMeasure.mono fun y ⟨x, hx, hm⟩ => by
+      obtain ⟨r, hr⟩ := List.exists_of_mem_keys hm
+      exact ⟨⟨x, r⟩, hr, hx⟩
+  exact (pmfDist_le_of_outerMeasure' _ _ h.1 h.2).trans hbad
 
 end RunRandomLemmas
 
@@ -477,27 +340,12 @@ theorem guessBit_le_half_add_half_pmfDist (p0 p1 : PMF Bool) :
     _ = (p0 true + p0 false) + pmfDist p0 p1 := by ac_rfl
     _ = 1 + pmfDist p0 p1 := by rw [hp0]
 
-/-- Expectation of a constant `c` under any `PMF` equals `c`. -/
-theorem pmf_tsum_mul_const {α : Type*} (μ : PMF α) (c : ℝ≥0∞) :
-    ∑' a, μ a * c = c := by
-  rw [ENNReal.tsum_mul_right, μ.tsum_coe, one_mul]
-
 /-- Pointwise lifting of `pmfDist` through an outer `PMF.bind`: if `pmfDist (f a) (g a) ≤ c a`
 for every `a`, then `pmfDist (μ.bind f) (μ.bind g) ≤ ∑' a, μ a * c a`. -/
 theorem pmfDist_bind_le {α : Type*} (μ : PMF α) (f g : α → PMF Bool) (c : α → ℝ≥0∞)
     (h : ∀ a, pmfDist (f a) (g a) ≤ c a) :
-    pmfDist (μ.bind f) (μ.bind g) ≤ ∑' a, μ a * c a := by
-  refine max_le ?_ ?_
-  · rw [tsub_le_iff_left, PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_add]
-    refine ENNReal.tsum_le_tsum fun a => ?_
-    rw [← mul_add]
-    gcongr
-    exact (le_add_pmfDist (f a) (g a)).trans (add_le_add_right (h a) _)
-  · rw [tsub_le_iff_left, PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_add]
-    refine ENNReal.tsum_le_tsum fun a => ?_
-    rw [← mul_add]
-    gcongr
-    exact (le_add_pmfDist_symm (f a) (g a)).trans (add_le_add_right (h a) _)
+    pmfDist (μ.bind f) (μ.bind g) ≤ ∑' a, μ a * c a :=
+  pmfDist_bind_le' μ f g c fun a _ => h a
 
 /-! ## Game 2, Game 2.5, Game 3, and Game 4 definitions -/
 
@@ -729,7 +577,6 @@ theorem game23_hop_prob_le
     pmfDist (game2Dist cfg A b) (game3Dist cfg A b) ≤
       (mKeyListOwCpaGame cfg.pke (game23OwCpaAdversary cfg A b)) true +
       (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
-  -- Sub-hop 2a: Game 2 → Game 2.5 via `runRandom_reprogram_dist_le` on `S_msg`.
   have h2a :
       pmfDist (game2Dist cfg A b) (game25Dist cfg A b) ≤
         (mKeyListOwCpaGame cfg.pke (game23OwCpaAdversary cfg A b)) true := by
@@ -745,31 +592,25 @@ theorem game23_hop_prob_le
       dsimp only
       set ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
       set view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-      set log2 := cfg.game2Log inst ctRaw pkhStar cthStar mStar rStar ssStar kStar
       set log25 := cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar
       let S : Set (xiphosOracleSpec T).Query :=
         {⟨.H_FO, (mStar, pkhStar)⟩, ⟨.H_ss, (mStar, cthStar)⟩}
-      have hagree : ∀ q, q ∉ S → log2.dlookup q = log25.dlookup q := by
-        intro q hq
-        have h1 : q ≠ ⟨.H_FO, (mStar, pkhStar)⟩ := fun h => hq (Or.inl h)
-        have h2 : q ≠ ⟨.H_ss, (mStar, cthStar)⟩ := fun h => hq (Or.inr h)
-        simp only [log2, Game234Config.game2Log]
-        rw [List.dlookup_cons_ne _ _ h1, List.dlookup_cons_ne _ _ h2]
-      have hdisj : ∀ e ∈ log25, e.1 ∉ S := by
-        intro e he hS
-        simp only [log25, Game234Config.game25Log, Game234Config.pubLog, List.mem_cons,
-          List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl | rfl <;> rcases hS with h | h <;> cases h
-      refine (runRandom_reprogram_dist_le (A.run view) S log2 log25 hagree hdisj).trans ?_
-      -- Compare `toOuterMeasure` of hitting `S` with `PMF.map (decide (mStar ∈ ...)) true`.
-      set μ := (A.run view).runRandom log25
+      refine (runRandom_reprogram_dist_le (A.run view) S
+        (cfg.game2Log inst ctRaw pkhStar cthStar mStar rStar ssStar kStar) log25
+        (fun q hq => by
+          simp only [Game234Config.game2Log]
+          rw [List.dlookup_cons_ne _ _ (fun h => hq (by simp [S, h])),
+              List.dlookup_cons_ne _ _ (fun h => hq (by simp [S, h]))])
+        (fun e he hS => by
+          simp only [log25, Game234Config.game25Log, Game234Config.pubLog, List.mem_cons,
+            List.not_mem_nil, or_false] at he
+          rcases he with rfl | rfl | rfl <;> rcases hS with h | h <;> cases h)).trans ?_
       rw [PMF.toOuterMeasure_apply, PMF.map_apply]
       refine ENNReal.tsum_le_tsum fun y => ?_
       rw [Set.indicator_apply]
       split_ifs with hy hmem
       · exact le_rfl
-      · exfalso
-        apply hmem
+      · exfalso; apply hmem
         obtain ⟨e, he, hS⟩ := hy
         have hmem' : mStar ∈ game23ExtractMessages y.2.keys := by
           rw [game23ExtractMessages, List.mem_filterMap]
@@ -779,7 +620,6 @@ theorem game23_hop_prob_le
         simp [hmem']
       · exact zero_le
       · exact le_rfl
-    -- Lift `hstep` through all outer independent draws via `pmfDist_bind_le`.
     unfold game2Dist game25Dist mKeyListOwCpaGame game23OwCpaAdversary
     refine (pmfDist_bind_le _ _ _ _ fun inst =>
       pmfDist_bind_le _ _ _ _ fun mStar =>
@@ -789,10 +629,7 @@ theorem game23_hop_prob_le
       pmfDist_bind_le _ _ _ _ fun ssStar =>
       pmfDist_bind_le _ _ _ _ fun kStar =>
         hstep inst mStar rStar pkhStar cthStar ssStar kStar).trans ?_
-    simp only [PMF.bind_apply, PMF.map_bind, PMF.map_comp, Function.comp_def]
-    exact le_rfl
-  -- Sub-hop 2b: Game 2.5 → Game 3 via `runRandom_reprogram_dist_le` on `S_kdf`, then bound
-  -- hitting uniform independent `ssStar` by `q_KDF / |SharedSecret|`.
+    simp only [PMF.bind_apply, PMF.map_bind, PMF.map_comp, Function.comp_def, le_rfl]
   have h2b :
       pmfDist (game25Dist cfg A b) (game3Dist cfg A b) ≤
         (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
@@ -812,67 +649,43 @@ theorem game23_hop_prob_le
       set view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
       set log3 := cfg.pubLog inst ctRaw pkhStar cthStar
       set μ := (A.run view).runRandom log3
-      have hss (ssStar : T.SharedSecret) :
-          pmfDist
-            (((A.run view).runRandom (cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar)).map Prod.fst)
-            (μ.map Prod.fst) ≤
-            (μ.map fun y => decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) true := by
-        let S : Set (xiphosOracleSpec T).Query :=
+      refine (pmfDist_bind_le (uniform T.SharedSecret) _ _
+        (fun ssStar => (μ.map fun y => decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) true)
+        fun ssStar => ?_).trans ?_
+      · let S : Set (xiphosOracleSpec T).Query :=
           {⟨.H_KDF, (cfg.challengeEcdhSS, cfg.epkStar, ssStar)⟩}
-        have hagree : ∀ q, q ∉ S →
-            (cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar).dlookup q = log3.dlookup q := by
-          intro q hq
-          have hne : q ≠ ⟨.H_KDF, (cfg.challengeEcdhSS, cfg.epkStar, ssStar)⟩ := hq
-          exact List.dlookup_cons_ne _ _ hne
-        have hdisj : ∀ e ∈ log3, e.1 ∉ S := by
-          intro e he hS
-          simp only [log3, Game234Config.pubLog, List.mem_cons, List.not_mem_nil, or_false] at he
-          rcases he with rfl | rfl <;> cases hS
-        refine (runRandom_reprogram_dist_le (A.run view) S _ log3 hagree hdisj).trans ?_
+        refine (runRandom_reprogram_dist_le (A.run view) S _ log3
+          (fun q hq => List.dlookup_cons_ne _ _ (fun h => hq (by simp [S, h])))
+          (fun e he hS => by
+            simp only [log3, Game234Config.pubLog, List.mem_cons, List.not_mem_nil, or_false] at he
+            rcases he with rfl | rfl <;> cases hS)).trans ?_
         rw [PMF.toOuterMeasure_apply, PMF.map_apply]
         refine ENNReal.tsum_le_tsum fun y => ?_
         rw [Set.indicator_apply]
         split_ifs with hy hmem
         · exact le_rfl
-        · exfalso
-          apply hmem
+        · exfalso; apply hmem
           obtain ⟨e, he, hS⟩ := hy
-          have hEq : e.1 = ⟨.H_KDF, (cfg.challengeEcdhSS, cfg.epkStar, ssStar)⟩ :=
-            Set.mem_singleton_iff.mp hS
           have hmem' : ssStar ∈ game23ExtractKdfSeeds y.2.keys := by
             rw [game23ExtractKdfSeeds, List.mem_filterMap]
             exact ⟨⟨.H_KDF, (cfg.challengeEcdhSS, cfg.epkStar, ssStar)⟩,
-              hEq ▸ List.mem_keys_of_mem he, rfl⟩
+              (Set.mem_singleton_iff.mp hS) ▸ List.mem_keys_of_mem he, rfl⟩
           simp [hmem']
         · exact zero_le
         · exact le_rfl
-      refine (pmfDist_bind_le (uniform T.SharedSecret) _ _ _ hss).trans ?_
-      -- Commute `ssStar ← uniform T.SharedSecret` inside `μ` and apply `uniform_mem_list_le`.
-      have hcomm :
-          (∑' ssStar, uniform T.SharedSecret ssStar *
-            (μ.map fun y => decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) true) =
-          (μ.bind fun y =>
-            (uniform T.SharedSecret).map fun ssStar =>
-              decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) true := by
-        have h1 :
-            ((uniform T.SharedSecret).bind fun ssStar =>
-              μ.map fun y => decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) =
-            (μ.bind fun y =>
-              (uniform T.SharedSecret).map fun ssStar =>
-                decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) := by
-          simp only [PMF.map]
-          exact PMF.bind_comm (uniform T.SharedSecret) μ _
-        rw [← PMF.bind_apply, h1]
-      rw [hcomm]
-      refine pmf_bind_true_le μ _ _ fun ⟨out, log'⟩ hsupp => ?_
-      have hcnt := log_count_le_of_mem_support_runRandom (A.queryBound view) hsupp .H_KDF
-      have h0 : log3.count .H_KDF = 0 := by
-        simp [log3, Game234Config.pubLog, OracleSpec.Log.count]
-      rw [h0, zero_add] at hcnt
-      have hlen : (game23ExtractKdfSeeds log'.keys).length ≤ A.q .H_KDF :=
-        (game23ExtractKdfSeeds_length_le log').trans hcnt
-      exact (uniform_mem_list_le _).trans (ENNReal.div_le_div_right (by exact_mod_cast hlen) _)
-    -- Commute `ssStar` past `kStar` inside `game25Dist` and lift `hstep` over all outer draws.
+      · rw [← PMF.bind_apply,
+          show ((uniform T.SharedSecret).bind fun ssStar =>
+                μ.map fun y => decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) =
+              (μ.bind fun y =>
+                (uniform T.SharedSecret).map fun ssStar =>
+                  decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) from by
+            simp only [PMF.map]; exact PMF.bind_comm _ _ _]
+        refine pmf_bind_true_le μ _ _ fun ⟨out, log'⟩ hsupp => ?_
+        have hcnt := log_count_le_of_mem_support_runRandom (A.queryBound view) hsupp .H_KDF
+        rw [show log3.count .H_KDF = 0 by simp [log3, Game234Config.pubLog, OracleSpec.Log.count],
+          zero_add] at hcnt
+        exact (uniform_mem_list_le _).trans
+          (ENNReal.div_le_div_right (by exact_mod_cast (game23ExtractKdfSeeds_length_le log').trans hcnt) _)
     have h25_comm :
         game25Dist cfg A b =
           (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
@@ -887,12 +700,12 @@ theorem game23_hop_prob_le
                         let log := cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar
                         ((A.run view).runRandom log).map Prod.fst := by
       unfold game25Dist
-      refine congrArg ((mlwrRealDist cfg.pke.keyCfg M).bind ·) (funext fun inst => ?_)
-      refine congrArg ((uniform T.Msg).bind ·) (funext fun mStar => ?_)
-      refine congrArg (cfg.pke.encSecretDist.bind ·) (funext fun rStar => ?_)
-      refine congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar => ?_)
-      refine congrArg ((uniform T.CtHash).bind ·) (funext fun cthStar => ?_)
-      exact PMF.bind_comm (uniform T.SharedSecret) (uniform T.AeadKey) _
+      refine congrArg ((mlwrRealDist cfg.pke.keyCfg M).bind ·) (funext fun inst =>
+        congrArg ((uniform T.Msg).bind ·) (funext fun mStar =>
+          congrArg (cfg.pke.encSecretDist.bind ·) (funext fun rStar =>
+            congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar =>
+              congrArg ((uniform T.CtHash).bind ·) (funext fun cthStar =>
+                PMF.bind_comm (uniform T.SharedSecret) (uniform T.AeadKey) _)))))
     have h3_pad :
         game3Dist cfg A b =
           (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
@@ -907,14 +720,13 @@ theorem game23_hop_prob_le
                         let log := cfg.pubLog inst ctRaw pkhStar cthStar
                         ((A.run view).runRandom log).map Prod.fst := by
       unfold game3Dist
-      refine congrArg ((mlwrRealDist cfg.pke.keyCfg M).bind ·) (funext fun inst => ?_)
-      refine congrArg ((uniform T.Msg).bind ·) (funext fun mStar => ?_)
-      refine congrArg (cfg.pke.encSecretDist.bind ·) (funext fun rStar => ?_)
-      refine congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar => ?_)
-      refine congrArg ((uniform T.CtHash).bind ·) (funext fun cthStar => ?_)
-      refine congrArg ((uniform T.AeadKey).bind ·) (funext fun kStar => ?_)
-      ext x
-      rw [PMF.bind_apply, ENNReal.tsum_mul_right, (uniform T.SharedSecret).tsum_coe, one_mul]
+      refine congrArg ((mlwrRealDist cfg.pke.keyCfg M).bind ·) (funext fun inst =>
+        congrArg ((uniform T.Msg).bind ·) (funext fun mStar =>
+          congrArg (cfg.pke.encSecretDist.bind ·) (funext fun rStar =>
+            congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar =>
+              congrArg ((uniform T.CtHash).bind ·) (funext fun cthStar =>
+                congrArg ((uniform T.AeadKey).bind ·) (funext fun kStar => by
+                  ext x; rw [PMF.bind_apply, ENNReal.tsum_mul_right, (uniform T.SharedSecret).tsum_coe, one_mul]))))))
     rw [h25_comm, h3_pad]
     refine (pmfDist_bind_le _ _ _ _ fun inst =>
       pmfDist_bind_le _ _ _ _ fun mStar =>
@@ -976,213 +788,36 @@ theorem game34_hop_prob_le
     pmfDist (game3Dist cfg A b) (game4Dist cfg A b) ≤
       mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A b) +
       mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A b) := by
-  -- One-shot `M`-block MLWR hop replaces all `M` keys simultaneously.
-  have hHop1 :
-      pmfDist (game3Dist cfg A b)
-        ((mlwrUniformDist Matrix Sample M).bind (game34KeysDist cfg A b).run) =
-      mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A b) := rfl
-  -- Uniform-PK Game 3 equals the real side of the `1`-block ciphertext MLWR hop.
-  have hBridge :
-      (mlwrUniformDist Matrix Sample M).bind (game34KeysDist cfg A b).run =
-        (mlwrRealDist cfg.pke.encMlwrConfig 1).bind (game34CtDist cfg A b).run := by
-    have hct :
-        (mlwrRealDist cfg.pke.encMlwrConfig 1).bind (game34CtDist cfg A b).run =
-          cfg.pke.encSecretDist.bind fun rStar =>
-            (uniform (Matrix × Sample)).bind fun ab =>
-              (mlwrUniformDist Matrix Sample M).bind fun bg =>
-                (uniform T.Msg).bind fun mStar =>
-                  let inst' : MLWRInstance Matrix Sample M :=
-                    (Function.update bg.1 cfg.challengeIdx ab.1,
-                     Function.update bg.2 cfg.challengeIdx ab.2)
-                  let ctRaw := cfg.pke.encrypt ab.1 ab.2 rStar mStar
-                  (uniform T.PkHash).bind fun pkhStar =>
-                    (uniform T.CtHash).bind fun cthStar =>
-                      (uniform T.AeadKey).bind fun kStar =>
-                        let view := cfg.toPublicView inst' ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                        let log := cfg.pubLog inst' ctRaw pkhStar cthStar
-                        ((A.run view).runRandom log).map Prod.fst := by
-      simp only [mlwrRealDist, game34CtDist, MKeyPkeScheme.encMlwrConfig, MKeyPkeScheme.encrypt,
-        PMF.bind_bind, PMF.bind_map]
-      refine congrArg (cfg.pke.encSecretDist.bind ·) (funext fun rStar => ?_)
-      rw [← uniform_fin1_eval0 (α := Matrix × Sample), PMF.bind_map]
-      rfl
-    rw [hct]
-    have hsub :
-        (cfg.pke.encSecretDist.bind fun rStar =>
-          (uniform (Matrix × Sample)).bind fun ab =>
-            (mlwrUniformDist Matrix Sample M).bind fun bg =>
-              (uniform T.Msg).bind fun mStar =>
-                let inst' : MLWRInstance Matrix Sample M :=
-                  (Function.update bg.1 cfg.challengeIdx ab.1,
-                   Function.update bg.2 cfg.challengeIdx ab.2)
-                let ctRaw := cfg.pke.encrypt ab.1 ab.2 rStar mStar
-                (uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.CtHash).bind fun cthStar =>
-                    (uniform T.AeadKey).bind fun kStar =>
-                      let view := cfg.toPublicView inst' ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                      let log := cfg.pubLog inst' ctRaw pkhStar cthStar
-                      ((A.run view).runRandom log).map Prod.fst) =
-        (cfg.pke.encSecretDist.bind fun rStar =>
-          (mlwrUniformDist Matrix Sample M).bind fun inst =>
-            (uniform T.Msg).bind fun mStar =>
-              let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
-              (uniform T.PkHash).bind fun pkhStar =>
-                (uniform T.CtHash).bind fun cthStar =>
-                  (uniform T.AeadKey).bind fun kStar =>
-                    let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                    let log := cfg.pubLog inst ctRaw pkhStar cthStar
-                    ((A.run view).runRandom log).map Prod.fst) := by
-      refine congrArg (cfg.pke.encSecretDist.bind ·) (funext fun rStar => ?_)
-      have hupd := mlwrUniformDist_update_pair (Matrix := Matrix) (Sample := Sample) cfg.challengeIdx
-      conv_rhs => rw [← hupd]
-      simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def, Function.update_self]
-    rw [hsub]
-    simp only [game34KeysDist]
-    calc ((mlwrUniformDist Matrix Sample M).bind fun inst =>
-            (uniform T.Msg).bind fun mStar =>
-              cfg.pke.encSecretDist.bind fun rStar => _)
-        = ((mlwrUniformDist Matrix Sample M).bind fun inst =>
-            cfg.pke.encSecretDist.bind fun rStar =>
-              (uniform T.Msg).bind fun mStar => _) := by
-            refine congrArg ((mlwrUniformDist Matrix Sample M).bind ·) (funext fun inst => ?_)
-            exact PMF.bind_comm (uniform T.Msg) cfg.pke.encSecretDist _
-      _ = (cfg.pke.encSecretDist.bind fun rStar =>
-            (mlwrUniformDist Matrix Sample M).bind fun inst =>
-              (uniform T.Msg).bind fun mStar => _) :=
-            PMF.bind_comm (mlwrUniformDist Matrix Sample M) cfg.pke.encSecretDist _
-  -- Uniform side of `game34CtDist` equals `game4Dist` by bijectivity of `maskMsg`.
+  let body (inst : MLWRInstance Matrix Sample M) (ctRaw : CtU × CtTag) (_ : T.Msg) : PMF Bool :=
+    (uniform T.PkHash).bind fun pkhStar =>
+      (uniform T.CtHash).bind fun cthStar =>
+        (uniform T.AeadKey).bind fun kStar =>
+          let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
+          let log := cfg.pubLog inst ctRaw pkhStar cthStar
+          ((A.run view).runRandom log).map Prod.fst
+  have hBridge := mlwr_replace_keys_and_ct_bridge cfg.pke cfg.challengeIdx body
   have hIdealEq :
       (mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind (game34CtDist cfg A b).run =
         game4Dist cfg A b := by
-    have h1 :
-        (mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind (game34CtDist cfg A b).run =
-          ((uniform (Matrix × Sample)).bind fun ab =>
-            (mlwrUniformDist Matrix Sample M).bind fun bg =>
-              (uniform T.Msg).bind fun mStar =>
-                (uniform CtU).bind fun u =>
-                  (uniform CtMask).bind fun w =>
-                    let inst' : MLWRInstance Matrix Sample M :=
-                      (Function.update bg.1 cfg.challengeIdx ab.1,
-                       Function.update bg.2 cfg.challengeIdx ab.2)
-                    let ctRaw : CtU × CtTag := (u, cfg.pke.maskMsg w mStar)
-                    (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.CtHash).bind fun cthStar =>
-                        (uniform T.AeadKey).bind fun kStar =>
-                          let view := cfg.toPublicView inst' ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                          let log := cfg.pubLog inst' ctRaw pkhStar cthStar
-                          ((A.run view).runRandom log).map Prod.fst) := by
-      conv_lhs => unfold mlwrUniformDist
-      simp only [game34CtDist, PMF.bind_bind, PMF.bind_map, Function.comp_def]
-      rw [← uniform_fin1_eval0 (α := Matrix × Sample), PMF.bind_map]
-      refine congrArg ((uniform (Fin 1 → Matrix × Sample)).bind ·) (funext fun f => ?_)
-      have hg :
-          ((uniform (Fin 1 → CtU × CtMask)).bind fun g =>
-            (mlwrUniformDist Matrix Sample M).bind fun bg =>
-              (uniform T.Msg).bind fun mStar =>
-                let inst' : MLWRInstance Matrix Sample M :=
-                  (Function.update bg.1 cfg.challengeIdx (f 0).1,
-                   Function.update bg.2 cfg.challengeIdx (f 0).2)
-                let ctRaw : CtU × CtTag := ((g 0).1, cfg.pke.maskMsg (g 0).2 mStar)
-                (uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.CtHash).bind fun cthStar =>
-                    (uniform T.AeadKey).bind fun kStar =>
-                      let view := cfg.toPublicView inst' ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                      let log := cfg.pubLog inst' ctRaw pkhStar cthStar
-                      ((A.run view).runRandom log).map Prod.fst) =
-          ((uniform (CtU × CtMask)).bind fun uw =>
-            (mlwrUniformDist Matrix Sample M).bind fun bg =>
-              (uniform T.Msg).bind fun mStar =>
-                let inst' : MLWRInstance Matrix Sample M :=
-                  (Function.update bg.1 cfg.challengeIdx (f 0).1,
-                   Function.update bg.2 cfg.challengeIdx (f 0).2)
-                let ctRaw : CtU × CtTag := (uw.1, cfg.pke.maskMsg uw.2 mStar)
-                (uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.CtHash).bind fun cthStar =>
-                    (uniform T.AeadKey).bind fun kStar =>
-                      let view := cfg.toPublicView inst' ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                      let log := cfg.pubLog inst' ctRaw pkhStar cthStar
-                      ((A.run view).runRandom log).map Prod.fst) := by
-        rw [← uniform_fin1_eval0 (α := CtU × CtMask), PMF.bind_map]
-        rfl
-      change ((uniform (Fin 1 → CtU × CtMask)).bind fun g =>
-        (mlwrUniformDist Matrix Sample M).bind fun bg =>
-          (uniform T.Msg).bind fun mStar =>
-            let inst' : MLWRInstance Matrix Sample M :=
-              (Function.update bg.1 cfg.challengeIdx (f 0).1,
-               Function.update bg.2 cfg.challengeIdx (f 0).2)
-            let ctRaw : CtU × CtTag := ((g 0).1, cfg.pke.maskMsg (g 0).2 mStar)
-            (uniform T.PkHash).bind fun pkhStar =>
-              (uniform T.CtHash).bind fun cthStar =>
-                (uniform T.AeadKey).bind fun kStar =>
-                  let view := cfg.toPublicView inst' ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                  let log := cfg.pubLog inst' ctRaw pkhStar cthStar
-                  ((A.run view).runRandom log).map Prod.fst) = _
-      rw [hg]
-      rw [PMF.bind_comm (uniform (CtU × CtMask)) (mlwrUniformDist Matrix Sample M)]
-      refine congrArg ((mlwrUniformDist Matrix Sample M).bind ·) (funext fun bg => ?_)
-      rw [PMF.bind_comm (uniform (CtU × CtMask)) (uniform T.Msg)]
-      refine congrArg ((uniform T.Msg).bind ·) (funext fun mStar => ?_)
-      rw [← uniform_prod_eq, PMF.bind_bind]
-      simp [PMF.bind_map, Function.comp_def]
-    rw [h1]
-    have h2 :
-        ((uniform (Matrix × Sample)).bind fun ab =>
-          (mlwrUniformDist Matrix Sample M).bind fun bg =>
-            (uniform T.Msg).bind fun mStar =>
-              (uniform CtU).bind fun u =>
-                (uniform CtMask).bind fun w =>
-                  let inst' : MLWRInstance Matrix Sample M :=
-                    (Function.update bg.1 cfg.challengeIdx ab.1,
-                     Function.update bg.2 cfg.challengeIdx ab.2)
-                  let ctRaw : CtU × CtTag := (u, cfg.pke.maskMsg w mStar)
-                  (uniform T.PkHash).bind fun pkhStar =>
-                    (uniform T.CtHash).bind fun cthStar =>
-                      (uniform T.AeadKey).bind fun kStar =>
-                        let view := cfg.toPublicView inst' ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                        let log := cfg.pubLog inst' ctRaw pkhStar cthStar
-                        ((A.run view).runRandom log).map Prod.fst) =
-        ((mlwrUniformDist Matrix Sample M).bind fun inst =>
-          (uniform T.Msg).bind fun mStar =>
-            (uniform CtU).bind fun u =>
-              (uniform CtMask).bind fun w =>
-                let ctRaw : CtU × CtTag := (u, cfg.pke.maskMsg w mStar)
-                (uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.CtHash).bind fun cthStar =>
-                    (uniform T.AeadKey).bind fun kStar =>
-                      let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                      let log := cfg.pubLog inst ctRaw pkhStar cthStar
-                      ((A.run view).runRandom log).map Prod.fst) := by
-      conv_rhs => rw [← mlwrUniformDist_update_pair (Matrix := Matrix) (Sample := Sample) cfg.challengeIdx]
-      simp [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-    rw [h2]
-    unfold game4Dist
-    refine congrArg ((mlwrUniformDist Matrix Sample M).bind ·) (funext fun inst => ?_)
-    have h3 (mStar : T.Msg) (u : CtU) :
-        ((uniform CtMask).bind fun w =>
-          let ctRaw : CtU × CtTag := (u, cfg.pke.maskMsg w mStar)
-          (uniform T.PkHash).bind fun pkhStar =>
-            (uniform T.CtHash).bind fun cthStar =>
-              (uniform T.AeadKey).bind fun kStar =>
-                let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                let log := cfg.pubLog inst ctRaw pkhStar cthStar
-                ((A.run view).runRandom log).map Prod.fst) =
-        ((uniform CtTag).bind fun v =>
-          let ctRaw : CtU × CtTag := (u, v)
-          (uniform T.PkHash).bind fun pkhStar =>
-            (uniform T.CtHash).bind fun cthStar =>
-              (uniform T.AeadKey).bind fun kStar =>
-                let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                let log := cfg.pubLog inst ctRaw pkhStar cthStar
-                ((A.run view).runRandom log).map Prod.fst) := by
-      rw [← uniform_map_bijective (fun w => cfg.pke.maskMsg w mStar)
-        (cfg.pke.maskMsg_bijective mStar), PMF.bind_map]
-      rfl
-    simp_rw [h3]
-    ext x
-    rw [PMF.bind_apply, ENNReal.tsum_mul_right, (uniform T.Msg).tsum_coe, one_mul]
-  -- Combine the key hop and ciphertext hop via the triangle inequality.
+    have h := mlwr_replace_keys_and_ct_ideal cfg.pke cfg.challengeIdx body
+    change ((mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind fun ctInst =>
+      (mlwrUniformDist Matrix Sample M).bind fun bg =>
+        (uniform T.Msg).bind fun m =>
+          body (Function.update bg.1 cfg.challengeIdx (ctInst.1 0).1,
+                Function.update bg.2 cfg.challengeIdx (ctInst.1 0).2)
+            ((ctInst.2 0).1, cfg.pke.maskMsg (ctInst.2 0).2 m) m) = game4Dist cfg A b
+    rw [h]; unfold game4Dist
+    congr 1; funext inst; congr 1; funext u; congr 1; funext v; ext x
+    rw [PMF.bind_apply]
+    dsimp only [body]
+    rw [ENNReal.tsum_mul_right, (uniform T.Msg).tsum_coe, one_mul]
   refine (pmfDist_triangle _ ((mlwrUniformDist Matrix Sample M).bind (game34KeysDist cfg A b).run) _).trans ?_
-  rw [hHop1, hBridge, ← hIdealEq]
+  rw [show pmfDist (game3Dist cfg A b)
+        ((mlwrUniformDist Matrix Sample M).bind (game34KeysDist cfg A b).run) =
+        mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A b) from rfl,
+      show (mlwrUniformDist Matrix Sample M).bind (game34KeysDist cfg A b).run =
+        (mlwrRealDist cfg.pke.encMlwrConfig 1).bind (game34CtDist cfg A b).run from hBridge,
+      ← hIdealEq]
   exact le_rfl
 
 /-- State carried by the AEAD IND-CPA adversary built from Game 4: uniform `M`-block keys,
@@ -1286,10 +921,6 @@ theorem game24_combined_prob_le
     (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A false)) _)
   have h23_1 := (game23_hop_prob_le cfg A true).trans
     (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A true)) _)
-  have h34_0 := game34_hop_prob_le cfg A false
-  have h34_1 := game34_hop_prob_le cfg A true
-  have h4 := game4_aead_indCpa_prob_le cfg A
-  -- Chain `game2 false → game3 false → game4 false → game4 true → game3 true → game2 true`.
   have hchain :
       pmfDist (game2Dist cfg A false) (game2Dist cfg A true) ≤
         pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
@@ -1297,34 +928,22 @@ theorem game24_combined_prob_le
         pmfDist (game4Dist cfg A false) (game4Dist cfg A true) +
         pmfDist (game3Dist cfg A true) (game4Dist cfg A true) +
         pmfDist (game2Dist cfg A true) (game3Dist cfg A true) := by
+    have h1 := pmfDist_triangle (game2Dist cfg A false) (game3Dist cfg A false) (game2Dist cfg A true)
+    have h2 := pmfDist_triangle (game3Dist cfg A false) (game4Dist cfg A false) (game2Dist cfg A true)
+    have h3 := pmfDist_triangle (game4Dist cfg A false) (game4Dist cfg A true) (game2Dist cfg A true)
+    have h4 := pmfDist_triangle (game4Dist cfg A true) (game3Dist cfg A true) (game2Dist cfg A true)
+    rw [pmfDist_symm (game4Dist cfg A true) (game3Dist cfg A true),
+        pmfDist_symm (game3Dist cfg A true) (game2Dist cfg A true)] at h4
     calc pmfDist (game2Dist cfg A false) (game2Dist cfg A true)
-        ≤ pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
-            pmfDist (game3Dist cfg A false) (game2Dist cfg A true) :=
-          pmfDist_triangle ..
-      _ ≤ pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
-            (pmfDist (game3Dist cfg A false) (game4Dist cfg A false) +
-              pmfDist (game4Dist cfg A false) (game2Dist cfg A true)) := by
-          gcongr; exact pmfDist_triangle ..
-      _ ≤ pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
-            (pmfDist (game3Dist cfg A false) (game4Dist cfg A false) +
-              (pmfDist (game4Dist cfg A false) (game4Dist cfg A true) +
-                pmfDist (game4Dist cfg A true) (game2Dist cfg A true))) := by
-          gcongr; exact pmfDist_triangle ..
-      _ ≤ pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
-            (pmfDist (game3Dist cfg A false) (game4Dist cfg A false) +
-              (pmfDist (game4Dist cfg A false) (game4Dist cfg A true) +
-                (pmfDist (game4Dist cfg A true) (game3Dist cfg A true) +
-                  pmfDist (game3Dist cfg A true) (game2Dist cfg A true)))) := by
-          gcongr; exact pmfDist_triangle ..
-      _ = _ := by
-          rw [pmfDist_symm (game4Dist cfg A true) (game3Dist cfg A true),
-              pmfDist_symm (game3Dist cfg A true) (game2Dist cfg A true)]
-          ac_rfl
-  refine hchain.trans ?_
-  have hsum := add_le_add (add_le_add (add_le_add (add_le_add h23_0 h34_0) h4) h34_1) h23_1
-  refine hsum.trans ?_
-  simp only [game23OwCpaAdversary, two_mul, ENNReal.add_div]
-  exact le_of_eq (by ac_rfl)
+        ≤ _ + _ := h1
+      _ ≤ _ + (_ + _) := by gcongr
+      _ ≤ _ + (_ + (_ + _)) := by gcongr
+      _ ≤ _ + (_ + (_ + (_ + _))) := by gcongr
+      _ = _ := by ac_rfl
+  refine hchain.trans <|
+    (add_le_add (add_le_add (add_le_add (add_le_add h23_0 (game34_hop_prob_le cfg A false))
+      (game4_aead_indCpa_prob_le cfg A)) (game34_hop_prob_le cfg A true)) h23_1).trans_eq ?_
+  simp only [game23OwCpaAdversary, two_mul, ENNReal.add_div]; ac_rfl
 
 /-- **Tight Games 2 → 3 → AEAD IND-CPA bound.** Since `k*` is already independent uniform in
 Game 3, confidentiality of `C*_enc` follows immediately from `game3AeadAdversary` without
@@ -1347,30 +966,20 @@ theorem game24_indCpa_tight_prob_le
     (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A true)) _)
   have h3 : pmfDist (game3Dist cfg A false) (game3Dist cfg A true) =
       aeadIndCpaAdvantage cfg.aeadScheme (game3AeadAdversary cfg A) := by
-    rw [game3Dist_eq_aeadIndCpaGame, game3Dist_eq_aeadIndCpaGame]
-    rfl
+    rw [game3Dist_eq_aeadIndCpaGame, game3Dist_eq_aeadIndCpaGame]; rfl
   have hchain :
       pmfDist (game2Dist cfg A false) (game2Dist cfg A true) ≤
         pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
         pmfDist (game3Dist cfg A false) (game3Dist cfg A true) +
         pmfDist (game2Dist cfg A true) (game3Dist cfg A true) := by
-    calc pmfDist (game2Dist cfg A false) (game2Dist cfg A true)
-        ≤ pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
-            pmfDist (game3Dist cfg A false) (game2Dist cfg A true) :=
-          pmfDist_triangle ..
-      _ ≤ pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
-            (pmfDist (game3Dist cfg A false) (game3Dist cfg A true) +
-              pmfDist (game3Dist cfg A true) (game2Dist cfg A true)) := by
-          gcongr; exact pmfDist_triangle ..
-      _ = _ := by
-          rw [pmfDist_symm (game3Dist cfg A true) (game2Dist cfg A true)]
-          ac_rfl
+    have h1 := pmfDist_triangle (game2Dist cfg A false) (game3Dist cfg A false) (game2Dist cfg A true)
+    have h2 := pmfDist_triangle (game3Dist cfg A false) (game3Dist cfg A true) (game2Dist cfg A true)
+    rw [pmfDist_symm (game3Dist cfg A true) (game2Dist cfg A true)] at h2
+    exact h1.trans <| (add_le_add_right h2 _).trans_eq (by ac_rfl)
   refine hchain.trans ?_
   rw [h3]
-  have hsum := add_le_add (add_le_add h23_0 (le_refl (aeadIndCpaAdvantage cfg.aeadScheme (game3AeadAdversary cfg A)))) h23_1
-  refine hsum.trans ?_
-  simp only [game23OwCpaAdversary, two_mul, ENNReal.add_div]
-  exact le_of_eq (by ac_rfl)
+  refine (add_le_add (add_le_add h23_0 le_rfl) h23_1).trans_eq ?_
+  simp only [game23OwCpaAdversary, two_mul, ENNReal.add_div]; ac_rfl
 
 /-- **Bit-guessing corollary for Games 2 → 3 → 4.** Converts `game24_combined_prob_le` into an
 upper bound on the adversary's challenge-bit guessing probability in Game 2. -/

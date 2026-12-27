@@ -69,52 +69,101 @@ open scoped ENNReal
 
 /-! ## General `PMF`, `runRandom`, and birthday utilities -/
 
-/-- Convert a two-sided `toOuterMeasure` bound on `{y | y.1 ∈ {true}}` into a `pmfDist` bound on
-`.map Prod.fst`. -/
-private theorem pmfDist_le_of_outerMeasure' {β : Type*} (p q : PMF (Bool × β)) {ε : ℝ≥0∞}
-    (h1 : p.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} ≤
-      q.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} + ε)
-    (h2 : q.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} ≤
-      p.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} + ε) :
-    pmfDist (p.map Prod.fst) (q.map Prod.fst) ≤ ε := by
-  have hp : p.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} = (p.map Prod.fst) true := by
-    have hmap := PMF.toOuterMeasure_map_apply Prod.fst p ({true} : Set Bool)
-    have hsing : (p.map Prod.fst).toOuterMeasure ({true} : Set Bool) = (p.map Prod.fst) true := by
-      simp
-    exact hmap.symm.trans hsing
-  have hq : q.toOuterMeasure {y | y.1 ∈ ({true} : Set Bool)} = (q.map Prod.fst) true := by
-    have hmap := PMF.toOuterMeasure_map_apply Prod.fst q ({true} : Set Bool)
-    have hsing : (q.map Prod.fst).toOuterMeasure ({true} : Set Bool) = (q.map Prod.fst) true := by
-      simp
-    exact hmap.symm.trans hsing
+private abbrev unified_pmf_le_one {β : Type*} (p : PMF β) (s : Set β) : p.toOuterMeasure s ≤ 1 :=
+  pmf_toOuterMeasure_le_one p s
+
+private theorem two_dirs_bind_le {α : Type*} {β₁ β₂ : Type*} (P : PMF α)
+    (f : α → PMF β₁) (g h1 h2 : α → PMF β₂)
+    (Ef : Set β₁) (Eg Eh1 Eh2 : Set β₂) (c : ℝ≥0∞)
+    (hstep : ∀ a ∈ P.support,
+      (f a).toOuterMeasure Ef ≤ (g a).toOuterMeasure Eg + (h1 a).toOuterMeasure Eh1 +
+        (h2 a).toOuterMeasure Eh2 + c ∧
+      (g a).toOuterMeasure Eg ≤ (f a).toOuterMeasure Ef + (h1 a).toOuterMeasure Eh1 +
+        (h2 a).toOuterMeasure Eh2 + c) :
+    (P.bind f).toOuterMeasure Ef ≤ (P.bind g).toOuterMeasure Eg + (P.bind h1).toOuterMeasure Eh1 +
+      (P.bind h2).toOuterMeasure Eh2 + c ∧
+    (P.bind g).toOuterMeasure Eg ≤ (P.bind f).toOuterMeasure Ef + (P.bind h1).toOuterMeasure Eh1 +
+      (P.bind h2).toOuterMeasure Eh2 + c := by
+  have h1dir :
+      (P.bind f).toOuterMeasure Ef ≤ (P.bind g).toOuterMeasure Eg + (P.bind h1).toOuterMeasure Eh1 +
+        (P.bind h2).toOuterMeasure Eh2 + c := by
+    rw [PMF.toOuterMeasure_bind_apply]
+    calc ∑' a, P a * (f a).toOuterMeasure Ef
+        ≤ ∑' a, P a * ((g a).toOuterMeasure Eg + (h1 a).toOuterMeasure Eh1 +
+            (h2 a).toOuterMeasure Eh2 + c) :=
+          ENNReal.tsum_le_tsum fun a => by
+            by_cases ha : a ∈ P.support
+            · exact mul_le_mul_right (hstep a ha).1 _
+            · have hz : P a = 0 := by simpa [PMF.mem_support_iff] using ha
+              simp [hz]
+      _ = _ := by
+          simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
+  have h2dir :
+      (P.bind g).toOuterMeasure Eg ≤ (P.bind f).toOuterMeasure Ef + (P.bind h1).toOuterMeasure Eh1 +
+        (P.bind h2).toOuterMeasure Eh2 + c := by
+    rw [PMF.toOuterMeasure_bind_apply]
+    calc ∑' a, P a * (g a).toOuterMeasure Eg
+        ≤ ∑' a, P a * ((f a).toOuterMeasure Ef + (h1 a).toOuterMeasure Eh1 +
+            (h2 a).toOuterMeasure Eh2 + c) :=
+          ENNReal.tsum_le_tsum fun a => by
+            by_cases ha : a ∈ P.support
+            · exact mul_le_mul_right (hstep a ha).2 _
+            · have hz : P a = 0 := by simpa [PMF.mem_support_iff] using ha
+              simp [hz]
+      _ = _ := by
+          simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
+  exact ⟨h1dir, h2dir⟩
+
+private theorem swap_pkh_cth_aead {T : XiphosTypes} {β : Type*}
+    (f : T.AeadKey → T.PkHash → T.CtHash → PMF β) :
+    ((uniform T.PkHash).bind fun pkh =>
+      (uniform T.CtHash).bind fun cth =>
+        (uniform T.AeadKey).bind fun k => f k pkh cth) =
+    ((uniform T.AeadKey).bind fun k =>
+      (uniform T.PkHash).bind fun pkh =>
+        (uniform T.CtHash).bind fun cth => f k pkh cth) := by
+  calc _ = ((uniform T.PkHash).bind fun pkh =>
+            (uniform T.AeadKey).bind fun k =>
+              (uniform T.CtHash).bind fun cth => f k pkh cth) := by
+        congr 1; funext pkh; exact PMF.bind_comm _ _ _
+    _ = _ := PMF.bind_comm _ _ _
+
+private theorem pure_if_checkNote_log_eq {T : XiphosTypes} (alg : XiphosAlg T)
+    (ivkC : T.ClassicalIvk) (epk : T.Epk) (pt : T.Plaintext) (p : Prop) [Decidable p]
+    {dout : U12Outcome T.Note} {log log' : (xiphosOracleSpec T).Log}
+    (h : (dout, log') ∈
+      ((if p then match alg.checkNote ivkC epk pt with
+          | none => MultiOracleComp.pure U12Outcome.botStage2
+          | some n => MultiOracleComp.pure (U12Outcome.note n)
+        else MultiOracleComp.pure U12Outcome.botStage1).runRandom log).support) :
+    log' = log := by
+  split_ifs at h
+  · cases hcn : alg.checkNote ivkC epk pt with
+    | none => rw [hcn] at h; exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2
+    | some n => rw [hcn] at h; exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2
+  · exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2
+
+/-- Convert a two-sided `toOuterMeasure` bound on `{y | y.1.1 ∈ {true}}` into a `pmfDist` bound on
+`.map (fun y => y.1.1)` directly. -/
+private theorem pmfDist_map_fst1_le {β γ : Type*} (p q : PMF ((Bool × β) × γ)) {ε : ℝ≥0∞}
+    (h1 : p.toOuterMeasure {y | y.1.1 ∈ ({true} : Set Bool)} ≤
+      q.toOuterMeasure {y | y.1.1 ∈ ({true} : Set Bool)} + ε)
+    (h2 : q.toOuterMeasure {y | y.1.1 ∈ ({true} : Set Bool)} ≤
+      p.toOuterMeasure {y | y.1.1 ∈ ({true} : Set Bool)} + ε) :
+    pmfDist (p.map fun y => y.1.1) (q.map fun y => y.1.1) ≤ ε := by
+  have hp := pmf_toOuterMeasure_eq_map_true p (fun y => y.1.1)
+  have hq := pmf_toOuterMeasure_eq_map_true q (fun y => y.1.1)
+  change p.toOuterMeasure {y | y.1.1 = true} ≤ q.toOuterMeasure {y | y.1.1 = true} + ε at h1
+  change q.toOuterMeasure {y | y.1.1 = true} ≤ p.toOuterMeasure {y | y.1.1 = true} + ε at h2
   rw [hp, hq] at h1 h2
   exact max_le (tsub_le_iff_left.mpr h1) (tsub_le_iff_left.mpr h2)
 
-/-- Every outer-measure value of a `PMF` is at most `1`. -/
-private theorem unified_pmf_le_one {β : Type*} (p : PMF β) (s : Set β) : p.toOuterMeasure s ≤ 1 :=
-  (PMF.toOuterMeasure_mono _ (Set.subset_univ _)).trans
-    ((PMF.toOuterMeasure_apply_eq_one_iff _ _).mpr (Set.subset_univ _)).le
-
-/-- Pointwise lifting of `pmfDist` across a bind with a bad-domain subset `B`: outside `B` the
-inner distributions differ by at most `ε`, while `B` contributes at most `μ.toOuterMeasure B`. -/
+/-- Pointwise lifting of `pmfDist` across a bind with a bad-domain subset `B`. -/
 private theorem pmfDist_bind_split_le {α : Type*} (μ : PMF α) (f g : α → PMF Bool)
     (B : Set α) {ε : ℝ≥0∞} (hgood : ∀ a, a ∉ B → pmfDist (f a) (g a) ≤ ε) :
-    pmfDist (μ.bind f) (μ.bind g) ≤ μ.toOuterMeasure B + ε := by
-  classical
-  refine (pmfDist_bind_le μ f g
-    (fun a => if a ∈ B then 1 else ε) (fun a => by
-      split_ifs with ha
-      · exact pmfDist_le_one _ _
-      · exact hgood a ha)).trans ?_
-  calc ∑' a, μ a * (if a ∈ B then 1 else ε)
-      ≤ ∑' a, (B.indicator μ a + μ a * ε) := by
-        refine ENNReal.tsum_le_tsum fun a => ?_
-        by_cases ha : a ∈ B
-        · simp [ha]
-        · simp [ha]
-    _ = μ.toOuterMeasure B + ε := by
-        rw [ENNReal.tsum_add, ← PMF.toOuterMeasure_apply, ENNReal.tsum_mul_right,
-          μ.tsum_coe, one_mul]
+    pmfDist (μ.bind f) (μ.bind g) ≤ μ.toOuterMeasure B + ε :=
+  (pmfDist_bind_split_sum_le μ f g B (fun _ => ε) fun a _ ha => hgood a ha).trans
+    (by rw [pmf_tsum_mul_const])
 
 /-- Birthday bound for injectivity of a uniform `M`-tuple over a finite nonempty type `α`: a
 uniform draw `f : Fin M → α` fails to be injective with probability at most `C(M, 2) / |α|`. -/
@@ -1746,26 +1795,8 @@ theorem guardCtStar_game1_fixed_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg 
                 rcases List.mem_cons.mp hmem with heq | hmem'
                 · exact hbadK ⟨ec, ep, hne, heq.symm⟩
                 · exact hnoKdf ⟨ec, ep, hne, hmem'⟩)
-          set U := uniform ((xiphosOracleSpec T).range i)
-          constructor
-          · rw [PMF.toOuterMeasure_bind_apply]
-            calc ∑' r, U r * _
-                ≤ ∑' r, U r * (_ + _ + _ + (qD : ℝ≥0∞) * ε_aead) := by
-                  refine ENNReal.tsum_le_tsum fun r => ?_
-                  have h := (hstep r).1; gcongr
-              _ = _ := by
-                  simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right, U.tsum_coe, one_mul,
-                    PMF.toOuterMeasure_bind_apply]
-                  rfl
-          · rw [PMF.toOuterMeasure_bind_apply]
-            calc ∑' r, U r * _
-                ≤ ∑' r, U r * (_ + _ + _ + (qD : ℝ≥0∞) * ε_aead) := by
-                  refine ENNReal.tsum_le_tsum fun r => ?_
-                  have h := (hstep r).2; gcongr
-              _ = _ := by
-                  simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right, U.tsum_coe, one_mul,
-                    PMF.toOuterMeasure_bind_apply]
-                  rfl
+          exact two_dirs_bind_le (uniform ((xiphosOracleSpec T).range i)) _ _ _ _ _ _ _ _ _
+            (fun r _ => hstep r)
     cases i with
     | H_FO =>
       obtain ⟨m, pkh⟩ := t
@@ -1942,31 +1973,41 @@ theorem guardCtStar_game1_fixed_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg 
             rw [hcastD]
             exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
               h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
-        constructor
-        · rw [PMF.toOuterMeasure_bind_apply]
-          calc ∑' y, pref y * _
-              ≤ ∑' y, pref y * (_ + _ + _ + ((qD + 1 : ℕ) : ℝ≥0∞) * ε_aead) := by
-                refine ENNReal.tsum_le_tsum fun y => ?_
-                by_cases hy : y ∈ pref.support
-                · have h := (hcont y hy).1; gcongr
-                · have hz : pref y = 0 := by simpa [PMF.mem_support_iff] using hy
-                  simp [hz]
-            _ = _ := by
-                simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right, pref.tsum_coe, one_mul,
-                  PMF.toOuterMeasure_bind_apply]
-        · rw [PMF.toOuterMeasure_bind_apply]
-          calc ∑' y, pref y * _
-              ≤ ∑' y, pref y * (_ + _ + _ + ((qD + 1 : ℕ) : ℝ≥0∞) * ε_aead) := by
-                refine ENNReal.tsum_le_tsum fun y => ?_
-                by_cases hy : y ∈ pref.support
-                · have h := (hcont y hy).2; gcongr
-                · have hz : pref y = 0 := by simpa [PMF.mem_support_iff] using hy
-                  simp [hz]
-            _ = _ := by
-                simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right, pref.tsum_coe, one_mul,
-                  PMF.toOuterMeasure_bind_apply]
+        exact two_dirs_bind_le pref _ _ _ _ _ _ _ _ _ hcont
 
 /-! ## Piece B: Deterministic hit characterization and `SkipChalFo ↔ Game1` on `pubLog` -/
+
+private theorem guardCtStarTrack_hit_true_gen {T : XiphosTypes}
+    (comp : ∀ {β}, CcaAdversary T β → MultiOracleComp (xiphosOracleSpec T) β)
+    (hPure : ∀ {β} (b : β), comp (.pure b) = .pure b)
+    (hRo : ∀ {β} i t (k : _ → CcaAdversary T β), comp (.roQuery i t k) = .query i t fun r => comp (k r))
+    (hDec : ∀ {β} dq (k : U12Outcome T.Note → CcaAdversary T β) (log : (xiphosOracleSpec T).Log)
+      (out : β) (log' : (xiphosOracleSpec T).Log),
+      (out, log') ∈ ((comp (.decQuery dq k)).runRandom log).support →
+      ∃ dout l1, (out, log') ∈ ((comp (k dout)).runRandom l1).support)
+    (challenge : DecapQuery T) (mStar : T.Msg)
+    (A : CcaAdversary T Bool) {acc L : List T.AeadCt} {out hit' : Bool}
+    {log log' : (xiphosOracleSpec T).Log}
+    (h : ((out, L, hit'), log') ∈
+      ((comp (guardCtStarTrack challenge mStar A acc true)).runRandom log).support) :
+    hit' = true := by
+  induction A generalizing acc log with
+  | pure b =>
+    simp only [guardCtStarTrack, hPure, MultiOracleComp.runRandom] at h
+    exact (Prod.mk.inj (Prod.mk.inj (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).1).2).2
+  | roQuery i t k ih =>
+    cases i <;> (try obtain ⟨_, _⟩ := t) <;>
+      simp only [guardCtStarTrack, Bool.true_or, hRo, MultiOracleComp.runRandom] at h <;>
+      (split at h
+       · exact ih _ h
+       · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr)
+  | decQuery dq k ih =>
+    simp only [guardCtStarTrack] at h
+    by_cases hct : dq.ctX = challenge.ctX
+    · simp only [hct, ↓reduceIte] at h; exact ih .botStage1 h
+    · simp only [hct, ↓reduceIte] at h
+      obtain ⟨dout, l1, h2⟩ := hDec dq _ log _ _ h
+      exact ih dout h2
 
 /-- Once `hit = true`, `guardCtStarTrack` returns `hit' = true` under `compileCcaGame1SkipChalFo`. -/
 private theorem guardCtStarTrack_skipChalFo_hit_true {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
@@ -1977,46 +2018,19 @@ private theorem guardCtStarTrack_skipChalFo_hit_true {T : XiphosTypes} {M : ℕ}
     (h : ((out, L, hit'), log') ∈
       ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar
         (guardCtStarTrack challenge mStar A acc true)).runRandom log).support) :
-    hit' = true := by
-  induction A generalizing acc log with
-  | pure b =>
-    simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-    obtain ⟨h1, -⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    exact (Prod.mk.inj (Prod.mk.inj h1).2).2
-  | roQuery i t k ih =>
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [guardCtStarTrack, Bool.true_or, compileCcaGame1SkipChalFo,
-        MultiOracleComp.runRandom] at h
-      split at h
-      · exact ih _ h
-      · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      simp only [guardCtStarTrack, Bool.true_or, compileCcaGame1SkipChalFo,
-        MultiOracleComp.runRandom] at h
-      split at h
-      · exact ih _ h
-      · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals
-        simp only [guardCtStarTrack, compileCcaGame1SkipChalFo, MultiOracleComp.runRandom] at h
-        split at h
-        · exact ih _ h
-        · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-  | decQuery dq k ih =>
-    simp only [guardCtStarTrack] at h
-    by_cases hct : dq.ctX = challenge.ctX
-    · simp only [hct, ↓reduceIte] at h
-      exact ih .botStage1 h
-    · simp only [hct, ↓reduceIte, compileCcaGame1SkipChalFo] at h
-      have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
-      simp only [hne, ↓reduceIte] at h
-      rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx
-        mStar dq)] at h
-      obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      exact ih dout h2
+    hit' = true :=
+  guardCtStarTrack_hit_true_gen
+    (fun X => compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar X)
+    (fun _ => rfl) (fun _ _ _ => rfl)
+    (fun dq _ log _ _ h => by
+      simp only [compileCcaGame1SkipChalFo] at h
+      by_cases hc : dq = challenge
+      · simp only [hc, ↓reduceIte] at h; exact ⟨.botStage1, log, h⟩
+      · simp only [hc, ↓reduceIte] at h
+        rw [runRandom_bind (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq)] at h
+        obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+        exact ⟨dout, l1, h2⟩)
+    challenge mStar A h
 
 /-- Once `hit = true`, `guardCtStarTrack` returns `hit' = true` under `compileCcaGame1`. -/
 private theorem guardCtStarTrack_game1_hit_true {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
@@ -2027,43 +2041,19 @@ private theorem guardCtStarTrack_game1_hit_true {T : XiphosTypes} {M : ℕ} (alg
     (h : ((out, L, hit'), log') ∈
       ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
         (guardCtStarTrack challenge mStar A acc true)).runRandom log).support) :
-    hit' = true := by
-  induction A generalizing acc log with
-  | pure b =>
-    simp only [guardCtStarTrack, compileCcaGame1, MultiOracleComp.runRandom] at h
-    obtain ⟨h1, -⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    exact (Prod.mk.inj (Prod.mk.inj h1).2).2
-  | roQuery i t k ih =>
-    cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [guardCtStarTrack, Bool.true_or, compileCcaGame1, MultiOracleComp.runRandom] at h
-      split at h
-      · exact ih _ h
-      · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-    | H_ss =>
-      obtain ⟨m, cth⟩ := t
-      simp only [guardCtStarTrack, Bool.true_or, compileCcaGame1, MultiOracleComp.runRandom] at h
-      split at h
-      · exact ih _ h
-      · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-    | H_div | H_ct | H_fb | H_pk | H_KDF =>
-      all_goals
-        simp only [guardCtStarTrack, compileCcaGame1, MultiOracleComp.runRandom] at h
-        split at h
-        · exact ih _ h
-        · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h; exact ih r hr
-  | decQuery dq k ih =>
-    simp only [guardCtStarTrack] at h
-    by_cases hct : dq.ctX = challenge.ctX
-    · simp only [hct, ↓reduceIte] at h
-      exact ih .botStage1 h
-    · simp only [hct, ↓reduceIte, compileCcaGame1] at h
-      have hne : dq ≠ challenge := fun heq => hct (congrArg DecapQuery.ctX heq)
-      simp only [hne, ↓reduceIte] at h
-      rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq)] at h
-      obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      exact ih dout h2
+    hit' = true :=
+  guardCtStarTrack_hit_true_gen
+    (fun X => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge X)
+    (fun _ => rfl) (fun _ _ _ => rfl)
+    (fun dq _ log _ _ h => by
+      simp only [compileCcaGame1] at h
+      by_cases hc : dq = challenge
+      · simp only [hc, ↓reduceIte] at h; exact ⟨.botStage1, log, h⟩
+      · simp only [hc, ↓reduceIte] at h
+        rw [runRandom_bind (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq)] at h
+        obtain ⟨⟨dout, l1⟩, -, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+        exact ⟨dout, l1, h2⟩)
+    challenge mStar A h
 
 /-- Helper: stepping a single `.query i t k` in `runRandom` support extracts the sampled answer `r`
 and the intermediate log `l1` containing `⟨⟨i, t⟩, r⟩`. -/
@@ -2175,17 +2165,7 @@ private theorem decapU12Game1CompSkipChalFo_chalMsgHit_cases {T : XiphosTypes} {
         · exact absurd hss hno4.2
       · rw [ite_eq_right hskip] at h4
         obtain ⟨rPrime, l5, h5, hfoMem, hsub5, hnew5⟩ := runRandom_query_step h4
-        have hl5eq : log1 = l5 := by
-          split_ifs at h5
-          · cases hcn : alg.checkNote ivkC dq.epk pt with
-            | none =>
-              rw [hcn] at h5; dsimp only [MultiOracleComp.runRandom] at h5
-              exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h5)).2
-            | some n =>
-              rw [hcn] at h5; dsimp only [MultiOracleComp.runRandom] at h5
-              exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h5)).2
-          · simp only [MultiOracleComp.runRandom] at h5
-            exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h5)).2
+        have hl5eq : log1 = l5 := (pure_if_checkNote_log_eq alg ivkC dq.epk pt _ h5)
         subst hl5eq
         rcases hhit with hfo | hss
         · obtain ⟨v, hv⟩ := List.mem_keys.mp hfo
@@ -2214,17 +2194,7 @@ private theorem decapU12Game1CompSkipChalFo_chalMsgHit_cases {T : XiphosTypes} {
       obtain ⟨rhoD, l4, h4, hdivMem, hsub4, hnew4⟩ := runRandom_query_step h3
       obtain ⟨pkhD, l5, h5, hpkDMem, hsub5, hnew5⟩ := runRandom_query_step h4
       obtain ⟨rPrime, l6, h6, hfoMem, hsub6, hnew6⟩ := runRandom_query_step h5
-      have hl6eq : log1 = l6 := by
-        split_ifs at h6
-        · cases hcn : alg.checkNote ivkC dq.epk pt with
-          | none =>
-            rw [hcn] at h6; dsimp only [MultiOracleComp.runRandom] at h6
-            exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h6)).2
-          | some n =>
-            rw [hcn] at h6; dsimp only [MultiOracleComp.runRandom] at h6
-            exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h6)).2
-        · simp only [MultiOracleComp.runRandom] at h6
-          exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h6)).2
+      have hl6eq : log1 = l6 := pure_if_checkNote_log_eq alg ivkC dq.epk pt _ h6
       subst hl6eq
       have hno5 : ⟨.H_FO, (mStar, pkhStar)⟩ ∉ l5.keys ∧ ⟨.H_ss, (mStar, cthStar)⟩ ∉ l5.keys := by
         constructor <;> (
@@ -2460,26 +2430,8 @@ theorem skipChalFo_vs_game1_on_pubLog_le {T : XiphosTypes} {M : ℕ} (alg : Xiph
           exact ih r (acc := acc) (hit := hit' r) (log := ⟨⟨i, t⟩, r⟩ :: log)
             (by simp only [List.dlookup, Ne.symm hnePk, ↓reduceDIte]; exact hpk)
             (by simp only [List.dlookup, hneKey, ↓reduceDIte]; exact hfoNone)
-        set U := uniform ((xiphosOracleSpec T).range i)
-        constructor
-        · rw [PMF.toOuterMeasure_bind_apply]
-          calc ∑' r, U r * _
-              ≤ ∑' r, U r * (_ + _ + _ + (qD : ℝ≥0∞) * (2 * γ)) := by
-                refine ENNReal.tsum_le_tsum fun r => ?_
-                have h := (hstep r).1; gcongr
-            _ = _ := by
-                simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right, U.tsum_coe, one_mul,
-                  PMF.toOuterMeasure_bind_apply]
-                rfl
-        · rw [PMF.toOuterMeasure_bind_apply]
-          calc ∑' r, U r * _
-              ≤ ∑' r, U r * (_ + _ + _ + (qD : ℝ≥0∞) * (2 * γ)) := by
-                refine ENNReal.tsum_le_tsum fun r => ?_
-                have h := (hstep r).2; gcongr
-            _ = _ := by
-                simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right, U.tsum_coe, one_mul,
-                  PMF.toOuterMeasure_bind_apply]
-                rfl
+        exact two_dirs_bind_le (uniform ((xiphosOracleSpec T).range i)) _ _ _ _ _ _ _ _ _
+          (fun r _ => hstep r)
     cases i with
     | H_FO =>
       obtain ⟨m, pkh⟩ := t
@@ -2626,29 +2578,8 @@ theorem skipChalFo_vs_game1_on_pubLog_le {T : XiphosTypes} {M : ℕ} (alg : Xiph
             rw [hone]
             exact ⟨((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right le_rfl),
               ((unified_pmf_le_one _ _).trans le_add_self).trans (le_add_right le_rfl)⟩
-        constructor
-        · simp only [P1, P2, runRandom_bind suf, PMF.toOuterMeasure_bind_apply]
-          calc ∑' y, (suf.runRandom l1) y * _
-              ≤ ∑' y, (suf.runRandom l1) y * (_ + _ + _ + ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ)) := by
-                refine ENNReal.tsum_le_tsum fun y => ?_
-                by_cases hy : y ∈ (suf.runRandom l1).support
-                · have h := (hstep y hy).1; gcongr
-                · have hz : (suf.runRandom l1) y = 0 := by simpa [PMF.mem_support_iff] using hy
-                  simp [hz]
-            _ = _ := by
-                simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right,
-                  (suf.runRandom l1).tsum_coe, one_mul]
-        · simp only [P1, P2, runRandom_bind suf, PMF.toOuterMeasure_bind_apply]
-          calc ∑' y, (suf.runRandom l1) y * _
-              ≤ ∑' y, (suf.runRandom l1) y * (_ + _ + _ + ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ)) := by
-                refine ENNReal.tsum_le_tsum fun y => ?_
-                by_cases hy : y ∈ (suf.runRandom l1).support
-                · have h := (hstep y hy).2; gcongr
-                · have hz : (suf.runRandom l1) y = 0 := by simpa [PMF.mem_support_iff] using hy
-                  simp [hz]
-            _ = _ := by
-                simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right,
-                  (suf.runRandom l1).tsum_coe, one_mul]
+        simpa only [P1, P2, runRandom_bind suf] using
+          two_dirs_bind_le (suf.runRandom l1) _ _ _ _ _ _ _ _ _ hstep
       have hcont (kEnc : T.AeadKey) (l1 : (xiphosOracleSpec T).Log)
           (hs : (kEnc, l1) ∈ (pref.runRandom log).support) :
           let BadLog := {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log |
@@ -2813,17 +2744,7 @@ theorem skipChalFo_vs_game1_on_pubLog_le {T : XiphosTypes} {M : ℕ} (alg : Xiph
               refine hsharedSuf l1 hpk1 _ fun dout l2 h2 hneFo => ?_
               obtain ⟨pkhJ, la, ha, hpkJMem, hsubA, hnewA⟩ := runRandom_query_step h2
               obtain ⟨rPrime, lb, hb, -, hsubB, hnewB⟩ := runRandom_query_step ha
-              have hl2eq : l2 = lb := by
-                split_ifs at hb
-                · cases hcn : alg.checkNote ivkC dq.epk pt with
-                  | none =>
-                    rw [hcn] at hb; dsimp only [MultiOracleComp.runRandom] at hb
-                    exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hb)).2
-                  | some n =>
-                    rw [hcn] at hb; dsimp only [MultiOracleComp.runRandom] at hb
-                    exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hb)).2
-                · simp only [MultiOracleComp.runRandom] at hb
-                  exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hb)).2
+              have hl2eq : l2 = lb := pure_if_checkNote_log_eq alg ivkC dq.epk pt _ hb
               rw [hl2eq] at hneFo ⊢
               have hfoMem : ⟨.H_FO, (mStar, pkhStar)⟩ ∈ lb.keys := by
                 by_contra hnot; exact hneFo (List.dlookup_eq_none.mpr hnot)
@@ -2851,17 +2772,7 @@ theorem skipChalFo_vs_game1_on_pubLog_le {T : XiphosTypes} {M : ℕ} (alg : Xiph
             obtain ⟨rhoD, la, ha, hdivMem, hsubA, hnewA⟩ := runRandom_query_step h2
             obtain ⟨pkhD, lb, hb, hpkDMem, hsubB, hnewB⟩ := runRandom_query_step ha
             obtain ⟨rPrime, lc, hc, -, hsubC, hnewC⟩ := runRandom_query_step hb
-            have hl2eq : l2 = lc := by
-              split_ifs at hc
-              · cases hcn : alg.checkNote ivkC dq.epk pt with
-                | none =>
-                  rw [hcn] at hc; dsimp only [MultiOracleComp.runRandom] at hc
-                  exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hc)).2
-                | some n =>
-                  rw [hcn] at hc; dsimp only [MultiOracleComp.runRandom] at hc
-                  exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hc)).2
-              · simp only [MultiOracleComp.runRandom] at hc
-                exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hc)).2
+            have hl2eq : l2 = lc := pure_if_checkNote_log_eq alg ivkC dq.epk pt _ hc
             rw [hl2eq] at hneFo ⊢
             have hfoMem : ⟨.H_FO, (mStar, pkhStar)⟩ ∈ lc.keys := by
               by_contra hnot; exact hneFo (List.dlookup_eq_none.mpr hnot)
@@ -2887,43 +2798,7 @@ theorem skipChalFo_vs_game1_on_pubLog_le {T : XiphosTypes} {M : ℕ} (alg : Xiph
                   hsubC (hsubB (hsubA hmemPk1))⟩
                 rw [← hpkhEq]
                 exact hsubC hpkDMem
-      constructor
-      · rw [PMF.toOuterMeasure_bind_apply]
-        calc ∑' y, (pref.runRandom log) y *
-              ((contSkip y.1).runRandom y.2).toOuterMeasure {z | z.1 ∈ E}
-            ≤ ∑' y, (pref.runRandom log) y *
-              (((contReal y.1).runRandom y.2).toOuterMeasure {z | z.1 ∈ E} +
-               ((contReal y.1).runRandom y.2).toOuterMeasure {z | z.1.2.2 = true} +
-               ((contSkip y.1).runRandom y.2).toOuterMeasure
-                 {z | z.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ z.2} +
-               ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ)) := by
-              refine ENNReal.tsum_le_tsum fun ⟨kEnc, l1⟩ => ?_
-              by_cases hs : (kEnc, l1) ∈ (pref.runRandom log).support
-              · gcongr; exact (hcont kEnc l1 hs).1
-              · have hz : (pref.runRandom log) (kEnc, l1) = 0 := by
-                  simpa [PMF.mem_support_iff] using hs
-                simp [hz]
-          _ = _ := by
-              simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right,
-                (pref.runRandom log).tsum_coe, one_mul, PMF.toOuterMeasure_bind_apply]
-      · rw [PMF.toOuterMeasure_bind_apply]
-        calc ∑' y, (pref.runRandom log) y *
-              ((contReal y.1).runRandom y.2).toOuterMeasure {z | z.1 ∈ E}
-            ≤ ∑' y, (pref.runRandom log) y *
-              (((contSkip y.1).runRandom y.2).toOuterMeasure {z | z.1 ∈ E} +
-               ((contReal y.1).runRandom y.2).toOuterMeasure {z | z.1.2.2 = true} +
-               ((contSkip y.1).runRandom y.2).toOuterMeasure
-                 {z | z.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, rho challengeIdx⟩ ∈ z.2} +
-               ((qD + 1 : ℕ) : ℝ≥0∞) * (2 * γ)) := by
-              refine ENNReal.tsum_le_tsum fun ⟨kEnc, l1⟩ => ?_
-              by_cases hs : (kEnc, l1) ∈ (pref.runRandom log).support
-              · gcongr; exact (hcont kEnc l1 hs).2
-              · have hz : (pref.runRandom log) (kEnc, l1) = 0 := by
-                  simpa [PMF.mem_support_iff] using hs
-                simp [hz]
-          _ = _ := by
-              simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right,
-                (pref.runRandom log).tsum_coe, one_mul, PMF.toOuterMeasure_bind_apply]
+      exact two_dirs_bind_le (pref.runRandom log) _ _ _ _ _ _ _ _ _ (fun ⟨kEnc, l1⟩ hs => hcont kEnc l1 hs)
 
 /-! ## Piece C & Piece D: Projections, `Game12` wiring on `pubLog`, and guarded Game 3 -/
 
@@ -3226,12 +3101,7 @@ theorem game3_guarded_to_unguarded_fixed_le {T : XiphosTypes} {M : ℕ} (alg : X
               intro h; exact hne0 (Sigma.mk.inj h).1
             simp only [List.dlookup, Ne.symm hne, ↓reduceDIte] at hl; exact hl)⟩
     cases i with
-    | H_div => exact hstep .H_div (by decide) t k rfl rfl ih
-    | H_ct => exact hstep .H_ct (by decide) t k rfl rfl ih
-    | H_ss => exact hstep .H_ss (by decide) t k rfl rfl ih
-    | H_fb => exact hstep .H_fb (by decide) t k rfl rfl ih
-    | H_pk => exact hstep .H_pk (by decide) t k rfl rfl ih
-    | H_KDF => exact hstep .H_KDF (by decide) t k rfl rfl ih
+    | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF => exact hstep _ (by decide) t k rfl rfl ih
     | H_FO =>
       obtain ⟨m, pkh⟩ := t
       simp only [guardCtStar, compileCcaGame2, MultiOracleComp.runRandom, Function.update_self]
@@ -3319,73 +3189,59 @@ theorem game3_guarded_to_unguarded_fixed_le {T : XiphosTypes} {M : ℕ} (alg : X
           PMF.map_bind, PMF.map_bind]
         set pref := (simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq).runRandom log
         classical
-        refine (pmfDist_bind_le pref _ _
-          (fun y => if y ∈ pref.support then (qRO .H_FO : ℝ≥0∞) * γ else 1)
-          fun y => ?_).trans ?_
-        · by_cases hy : y ∈ pref.support
-          · rw [ite_eq_left hy]
-            -- `simDecapU12Comp` never queries `H_FO`, so `FoLogSynced` is preserved!
-            have hsync1 : FoLogSynced advFoLog y.2 := by
-              refine ⟨fun m' pkh' r' hm => runRandom_log_subset hy (hsyncFo.1 m' pkh' r' hm), ?_⟩
-              intro m' pkh' r' hl
-              have hnotNew : ∀ e ∈ y.2, e.1.1 = .H_FO → e ∈ log := by
-                have hsim := hy
-                dsimp only [pref, simDecapU12Comp] at hsim
-                cases hfo : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog with
+        refine (pmfDist_bind_le' pref _ _ (fun _ => (qRO .H_FO : ℝ≥0∞) * γ) fun y hy => ?_).trans
+          (by rw [pmf_tsum_mul_const])
+        have hsync1 : FoLogSynced advFoLog y.2 := by
+          refine ⟨fun m' pkh' r' hm => runRandom_log_subset hy (hsyncFo.1 m' pkh' r' hm), ?_⟩
+          intro m' pkh' r' hl
+          have hnotNew : ∀ e ∈ y.2, e.1.1 = .H_FO → e ∈ log := by
+            have hsim := hy
+            dsimp only [pref, simDecapU12Comp] at hsim
+            cases hfo : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog with
+            | none =>
+              rw [hfo] at hsim; dsimp only [MultiOracleComp.runRandom] at hsim
+              obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hsim)
+              exact fun _ he _ => he
+            | some p =>
+              rw [hfo] at hsim; dsimp only at hsim
+              obtain ⟨_, l1, h1, -, -, hn1⟩ := runRandom_query_step hsim
+              obtain ⟨_, l2, h2, -, -, hn2⟩ := runRandom_query_step h1
+              obtain ⟨kEnc, l3, h3, -, -, hn3⟩ := runRandom_query_step h2
+              have hy2 : y.2 = l3 := by
+                cases ha : alg.aeadDecrypt kEnc dq.aeadCt with
                 | none =>
-                  rw [hfo] at hsim; dsimp only [MultiOracleComp.runRandom] at hsim
-                  obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hsim)
-                  exact fun _ he _ => he
-                | some p =>
-                  rw [hfo] at hsim; dsimp only at hsim
-                  obtain ⟨_, l1, h1, -, -, hn1⟩ := runRandom_query_step hsim
-                  obtain ⟨_, l2, h2, -, -, hn2⟩ := runRandom_query_step h1
-                  obtain ⟨kEnc, l3, h3, -, -, hn3⟩ := runRandom_query_step h2
-                  have hy2 : y.2 = l3 := by
-                    cases ha : alg.aeadDecrypt kEnc dq.aeadCt with
+                  rw [ha] at h3; dsimp only [MultiOracleComp.runRandom] at h3
+                  exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
+                | some pt =>
+                  rw [ha] at h3; dsimp only at h3
+                  split_ifs at h3
+                  · cases hcn : alg.checkNote ivkC dq.epk pt with
                     | none =>
-                      rw [ha] at h3; dsimp only [MultiOracleComp.runRandom] at h3
+                      rw [hcn] at h3; dsimp only [MultiOracleComp.runRandom] at h3
                       exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-                    | some pt =>
-                      rw [ha] at h3; dsimp only at h3
-                      split_ifs at h3
-                      · cases hcn : alg.checkNote ivkC dq.epk pt with
-                        | none =>
-                          rw [hcn] at h3; dsimp only [MultiOracleComp.runRandom] at h3
-                          exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-                        | some n =>
-                          rw [hcn] at h3; dsimp only [MultiOracleComp.runRandom] at h3
-                          exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-                      · simp only [MultiOracleComp.runRandom] at h3
-                        exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-                  rw [hy2]
-                  intro e he hi
-                  rcases hn3 e he with he2 | rfl
-                  · rcases hn2 e he2 with he1 | rfl
-                    · rcases hn1 e he1 with he0 | rfl
-                      · exact he0
-                      · cases hi
-                    · cases hi
+                    | some n =>
+                      rw [hcn] at h3; dsimp only [MultiOracleComp.runRandom] at h3
+                      exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
+                  · simp only [MultiOracleComp.runRandom] at h3
+                    exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
+              rw [hy2]
+              intro e he hi
+              rcases hn3 e he with he2 | rfl
+              · rcases hn2 e he2 with he1 | rfl
+                · rcases hn1 e he1 with he0 | rfl
+                  · exact he0
                   · cases hi
-              have hmem0 : ⟨⟨.H_FO, (m', pkh')⟩, r'⟩ ∈ log :=
-                hnotNew _ (List.of_mem_dlookup hl) rfl
-              cases h0 : log.dlookup ⟨.H_FO, (m', pkh')⟩ with
-              | none => exact absurd (List.mem_keys_of_mem hmem0) (List.dlookup_eq_none.mp h0)
-              | some r0 =>
-                have hr0 : r0 = r' := Option.some.inj ((dlookup_of_runRandom_support hy h0).symm.trans hl)
-                subst hr0
-                exact hsyncFo.2 m' pkh' r0 h0
-            exact ih y.1 hsync1 hnoMatch
-          · rw [ite_eq_right hy]
-            exact pmfDist_le_one _ _
-        · calc ∑' y, pref y * (if y ∈ pref.support then (qRO .H_FO : ℝ≥0∞) * γ else 1)
-              ≤ ∑' y, pref y * ((qRO .H_FO : ℝ≥0∞) * γ) := by
-                refine ENNReal.tsum_le_tsum fun y => ?_
-                by_cases hy : y ∈ pref.support
-                · rw [ite_eq_left hy]
-                · have hz : pref y = 0 := by simpa [PMF.mem_support_iff] using hy
-                  simp [hz]
-            _ = (qRO .H_FO : ℝ≥0∞) * γ := pmf_tsum_mul_const pref _
+                · cases hi
+              · cases hi
+          have hmem0 : ⟨⟨.H_FO, (m', pkh')⟩, r'⟩ ∈ log :=
+            hnotNew _ (List.of_mem_dlookup hl) rfl
+          cases h0 : log.dlookup ⟨.H_FO, (m', pkh')⟩ with
+          | none => exact absurd (List.mem_keys_of_mem hmem0) (List.dlookup_eq_none.mp h0)
+          | some r0 =>
+            have hr0 : r0 = r' := Option.some.inj ((dlookup_of_runRandom_support hy h0).symm.trans hl)
+            subst hr0
+            exact hsyncFo.2 m' pkh' r0 h0
+        exact ih y.1 hsync1 hnoMatch
 
 /-! ## Auxiliary reductions and Hop 1 → 3 / Hop 1 → 2 assembly -/
 
@@ -3456,89 +3312,22 @@ theorem guardCtStarTrack_len_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
       have hle := ih dout h2
       omega
 
-/-- Identical-until-bad bound for a log-key event `F` disjoint from the differing key set `K`:
-if `log₀` and `log₁` agree on all lookups outside `K`, `log₁` contains no keys in `K`, and
-neither `log₀` nor `log₁` contains any key in `F`, then the probability of querying some key in
-`F` under `log₀` is at most the probability under `log₁` plus the probability of querying `K`
-under `log₁`. -/
+/-- Identical-until-bad bound for a log-key event `F` disjoint from `K`. Corollary of
+`runRandom_identical_until_bad_keys_le`. -/
 theorem runRandom_identical_until_bad_keyEvent_le {ι : Type*} {spec : OracleSpec ι}
     [DecidableEq ι] [∀ i, DecidableEq (spec.domain i)]
     [∀ i, Fintype (spec.range i)] [∀ i, Nonempty (spec.range i)] {α : Type*}
     (A : MultiOracleComp spec α) (K F : Set spec.Query)
     {log₀ log₁ : spec.Log}
     (hagree : ∀ x, x ∉ K → log₀.dlookup x = log₁.dlookup x)
-    (hK1 : ∀ x ∈ K, x ∉ log₁.keys)
+    (_hK1 : ∀ x ∈ K, x ∉ log₁.keys)
     (hF0 : ∀ x ∈ F, x ∉ log₀.keys)
     (hF1 : ∀ x ∈ F, x ∉ log₁.keys)
     (_hdisj : ∀ x, x ∈ F → x ∉ K) :
     (A.runRandom log₀).toOuterMeasure {y | ∃ x ∈ F, x ∈ y.2.keys} ≤
       (A.runRandom log₁).toOuterMeasure {y | ∃ x ∈ F, x ∈ y.2.keys} +
-      (A.runRandom log₁).toOuterMeasure {y | ∃ x ∈ K, x ∈ y.2.keys} := by
-  induction A generalizing log₀ log₁ with
-  | pure a =>
-    have hzero : ((MultiOracleComp.pure a : MultiOracleComp spec α).runRandom log₀).toOuterMeasure
-        {y | ∃ x ∈ F, x ∈ y.2.keys} = 0 := by
-      simp only [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
-      exact ite_eq_right (by rintro ⟨x, hxF, hxL⟩; exact hF0 x hxF hxL)
-    rw [hzero]; exact zero_le
-  | query i t k ih =>
-    by_cases hK : (⟨i, t⟩ : spec.Query) ∈ K
-    · have hone : ((MultiOracleComp.query i t k).runRandom log₁).toOuterMeasure
-          {y | ∃ x ∈ K, x ∈ y.2.keys} = 1 := by
-        rw [PMF.toOuterMeasure_apply_eq_one_iff]
-        rintro ⟨a, log'⟩ hsupp
-        refine ⟨⟨i, t⟩, hK, ?_⟩
-        rw [MultiOracleComp.runRandom] at hsupp
-        split at hsupp
-        · rename_i r hr
-          exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hr))
-        · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-          exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
-      rw [hone]
-      exact (unified_pmf_le_one _ _).trans le_add_self
-    · have hlook := hagree ⟨i, t⟩ hK
-      simp only [MultiOracleComp.runRandom]
-      rw [hlook]
-      cases h : log₁.dlookup ⟨i, t⟩ with
-      | some r => exact ih r hagree hK1 hF0 hF1
-      | none =>
-        by_cases hF : (⟨i, t⟩ : spec.Query) ∈ F
-        · have hone : ((uniform (spec.range i)).bind fun r =>
-              (k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₁)).toOuterMeasure
-              {y | ∃ x ∈ F, x ∈ y.2.keys} = 1 := by
-            rw [PMF.toOuterMeasure_apply_eq_one_iff]
-            rintro ⟨a, log'⟩ hsupp
-            obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-            exact ⟨⟨i, t⟩, hF, List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)⟩
-          rw [hone]
-          exact (unified_pmf_le_one _ _).trans (le_add_right le_rfl)
-        · have hagree' (r : spec.range i) : ∀ x, x ∉ K →
-              (⟨⟨i, t⟩, r⟩ :: log₀).dlookup x = (⟨⟨i, t⟩, r⟩ :: log₁).dlookup x := by
-            intro x hx
-            by_cases hxt : x = ⟨i, t⟩
-            · subst hxt; simp [List.dlookup_cons_eq]
-            · simp only [List.dlookup, Ne.symm hxt, ↓reduceDIte]
-              exact hagree x hx
-          have hK1' (r : spec.range i) : ∀ x ∈ K, x ∉ (⟨⟨i, t⟩, r⟩ :: log₁).keys := by
-            intro x hx hmem
-            rcases List.mem_cons.mp hmem with rfl | hmem'
-            · exact hK hx
-            · exact hK1 x hx hmem'
-          have hF0' (r : spec.range i) : ∀ x ∈ F, x ∉ (⟨⟨i, t⟩, r⟩ :: log₀).keys := by
-            intro x hx hmem
-            rcases List.mem_cons.mp hmem with rfl | hmem'
-            · exact hF hx
-            · exact hF0 x hx hmem'
-          have hF1' (r : spec.range i) : ∀ x ∈ F, x ∉ (⟨⟨i, t⟩, r⟩ :: log₁).keys := by
-            intro x hx hmem
-            rcases List.mem_cons.mp hmem with rfl | hmem'
-            · exact hF hx
-            · exact hF1 x hx hmem'
-          rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply,
-            PMF.toOuterMeasure_bind_apply, ← ENNReal.tsum_add]
-          refine ENNReal.tsum_le_tsum fun r => ?_
-          rw [← mul_add]
-          exact mul_le_mul_right (ih r (hagree' r) (hK1' r) (hF0' r) (hF1' r)) _
+      (A.runRandom log₁).toOuterMeasure {y | ∃ x ∈ K, x ∈ y.2.keys} :=
+  runRandom_identical_until_bad_keys_le hagree hF0 hF1
 
 /-- Averaging over a fresh uniform `ssStar : T.SharedSecret` unused by `C` and `log` (with
 `log.count .H_KDF = 0`), the probability that `C.runRandom log` makes any `H_KDF` query carrying
@@ -3550,83 +3339,41 @@ theorem runRandom_anyKdfSsHit_prob_le {T : XiphosTypes} {α : Type}
       (C.runRandom log).toOuterMeasure
         {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} ≤
       (q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
-  have hrewrite (ssStar : T.SharedSecret) :
-      (C.runRandom log).toOuterMeasure
-        {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} =
-      ∑' y, (C.runRandom log) y *
-        ({ss | ss ∈ game23ExtractKdfSeeds y.2.keys}.indicator (fun _ => (1 : ℝ≥0∞)) ssStar) := by
-    rw [PMF.toOuterMeasure_apply]
-    refine tsum_congr fun y => ?_
-    have hiff : (∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys) ↔
+  have hiff (y : α × (xiphosOracleSpec T).Log) (ssStar : T.SharedSecret) :
+      (∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys) ↔
         ssStar ∈ game23ExtractKdfSeeds y.2.keys := by
-      rw [game23ExtractKdfSeeds, List.mem_filterMap]
-      constructor
-      · rintro ⟨ec, ep, hmem⟩
-        exact ⟨⟨.H_KDF, (ec, ep, ssStar)⟩, hmem, rfl⟩
-      · rintro ⟨⟨i, t⟩, hmem, hsome⟩
-        cases i with
-        | H_KDF =>
-          obtain ⟨ec, ep, ss⟩ := t
-          simp only [Option.some.injEq] at hsome
-          subst hsome
-          exact ⟨ec, ep, hmem⟩
-        | H_div | H_ct | H_ss | H_fb | H_pk | H_FO => simp at hsome
+    rw [game23ExtractKdfSeeds, List.mem_filterMap]
+    constructor
+    · rintro ⟨ec, ep, hmem⟩; exact ⟨⟨.H_KDF, (ec, ep, ssStar)⟩, hmem, rfl⟩
+    · rintro ⟨⟨i, t⟩, hmem, hs⟩
+      cases i with
+      | H_KDF => obtain ⟨ec, ep, ss⟩ := t; cases hs; exact ⟨ec, ep, hmem⟩
+      | H_div | H_ct | H_ss | H_fb | H_pk | H_FO => simp at hs
+  have hswap :
+      (∑' ssStar : T.SharedSecret, (uniform T.SharedSecret) ssStar *
+        (C.runRandom log).toOuterMeasure
+          {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) =
+      ∑' y, (C.runRandom log) y *
+        ((uniform T.SharedSecret).map fun a => decide (a ∈ game23ExtractKdfSeeds y.2.keys)) true := by
+    simp_rw [PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
+    rw [ENNReal.tsum_comm]
+    refine tsum_congr fun y => ?_
+    rw [PMF.map_apply, ← ENNReal.tsum_mul_left]
+    refine tsum_congr fun ssStar => ?_
     by_cases hp : ssStar ∈ game23ExtractKdfSeeds y.2.keys
-    · rw [Set.indicator_of_mem (show y ∈ {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} from
-          hiff.mpr hp),
-        Set.indicator_of_mem (show ssStar ∈ {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} from hp),
-        mul_one]
-    · rw [Set.indicator_of_notMem (show y ∉ {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} from
-          fun h => hp (hiff.mp h)),
-        Set.indicator_of_notMem (show ssStar ∉ {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} from hp),
-        mul_zero]
-  simp_rw [hrewrite, ← ENNReal.tsum_mul_left]
-  rw [ENNReal.tsum_comm]
-  calc ∑' y, ∑' ssStar : T.SharedSecret,
-        (uniform T.SharedSecret) ssStar *
-          ((C.runRandom log) y *
-            ({ss | ss ∈ game23ExtractKdfSeeds y.2.keys}.indicator (fun _ => (1 : ℝ≥0∞)) ssStar))
-      = ∑' y, (C.runRandom log) y *
-          (uniform T.SharedSecret).toOuterMeasure {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} := by
-        refine tsum_congr fun y => ?_
-        rw [PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
-        refine tsum_congr fun ssStar => ?_
-        by_cases hp : ssStar ∈ game23ExtractKdfSeeds y.2.keys
-        · rw [Set.indicator_of_mem (show ssStar ∈ {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} from hp),
-            Set.indicator_of_mem (show ssStar ∈ {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} from hp),
-            mul_one, mul_comm]
-        · rw [Set.indicator_of_notMem (show ssStar ∉ {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} from hp),
-            Set.indicator_of_notMem (show ssStar ∉ {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} from hp),
-            mul_zero, mul_zero]
-    _ ≤ ∑' y, (C.runRandom log) y * ((q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret) := by
-        refine ENNReal.tsum_le_tsum fun y => ?_
-        by_cases hy : y ∈ (C.runRandom log).support
-        · have hcnt := log_count_le_of_mem_support_runRandom hq hy .H_KDF
-          rw [h0, zero_add] at hcnt
-          have hlen : (game23ExtractKdfSeeds y.2.keys).length ≤ q .H_KDF :=
-            (game23ExtractKdfSeeds_length_le y.2).trans hcnt
-          have hmem : (uniform T.SharedSecret).toOuterMeasure
-              {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} ≤
-              ((game23ExtractKdfSeeds y.2.keys).length : ℝ≥0∞) / Fintype.card T.SharedSecret := by
-            have hmap := PMF.toOuterMeasure_map_apply
-              (fun a : T.SharedSecret => decide (a ∈ game23ExtractKdfSeeds y.2.keys))
-              (uniform T.SharedSecret) ({true} : Set Bool)
-            have hsing : ((uniform T.SharedSecret).map fun a =>
-                decide (a ∈ game23ExtractKdfSeeds y.2.keys)).toOuterMeasure ({true} : Set Bool) =
-                ((uniform T.SharedSecret).map fun a =>
-                  decide (a ∈ game23ExtractKdfSeeds y.2.keys)) true := by simp
-            have hset : (fun a : T.SharedSecret => decide (a ∈ game23ExtractKdfSeeds y.2.keys)) ⁻¹'
-                ({true} : Set Bool) = {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} := by
-              ext ss; simp
-            rw [← hset, ← hmap, hsing]
-            exact uniform_mem_list_le (game23ExtractKdfSeeds y.2.keys)
-          have hle : (uniform T.SharedSecret).toOuterMeasure
-              {ss | ss ∈ game23ExtractKdfSeeds y.2.keys} ≤
-              (q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret :=
-            hmem.trans (by gcongr)
-          gcongr
-        · have hz : (C.runRandom log) y = 0 := by simpa [PMF.mem_support_iff] using hy
-          simp [hz]
+    · simp [Set.indicator_of_mem (show y ∈ {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} from (hiff y ssStar).mpr hp), hp, mul_comm]
+    · simp [Set.indicator_of_notMem (show y ∉ {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys} from fun h => hp ((hiff y ssStar).mp h)), hp]
+  rw [hswap]
+  calc ∑' y, (C.runRandom log) y * _
+      ≤ ∑' y, (C.runRandom log) y * ((q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret) :=
+        ENNReal.tsum_le_tsum fun y => by
+          by_cases hy : y ∈ (C.runRandom log).support
+          · have hcnt := log_count_le_of_mem_support_runRandom hq hy .H_KDF
+            rw [h0, zero_add] at hcnt
+            exact mul_le_mul_right ((uniform_mem_list_le _).trans
+              (ENNReal.div_le_div_right (by exact_mod_cast (game23ExtractKdfSeeds_length_le y.2).trans hcnt) _)) _
+          · have hz : (C.runRandom log) y = 0 := by by_contra h; exact hy (by rwa [PMF.mem_support_iff])
+            simp [hz]
     _ = (q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := pmf_tsum_mul_const _ _
 
 /-- Under the secret-free Game 2 simulator `compileCcaGame2`, the probability that
@@ -3831,41 +3578,6 @@ noncomputable def unifiedGuardOwCpaAdversary
         game2Budget] at hFO hSS
       omega
     exact (game23ExtractMessages_length_le log').trans hsum
-
-/-- Finite subadditivity of `PMF.toOuterMeasure`. -/
-private theorem pmf_toOuterMeasure_union_le {α : Type*} (P : PMF α) (S U : Set α) :
-    P.toOuterMeasure (S ∪ U) ≤ P.toOuterMeasure S + P.toOuterMeasure U := by
-  rw [PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply,
-    ← ENNReal.tsum_add]
-  refine ENNReal.tsum_le_tsum fun x => ?_
-  by_cases hS : x ∈ S <;> by_cases hU : x ∈ U <;> simp [hS, hU]
-
-/-- Relating `P.toOuterMeasure {y | f y = true}` directly to `(P.map f) true`. -/
-private theorem pmf_toOuterMeasure_eq_map_true {γ : Type*} (P : PMF γ) (f : γ → Bool) :
-    P.toOuterMeasure {y | f y = true} = (P.map f) true := by
-  have hm := PMF.toOuterMeasure_map_apply f P ({true} : Set Bool)
-  have hset : f ⁻¹' ({true} : Set Bool) = {y | f y = true} := by ext y; simp
-  rw [hset] at hm
-  simpa using hm.symm
-
-/-- Split a `pmfDist` bind bound on a bad set `B` with a per-point good bound `h x`. -/
-private theorem pmfDist_bind_split_sum_le {α : Type*} (P : PMF α) (f g : α → PMF Bool)
-    (B : Set α) (h : α → ℝ≥0∞)
-    (hgood : ∀ x, x ∉ B → pmfDist (f x) (g x) ≤ h x) :
-    pmfDist (P.bind f) (P.bind g) ≤ P.toOuterMeasure B + ∑' x, P x * h x := by
-  classical
-  refine (pmfDist_bind_le P f g (fun x => if x ∈ B then 1 else h x) fun x => by
-    by_cases hx : x ∈ B
-    · rw [ite_eq_left hx]; exact pmfDist_le_one _ _
-    · rw [ite_eq_right hx]; exact hgood x hx).trans ?_
-  calc ∑' x, P x * (if x ∈ B then 1 else h x)
-      ≤ ∑' x, (B.indicator P x + P x * h x) := by
-        refine ENNReal.tsum_le_tsum fun x => ?_
-        by_cases hx : x ∈ B
-        · rw [ite_eq_left hx, mul_one, Set.indicator_of_mem hx]; exact le_add_right le_rfl
-        · rw [ite_eq_right hx, Set.indicator_of_notMem hx, zero_add]
-    _ = P.toOuterMeasure B + ∑' x, P x * h x := by
-        rw [ENNReal.tsum_add, ← PMF.toOuterMeasure_apply]
 
 /-- Bundled outer sample for Hop 1 → 3 (`s, rho, mStar, rStar, pkhStar, cthStar, kStar,
 unpubSeed`). -/
@@ -4167,48 +3879,36 @@ private theorem unified_prForgePub_eq
               (uniform (Fin M → T.Seed)).bind fun rho =>
                 (uniform T.Msg).bind fun mStar =>
                   ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-                    (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.AeadKey).bind fun kStar =>
-                        (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) :=
-          congrArg _ (funext fun s => congrArg _ (funext fun rho => congrArg _ (funext fun mStar =>
-            congrArg _ (funext fun rStar => congrArg _ (funext fun pkhStar =>
-              PMF.bind_comm (uniform T.CtHash) (uniform T.AeadKey) _)))))
-      _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-            (uniform (Fin M → T.Seed)).bind fun rho =>
-              (uniform T.Msg).bind fun mStar =>
-                ucfg.cfg.pke.encSecretDist.bind fun rStar =>
-                  (uniform T.AeadKey).bind fun kStar =>
-                    (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) :=
-          congrArg _ (funext fun s => congrArg _ (funext fun rho => congrArg _ (funext fun mStar =>
-            congrArg _ (funext fun rStar => PMF.bind_comm (uniform T.PkHash) (uniform T.AeadKey) _))))
+                    (uniform T.AeadKey).bind fun kStar =>
+                      (uniform T.PkHash).bind fun pkhStar =>
+                        (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
+          congr 1; funext _; congr 1; funext _; congr 1; funext _; congr 1; funext _
+          exact swap_pkh_cth_aead _
       _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
             (uniform (Fin M → T.Seed)).bind fun rho =>
               (uniform T.Msg).bind fun mStar =>
                 (uniform T.AeadKey).bind fun kStar =>
                   ucfg.cfg.pke.encSecretDist.bind fun rStar =>
                     (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) :=
-          congrArg _ (funext fun s => congrArg _ (funext fun rho => congrArg _ (funext fun mStar =>
-            PMF.bind_comm ucfg.cfg.pke.encSecretDist (uniform T.AeadKey) _)))
+                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
+          congr 1; funext _; congr 1; funext _; congr 1; funext _; exact PMF.bind_comm _ _ _
       _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
             (uniform (Fin M → T.Seed)).bind fun rho =>
               (uniform T.AeadKey).bind fun kStar =>
                 (uniform T.Msg).bind fun mStar =>
                   ucfg.cfg.pke.encSecretDist.bind fun rStar =>
                     (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) :=
-          congrArg _ (funext fun s => congrArg _ (funext fun rho =>
-            PMF.bind_comm (uniform T.Msg) (uniform T.AeadKey) _))
+                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
+          congr 1; funext _; congr 1; funext _; exact PMF.bind_comm _ _ _
       _ = (ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
             (uniform T.AeadKey).bind fun kStar =>
               (uniform (Fin M → T.Seed)).bind fun rho =>
                 (uniform T.Msg).bind fun mStar =>
                   ucfg.cfg.pke.encSecretDist.bind fun rStar =>
                     (uniform T.PkHash).bind fun pkhStar =>
-                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) :=
-          congrArg _ (funext fun s => PMF.bind_comm (uniform (Fin M → T.Seed)) (uniform T.AeadKey) _)
-      _ = _ := PMF.bind_comm ucfg.cfg.pke.keyCfg.secretDist (uniform T.AeadKey) _
+                      (uniform T.CtHash).bind fun cthStar => F s rho mStar rStar pkhStar cthStar kStar) := by
+          congr 1; funext _; exact PMF.bind_comm _ _ _
+      _ = _ := PMF.bind_comm _ _ _
   rw [hLHS, hcomm, ← hRHS]; rfl
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
@@ -4367,17 +4067,10 @@ private theorem unified_prHitRe_le
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
     refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
       congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
-    calc _ = ((uniform T.PkHash).bind fun pkhStar =>
-              (uniform T.AeadKey).bind fun kStar =>
-                (uniform T.CtHash).bind fun cthStar => _) :=
-          congrArg _ (funext fun pkhStar => PMF.bind_comm (uniform T.CtHash) (uniform T.AeadKey) _)
-      _ = ((uniform T.AeadKey).bind fun kStar =>
-            (uniform T.PkHash).bind fun pkhStar =>
-              (uniform T.CtHash).bind fun cthStar => _) :=
-          PMF.bind_comm (uniform T.PkHash) (uniform T.AeadKey) _
-      _ = _ := congrArg _ (funext fun kStar => congrArg _ (funext fun pkhStar =>
-          congrArg _ (funext fun cthStar => congrArg _ (funext fun unpubSeed =>
-            guardCtStarTrack_hit_map_eq alg s _ unpubSeed cfg.ivkC _ mStar _ [] false _))))
+    rw [swap_pkh_cth_aead]
+    exact congrArg _ (funext fun kStar => congrArg _ (funext fun pkhStar =>
+      congrArg _ (funext fun cthStar => congrArg _ (funext fun unpubSeed =>
+        guardCtStarTrack_hit_map_eq alg s _ unpubSeed cfg.ivkC _ mStar _ [] false _))))
   let u12 : ℝ≥0∞ :=
     (A.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
     (A.qRO .H_FO : ℝ≥0∞) * δ_DFR +
@@ -4454,12 +4147,8 @@ private theorem unified_prHitRe_le
         dsimp only [D_hit_g3]
         refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
           congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
-        calc _ = ((uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.AeadKey).bind fun kStar =>
-                    (uniform T.CtHash).bind fun cthStar => _) :=
-              PMF.bind_comm (uniform T.AeadKey) (uniform T.PkHash) _
-          _ = _ := congrArg _ (funext fun pkhStar =>
-              PMF.bind_comm (uniform T.AeadKey) (uniform T.CtHash) _)
+        exact (PMF.bind_comm (uniform T.AeadKey) (uniform T.PkHash) _).trans
+          (congrArg _ (funext fun pkhStar => PMF.bind_comm (uniform T.AeadKey) (uniform T.CtHash) _))
       rw [hcommD]
       dsimp only [mKeyListOwCpaGame, mlwrRealDist, unifiedGuardOwCpaAdversary]
       simp only [PMF.bind_bind, PMF.bind_map, PMF.map_bind, Function.comp_def, PMF.bind_apply]
@@ -4814,7 +4503,7 @@ private theorem unified_hop123_le
           ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
             {y | ∃ ec ep, ⟨.H_KDF, (ec, ep, ssStar)⟩ ∈ y.2.keys}) +
         (A.qD : ℝ≥0∞) * ε_aead)
-      fun x hx => ?_).trans ?_
+      fun x _ hx => ?_).trans ?_
     · have hdec0 : alg.pkeDecrypt x.s
           (alg.pkeEncrypt x.rStar (alg.derivePk x.s (x.rho cfg.challengeIdx)) x.mStar) = x.mStar :=
         not_not.mp hx
@@ -5038,26 +4727,7 @@ private theorem unified_hop123_le
             (uniform T.SharedSecret).tsum_coe, one_mul]; exact le_rfl)
     have h := runRandom_identical_until_bad_le (A := x.trComp ucfg A b)
       (hagree2_25 x ssStar) {o | o.1 = true}
-    have hdist : pmfDist (((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).map fun y => y.1.1)
-        (((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).map fun y => y.1.1) ≤
-        ((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).toOuterMeasure
-          {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} := by
-      have hp1 := pmf_toOuterMeasure_eq_map_true
-        ((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)) (fun y => y.1.1)
-      have hp2 := pmf_toOuterMeasure_eq_map_true
-        ((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)) (fun y => y.1.1)
-      have h1 : (((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).map fun y => y.1.1) true ≤
-          (((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).map fun y => y.1.1) true +
-          ((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).toOuterMeasure
-            {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} := by
-        rw [← hp1, ← hp2]; exact h.1
-      have h2 : (((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).map fun y => y.1.1) true ≤
-          (((x.trComp ucfg A b).runRandom (x.log2 ucfg ssStar)).map fun y => y.1.1) true +
-          ((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).toOuterMeasure
-            {y | ∃ q ∈ x.Kmsg, q ∈ y.2.keys} := by
-        rw [← hp1, ← hp2]; exact h.2
-      exact max_le (tsub_le_iff_left.mpr h1) (tsub_le_iff_left.mpr h2)
-    exact hdist.trans (hKmsg25_le x ssStar)
+    exact (pmfDist_map_fst1_le _ _ h.1 h.2).trans (hKmsg25_le x ssStar)
   have hHop3 : pmfDist G1_tr_g25 G1_tr_pub ≤ prAnyKdf := by
     have hEqPub : G1_tr_pub =
         μ.bind fun x => (uniform T.SharedSecret).bind fun _ =>
@@ -5075,27 +4745,9 @@ private theorem unified_hop123_le
       fun ssStar => ?_
     have h := runRandom_identical_until_bad_le (A := x.trComp ucfg A b)
       (hagree25_pub x ssStar) {o | o.1 = true}
-    have hdist : pmfDist (((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).map fun y => y.1.1)
-        (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) ≤
-        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-          {y | ∃ q ∈ UnifiedState.Kkdf ucfg ssStar, q ∈ y.2.keys} := by
-      have hp1 := pmf_toOuterMeasure_eq_map_true
-        ((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)) (fun y => y.1.1)
-      have hp2 := pmf_toOuterMeasure_eq_map_true
-        ((x.trComp ucfg A b).runRandom (x.logPub ucfg)) (fun y => y.1.1)
-      have h1 : (((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).map fun y => y.1.1) true ≤
-          (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) true +
-          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-            {y | ∃ q ∈ UnifiedState.Kkdf ucfg ssStar, q ∈ y.2.keys} := by
-        rw [← hp1, ← hp2]; exact h.1
-      have h2 : (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) true ≤
-          (((x.trComp ucfg A b).runRandom (x.log25 ucfg ssStar)).map fun y => y.1.1) true +
-          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-            {y | ∃ q ∈ UnifiedState.Kkdf ucfg ssStar, q ∈ y.2.keys} := by
-        rw [← hp1, ← hp2]; exact h.2
-      exact max_le (tsub_le_iff_left.mpr h1) (tsub_le_iff_left.mpr h2)
-    exact hdist.trans (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure.mono
-      fun y ⟨q, hq, hm⟩ => by rcases hq with rfl; exact ⟨cfg.challengeEcdhSS, cfg.epkStar, hm⟩)
+    exact (pmfDist_map_fst1_le _ _ h.1 h.2).trans
+      (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure.mono
+        fun y ⟨q, hq, hm⟩ => by rcases hq with rfl; exact ⟨cfg.challengeEcdhSS, cfg.epkStar, hm⟩)
   calc pmfDist (unifiedGame1Dist ucfg A b) G1_tr_pub
       ≤ pmfDist (unifiedGame1Dist ucfg A b) G1_tr_g2 + pmfDist G1_tr_g2 G1_tr_pub :=
         pmfDist_triangle _ _ _
@@ -5144,7 +4796,7 @@ private theorem unified_hop4_le
       ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
         {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} +
       2 * ((A.qD : ℝ≥0∞) * γ))
-    fun x hx => ?_).trans ?_
+    fun x _ hx => ?_).trans ?_
   · have hinjRho : Function.Injective x.rho := not_not.mp hx
     have hpkLook : (x.logPub ucfg).dlookup ⟨.H_pk, (x.pubKeys ucfg b ucfg.cfg.challengeIdx).2⟩ =
         some x.pkhStar := by
@@ -5157,30 +4809,16 @@ private theorem unified_hop4_le
       (x.view ucfg b).challenge ucfg.cfg.challengeIdx x.mStar x.pkhStar hSpread
       (A.queryBound (x.view ucfg b)) (E := {o | o.1 = true}) (acc := []) (hit := false)
       hpkLook hfoNone
-    have hp1 := pmf_toOuterMeasure_eq_map_true
-      ((x.trComp ucfg A b).runRandom (x.logPub ucfg)) (fun y => y.1.1)
-    have hp2 := pmf_toOuterMeasure_eq_map_true
-      ((x.reComp ucfg A b).runRandom (x.logPub ucfg)) (fun y => y.1.1)
     have hmul : (A.qD : ℝ≥0∞) * (2 * γ) = 2 * ((A.qD : ℝ≥0∞) * γ) := by ring
-    have h1 : (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) true ≤
-        (((x.reComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) true +
-        (((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
-          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-            {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} +
-          2 * ((A.qD : ℝ≥0∞) * γ)) := by
-      rw [← hp1, ← hp2]
-      dsimp only [UnifiedState.trComp, UnifiedState.reComp]
-      simpa only [Set.mem_ofPred_eq, hmul, add_assoc] using hb2.1
-    have h2 : (((x.reComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) true ≤
-        (((x.trComp ucfg A b).runRandom (x.logPub ucfg)).map fun y => y.1.1) true +
-        (((x.reComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure {y | y.1.2.2 = true} +
-          ((x.trComp ucfg A b).runRandom (x.logPub ucfg)).toOuterMeasure
-            {y | y.2.HasCollision .H_pk ∨ ∃ t, ⟨⟨.H_div, t⟩, x.rho ucfg.cfg.challengeIdx⟩ ∈ y.2} +
-          2 * ((A.qD : ℝ≥0∞) * γ)) := by
-      rw [← hp1, ← hp2]
-      dsimp only [UnifiedState.trComp, UnifiedState.reComp]
-      simpa only [Set.mem_ofPred_eq, hmul, add_assoc] using hb2.2
-    exact max_le (tsub_le_iff_left.mpr h1) (tsub_le_iff_left.mpr h2)
+    exact pmfDist_map_fst1_le _ _
+      (by dsimp only [UnifiedState.trComp, UnifiedState.reComp]
+          rw [show {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log | y.1.1 ∈ ({true} : Set Bool)} =
+            {y | y.1 ∈ ({o | o.1 = true} : Set (Bool × List T.AeadCt × Bool))} by ext y; simp]
+          simpa only [hmul, add_assoc] using hb2.1)
+      (by dsimp only [UnifiedState.trComp, UnifiedState.reComp]
+          rw [show {y : (Bool × List T.AeadCt × Bool) × (xiphosOracleSpec T).Log | y.1.1 ∈ ({true} : Set Bool)} =
+            {y | y.1 ∈ ({o | o.1 = true} : Set (Bool × List T.AeadCt × Bool))} by ext y; simp]
+          simpa only [hmul, add_assoc] using hb2.2)
   · simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right,
       (unifiedStateDist ucfg).tsum_coe, one_mul]
     calc (unifiedStateDist ucfg).toOuterMeasure {x | ¬ Function.Injective x.rho} + _
@@ -5253,17 +4891,10 @@ private theorem unified_hop5_le
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
     refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
       congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
-    calc _ = ((uniform T.PkHash).bind fun pkhStar =>
-              (uniform T.AeadKey).bind fun kStar =>
-                (uniform T.CtHash).bind fun cthStar => _) :=
-          congrArg _ (funext fun pkhStar => PMF.bind_comm (uniform T.CtHash) (uniform T.AeadKey) _)
-      _ = ((uniform T.AeadKey).bind fun kStar =>
-            (uniform T.PkHash).bind fun pkhStar =>
-              (uniform T.CtHash).bind fun cthStar => _) :=
-          PMF.bind_comm (uniform T.PkHash) (uniform T.AeadKey) _
-      _ = _ := congrArg _ (funext fun kStar => congrArg _ (funext fun pkhStar =>
-          congrArg _ (funext fun cthStar => congrArg _ (funext fun unpubSeed =>
-            guardCtStarTrack_fst_map_eq alg s _ unpubSeed cfg.ivkC _ mStar _ [] false _))))
+    rw [swap_pkh_cth_aead]
+    exact congrArg _ (funext fun kStar => congrArg _ (funext fun pkhStar =>
+      congrArg _ (funext fun cthStar => congrArg _ (funext fun unpubSeed =>
+        guardCtStarTrack_fst_map_eq alg s _ unpubSeed cfg.ivkC _ mStar _ [] false _))))
   have hEqG3g :
       game3Dist cfg (toGuardedGame2Adversary alg A) b =
       cfg.pke.keyCfg.secretDist.bind fun s =>
@@ -5284,11 +4915,7 @@ private theorem unified_hop5_le
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
     refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
       congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
-    calc _ = ((uniform T.PkHash).bind fun pkhStar =>
-              (uniform T.AeadKey).bind fun kStar =>
-                (uniform T.CtHash).bind fun cthStar => _) :=
-          congrArg _ (funext fun pkhStar => PMF.bind_comm (uniform T.CtHash) (uniform T.AeadKey) _)
-      _ = _ := PMF.bind_comm (uniform T.PkHash) (uniform T.AeadKey) _
+    exact swap_pkh_cth_aead _
   let u12 : ℝ≥0∞ :=
     (A.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
     (A.qRO .H_FO : ℝ≥0∞) * δ_DFR +
@@ -5385,11 +5012,7 @@ private theorem unified_hop6_le
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
     refine congrArg _ (funext fun s => congrArg _ (funext fun rho =>
       congrArg _ (funext fun mStar => congrArg _ (funext fun rStar => ?_))))
-    calc _ = ((uniform T.PkHash).bind fun pkhStar =>
-              (uniform T.AeadKey).bind fun kStar =>
-                (uniform T.CtHash).bind fun cthStar => _) :=
-          congrArg _ (funext fun pkhStar => PMF.bind_comm (uniform T.CtHash) (uniform T.AeadKey) _)
-      _ = _ := PMF.bind_comm (uniform T.PkHash) (uniform T.AeadKey) _
+    exact swap_pkh_cth_aead _
   change pmfDist (game3Dist cfg (toGuardedGame2Adversary alg A) b)
     (game3Dist cfg (toGame2Adversary alg A) b) ≤ _
   rw [hSwap, hSwap]
@@ -5992,15 +5615,12 @@ theorem xiphos1024_unified_samples_eq :
 `(a : ℝ≥0∞) / 2 ^ m ≤ (2 ^ k)⁻¹`. -/
 private theorem unified_ennreal_div_le_inv_pow {a m k : ℕ} (h : a * 2 ^ k ≤ 2 ^ m) :
     (a : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ m) ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ := by
-  have h2m_ne0 : ((2 : ℝ≥0∞) ^ m) ≠ 0 := by positivity
-  have h2m_top : ((2 : ℝ≥0∞) ^ m) ≠ ⊤ := ENNReal.pow_ne_top (by norm_num)
-  have h2k_ne0 : ((2 : ℝ≥0∞) ^ k) ≠ 0 := by positivity
-  have h2k_top : ((2 : ℝ≥0∞) ^ k) ≠ ⊤ := ENNReal.pow_ne_top (by norm_num)
-  rw [ENNReal.div_le_iff_le_mul (Or.inl h2m_ne0) (Or.inl h2m_top)]
+  rw [ENNReal.div_le_iff_le_mul (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num)))]
   have hcast : (a : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ k) ≤ (2 : ℝ≥0∞) ^ m := by exact_mod_cast h
   calc (a : ℝ≥0∞) = ((2 : ℝ≥0∞) ^ k)⁻¹ * ((a : ℝ≥0∞) * (2 : ℝ≥0∞) ^ k) := by
-        rw [mul_comm (a : ℝ≥0∞), ← mul_assoc, ENNReal.inv_mul_cancel h2k_ne0 h2k_top, one_mul]
-    _ ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ * ((2 : ℝ≥0∞) ^ m) := by gcongr
+        rw [mul_comm (a : ℝ≥0∞), ← mul_assoc,
+          ENNReal.inv_mul_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
+    _ ≤ _ := by gcongr
 
 /-- Numerical evaluation helper for the unified classical-ROM + DFR error total. -/
 private theorem unified_rom_plus_dfr_le {qH qD M dfrExp outExp : ℕ}
@@ -6073,57 +5693,26 @@ private theorem unified_tail_mono {T : XiphosTypes} {M qH qD : ℕ}
   have hC : (Fintype.card T.CtHash : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by rw [hCth]; norm_cast
   dsimp only [u12]
   rw [hS, hM, hK, hP, hC]
-  have hdiv : qRO .H_div ≤ qH := hqRO .H_div
-  have hct : qRO .H_ct ≤ qH := hqRO .H_ct
-  have hss : qRO .H_ss ≤ qH := hqRO .H_ss
-  have hfb : qRO .H_fb ≤ qH := hqRO .H_fb
-  have hpk : qRO .H_pk ≤ qH := hqRO .H_pk
-  have hfo : qRO .H_FO ≤ qH := hqRO .H_FO
-  have hkdf : qRO .H_KDF ≤ qH := hqRO .H_KDF
+  have h1 := hqRO .H_div; have h2 := hqRO .H_ct; have h3 := hqRO .H_ss; have h4 := hqRO .H_fb
+  have h5 := hqRO .H_pk; have h6 := hqRO .H_FO; have h7 := hqRO .H_KDF
   have hchPk : (1 + qRO .H_pk + qD').choose 2 ≤ (1 + qH + qD).choose 2 :=
     Nat.choose_le_choose 2 (by omega)
   have hchCt : (1 + qRO .H_ct + qD').choose 2 ≤ (1 + qH + qD).choose 2 :=
     Nat.choose_le_choose 2 (by omega)
-  have h1 : qRO .H_div + qD' + qRO .H_fb ≤ 2 * qH + qD := by omega
-  have h2 : qRO .H_FO + qRO .H_ss + qD' ≤ 2 * qH + qD := by omega
-  have h3 : qRO .H_KDF + qD' ≤ qH + qD := by omega
-  have h4 : qRO .H_div + qD' ≤ qH + qD := by omega
-  have h5 : (qRO .H_KDF + qD') + (M + qRO .H_pk) + qRO .H_FO ≤ 3 * qH + qD + M := by omega
-  have hu12Div :
-      ((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-        ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-        (qRO .H_FO : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
-      ((3 * qH + qD + M : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) := by
-    rw [← ENNReal.add_div, ← ENNReal.add_div]
-    gcongr
-    exact_mod_cast h5
+  have hsum1 : qRO .H_div + qD' + qRO .H_fb ≤ 2 * qH + qD := by omega
+  have hsum2 : qRO .H_FO + qRO .H_ss + qD' ≤ 2 * qH + qD := by omega
+  have hsum3 : qRO .H_KDF + qD' ≤ qH + qD := by omega
+  have hsum4 : qRO .H_div + qD' ≤ qH + qD := by omega
   have hinner :
       ε_aead + ((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
         ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
         (qRO .H_FO : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ ≤
       ε_aead + ((3 * qH + qD + M : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ := by
-    calc ε_aead + ((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-          ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-          (qRO .H_FO : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ
-        = ε_aead + (((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-            ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-            (qRO .H_FO : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) + γ := by ac_rfl
-      _ ≤ _ := by gcongr
-  calc 2 * (((qRO .H_div + qD' + qRO .H_fb : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-        δ + (qD' : ℝ≥0∞) * ε_aead +
-        8 * ((qRO .H_div : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + (qRO .H_FO : ℝ≥0∞) * δ +
-          (qD' : ℝ≥0∞) * (ε_aead + ((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-            ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
-            (qRO .H_FO : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ)) +
-        7 * (((qRO .H_FO + qRO .H_ss + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) +
-        7 * (((qRO .H_KDF + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) +
-        7 * (((1 + qRO .H_pk + qD').choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256) +
-          ((qRO .H_div + qD' : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) +
-        3 * (((1 + qRO .H_ct + qD').choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256)) +
-        8 * ((qD' : ℝ≥0∞) * γ) + (qRO .H_FO : ℝ≥0∞) * γ +
-        13 * ((M.choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256)) +
-        9 * ((M.choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256)))
-      ≤ 2 * (((2 * qH + qD : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
+    calc _ = ε_aead + (((qRO .H_KDF + qD') + (M + qRO .H_pk) + qRO .H_FO : ℕ) : ℝ≥0∞) /
+              ((2 : ℝ≥0∞) ^ 256) + γ := by simp only [Nat.cast_add, ENNReal.add_div]; ac_rfl
+      _ ≤ _ := add_le_add_left (add_le_add_right (ENNReal.div_le_div_right (by
+            exact_mod_cast (by omega : (qRO .H_KDF + qD') + (M + qRO .H_pk) + qRO .H_FO ≤ 3 * qH + qD + M)) _) _) _
+  calc _ ≤ 2 * (((2 * qH + qD : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
         δ + (qD : ℝ≥0∞) * ε_aead +
         8 * ((qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + (qH : ℝ≥0∞) * δ +
           (qD : ℝ≥0∞) * (ε_aead + ((3 * qH + qD + M : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + γ)) +
@@ -6134,34 +5723,67 @@ private theorem unified_tail_mono {T : XiphosTypes} {M qH qD : ℕ}
         3 * (((1 + qH + qD).choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256)) +
         8 * ((qD : ℝ≥0∞) * γ) + (qH : ℝ≥0∞) * γ +
         13 * ((M.choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256)) +
-        9 * ((M.choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256))) := by
-        gcongr
-    _ = 2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * δ +
-        ((76 * qH + 44 * qD + 16 * qD * (3 * qH + qD + M) +
-          20 * (1 + qH + qD).choose 2 + 44 * M.choose 2 : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) +
+        9 * ((M.choose 2 : ℕ) / ((2 : ℝ≥0∞) ^ 256))) := by gcongr
+    _ = _ := by simp only [div_eq_mul_inv, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]; ring
+
+private theorem unified_rom_capstone_of
+    (ucfg : UnifiedConfig T Sample CtU CtMask CtTag (10 ^ 6))
+    (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
+    {dfrExp : ℕ} {γ ε_aead : ℝ≥0∞}
+    (hSeed : Fintype.card T.Seed = 2 ^ 256) (hMsg : Fintype.card T.Msg = 2 ^ 256)
+    (hSS : Fintype.card T.SharedSecret = 2 ^ 256) (hPkh : Fintype.card T.PkHash = 2 ^ 256)
+    (hCth : Fintype.card T.CtHash = 2 ^ 256)
+    (hDFR : ∀ (s : T.SecretVec) (rho : T.Seed) (m : T.Msg),
+      (uniform T.FoRand).toOuterMeasure
+        {r | ucfg.cfg.alg.pkeDecrypt s (ucfg.cfg.alg.pkeEncrypt r (ucfg.cfg.alg.derivePk s rho) m) ≠ m} ≤
+        ((2 : ℝ≥0∞) ^ dfrExp)⁻¹)
+    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+      (uniform T.FoRand).toOuterMeasure {r | ucfg.cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ (c : T.AeadCt),
+      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
+    let totalBound : ℝ≥0∞ :=
+      7 * (mlwrAdvantage ucfg.cfg.pke.keyCfg (10 ^ 6)
+            (mKeyKeysDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A false)) +
+          mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1
+            (mKeyCtDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A false)) +
+          mlwrAdvantage ucfg.cfg.pke.keyCfg (10 ^ 6)
+            (mKeyKeysDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A true)) +
+          mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1
+            (mKeyCtDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A true))) +
+      (mlwrAdvantage ucfg.cfg.pke.keyCfg (10 ^ 6)
+          (game34KeysDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A) false) +
+        mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1
+          (game34CtDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A) false) +
+        mlwrAdvantage ucfg.cfg.pke.keyCfg (10 ^ 6)
+          (game34KeysDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A) true) +
+        mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1
+          (game34CtDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A) true)) +
+      aeadIndCpaAdvantage ucfg.cfg.aeadScheme
+        (game4AeadAdversary ucfg.cfg (toGame2Adversary ucfg.cfg.alg A)) +
+      (aeadIntCtxtAdvantage ucfg.cfg.alg ucfg.cfg.pt0 (unifiedIntCtxtAdversary ucfg A) +
+        aeadIntCtxtAdvantage ucfg.cfg.alg ucfg.cfg.pt1 (unifiedIntCtxtAdversary ucfg A)) +
+      (2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ +
+        ((76 * qH + 44 * qD + 16 * qD * (3 * qH + qD + 10 ^ 6) +
+          20 * (1 + qH + qD).choose 2 + 44 * (10 ^ 6).choose 2 : ℕ) : ℝ≥0∞) /
+            ((2 : ℝ≥0∞) ^ 256) +
         18 * (qD : ℝ≥0∞) * ε_aead +
-        (32 * (qD : ℝ≥0∞) + 2 * (qH : ℝ≥0∞)) * γ := by
-        simp only [div_eq_mul_inv, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]
-        ring
+        (32 * (qD : ℝ≥0∞) + 2 * (qH : ℝ≥0∞)) * γ)
+    pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound ∧
+      (guessBitGame (unifiedGame0Dist ucfg A)) true ≤ (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * totalBound := by
+  intro totalBound
+  have hmain : pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound :=
+    (xiphos_unified_rom_ind_cca2_u12_prob_le ucfg hderivePkInj hDFR hSpread hAead A).trans
+      (add_le_add le_rfl (unified_tail_mono hqRO hqD hSeed hMsg hSS hPkh hCth))
+  exact ⟨hmain, (guessBitGame_le_half_add_half_pmfDist (unifiedGame0Dist ucfg A)).trans
+    (add_le_add le_rfl (mul_le_mul_right hmain _))⟩
 
 /-- **Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
-Closes the cross-hop multi-adversary bundling boundary at deployed Xiphos-768 literals (`M = 10^6`,
-`768,000,000` scalar LWR samples via `xiphos768_unified_samples_eq`, 256-bit oracle ranges
-`2^256`, Kopis-768 honest DFR `δ_768 = 2⁻¹³⁶`, classical `ivk_c` exposed) for **ONE single**
-`UnifiedCcaAdversary T (10 ^ 6)`:
-
-1. `mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6) = 768000000`;
-2. End-to-end single-adversary `pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true)`
-   bound chaining Games `0 → 1 → 2 → 3 → 4` with zero factor-of-`10^6` MLWR hybrid loss;
-3. End-to-end bit-guessing bound `(guessBitGame (unifiedGame0Dist ucfg A)) true ≤ 2⁻¹ + 2⁻¹ * (...)`;
-4. Concrete deployed evaluations of the unified ROM + DFR error total:
-   - at `(qH = 2^48, qD = 2^32, M = 10^6)`: `≤ 2⁻⁸²`;
-   - at `(qH = 2^64, qD = 2^40, M = 10^6)`: `≤ 2⁻⁶⁶`.
-
-Residual assumptions: Multi-Sample Decision-MLWR at `10^6` blocks (`768,000,000` samples) and `1`
-block, AEAD IND-CPA, one-ciphertext AEAD INT-CTXT (`A.qD` attempts), unqueried AEAD integrity
-`ε_aead`, Kopis-768 DFR `2⁻¹³⁶`, ciphertext spreadness `γ`, and injectivity of `alg.derivePk s`.
-Classical ROM only (superposition QROM is formalized separately). -/
+Single-adversary end-to-end Game `0 → 1 → 2 → 3 → 4` theorem at Xiphos-768 literals (`768,000,000`
+samples, `2^256`, `δ_768 = 2⁻¹³⁶`, classical `ivk_c` exposed), with zero factor-of-`10^6` MLWR
+hybrid loss and concrete ROM + DFR totals `≤ 2⁻⁸²` at `(2^48, 2^32)` and `≤ 2⁻⁶⁶` at `(2^64, 2^40)`.
+Classical ROM only. -/
 theorem xiphos768_unified_rom_capstone
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag (10 ^ 6))
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
@@ -6221,32 +5843,15 @@ theorem xiphos768_unified_rom_capstone
             20 * (1 + 2 ^ 64 + 2 ^ 40).choose 2 + 44 * (10 ^ 6).choose 2 : ℕ) : ℝ≥0∞) /
               ((2 : ℝ≥0∞) ^ 256) ≤
         ((2 : ℝ≥0∞) ^ 66)⁻¹) := by
-  intro totalBound
-  have hmain : pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound := by
-    have h := xiphos_unified_rom_ind_cca2_u12_prob_le ucfg hderivePkInj hDFR hSpread hAead A
-    have hmono := unified_tail_mono (T := T) (M := 10 ^ 6) (qH := qH) (qD := qD)
-      (δ := ((2 : ℝ≥0∞) ^ 136)⁻¹) (γ := γ) (ε_aead := ε_aead) hqRO hqD hSeed hMsg hSS hPkh hCth
-    exact h.trans (add_le_add le_rfl hmono)
-  refine ⟨xiphos768_unified_samples_eq, hmain,
-    (guessBitGame_le_half_add_half_pmfDist (unifiedGame0Dist ucfg A)).trans
-      (add_le_add le_rfl (mul_le_mul_right hmain _)),
+  have hb := unified_rom_capstone_of ucfg hderivePkInj hSeed hMsg hSS hPkh hCth hDFR hSpread hAead A hqRO hqD
+  exact ⟨xiphos768_unified_samples_eq, hb.1, hb.2,
     unified_rom_plus_dfr_le (by norm_num) (by norm_num),
     unified_rom_plus_dfr_le (by norm_num) (by norm_num)⟩
 
 /-- **Xiphos-1024 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
-Specializes the single-adversary end-to-end Game `0 → 1 → 2 → 3 → 4` theorem to deployed
-Xiphos-1024 literals (`M = 10^6`, `1,024,000,000` scalar LWR samples via
-`xiphos1024_unified_samples_eq`, 256-bit oracle ranges `2^256`, Kopis-1024 honest DFR
-`δ_1024 = 2⁻¹⁶⁵`, classical `ivk_c` exposed) for **ONE single** `UnifiedCcaAdversary T (10 ^ 6)`:
-
-1. `mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6) = 1024000000`;
-2. End-to-end single-adversary `pmfDist` bound with zero factor-of-`10^6` MLWR hybrid loss;
-3. End-to-end bit-guessing bound `(guessBitGame (unifiedGame0Dist ucfg A)) true ≤ 2⁻¹ + 2⁻¹ * (...)`;
-4. Concrete deployed evaluations of the unified ROM + DFR error total:
-   - at `(qH = 2^48, qD = 2^32, M = 10^6)`: `≤ 2⁻¹¹¹`;
-   - at `(qH = 2^64, qD = 2^40, M = 10^6)`: `≤ 2⁻⁹⁵`.
-
-Same residual assumptions and classical-ROM scope as `xiphos768_unified_rom_capstone`. -/
+Specializes `unified_rom_capstone_of` to Xiphos-1024 literals (`1,024,000,000` samples, `2^256`,
+`δ_1024 = 2⁻¹⁶⁵`, classical `ivk_c` exposed), with concrete ROM + DFR totals `≤ 2⁻¹¹¹` at
+`(2^48, 2^32)` and `≤ 2⁻⁹⁵` at `(2^64, 2^40)`. Classical ROM only. -/
 theorem xiphos1024_unified_rom_capstone
     (ucfg : UnifiedConfig T Sample CtU CtMask CtTag (10 ^ 6))
     (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
@@ -6306,15 +5911,8 @@ theorem xiphos1024_unified_rom_capstone
             20 * (1 + 2 ^ 64 + 2 ^ 40).choose 2 + 44 * (10 ^ 6).choose 2 : ℕ) : ℝ≥0∞) /
               ((2 : ℝ≥0∞) ^ 256) ≤
         ((2 : ℝ≥0∞) ^ 95)⁻¹) := by
-  intro totalBound
-  have hmain : pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound := by
-    have h := xiphos_unified_rom_ind_cca2_u12_prob_le ucfg hderivePkInj hDFR hSpread hAead A
-    have hmono := unified_tail_mono (T := T) (M := 10 ^ 6) (qH := qH) (qD := qD)
-      (δ := ((2 : ℝ≥0∞) ^ 165)⁻¹) (γ := γ) (ε_aead := ε_aead) hqRO hqD hSeed hMsg hSS hPkh hCth
-    exact h.trans (add_le_add le_rfl hmono)
-  refine ⟨xiphos1024_unified_samples_eq, hmain,
-    (guessBitGame_le_half_add_half_pmfDist (unifiedGame0Dist ucfg A)).trans
-      (add_le_add le_rfl (mul_le_mul_right hmain _)),
+  have hb := unified_rom_capstone_of ucfg hderivePkInj hSeed hMsg hSS hPkh hCth hDFR hSpread hAead A hqRO hqD
+  exact ⟨xiphos1024_unified_samples_eq, hb.1, hb.2,
     unified_rom_plus_dfr_le (by norm_num) (by norm_num),
     unified_rom_plus_dfr_le (by norm_num) (by norm_num)⟩
 

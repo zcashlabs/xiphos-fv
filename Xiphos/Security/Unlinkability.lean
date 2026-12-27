@@ -199,16 +199,6 @@ theorem mlwrUniformDist_split_last (Matrix Sample : Type*)
   refine congrArg ((uniform (Fin M → Matrix)).bind ·) (funext fun A0 => ?_)
   exact PMF.bind_comm (uniform Matrix) (uniform (Fin M → Sample)) _
 
-/-- Mapping a constant function over any `PMF` produces `PMF.pure`. -/
-theorem pmf_map_const {α β : Type*} (μ : PMF α) (c : β) : μ.map (fun _ => c) = PMF.pure c := by
-  ext y
-  rw [PMF.map_apply, PMF.pure_apply]
-  by_cases hy : y = c
-  · subst hy
-    simp only [↓reduceIte]
-    exact μ.tsum_coe
-  · simp [hy]
-
 /-- In the uniform ideal unlinkability game, both `b = false` and `b = true` produce the exact
 same triple of independent uniform components. -/
 theorem unlinkIdealView_eq_uniform_triple (Matrix Sample : Type*)
@@ -217,48 +207,55 @@ theorem unlinkIdealView_eq_uniform_triple (Matrix Sample : Type*)
       ((mlwrUniformDist Matrix Sample M).bind fun p0 =>
         (mlwrUniformDist Matrix Sample M).bind fun p1 =>
           (uniform (Matrix × Sample)).map fun star => (p0, p1, star)) := by
-  cases b
-  · -- `b = false`: challenge comes from `inst0`'s last block; `inst1`'s last block is dropped.
-    have h1 :
-        unlinkIdealView Matrix Sample M false =
-          ((mlwrUniformDist Matrix Sample (M + 1)).map
-              (fun inst => ((Fin.init inst.1, Fin.init inst.2),
-                            (inst.1 (Fin.last M), inst.2 (Fin.last M))))).bind fun s0 =>
-            ((mlwrUniformDist Matrix Sample (M + 1)).map
-              (fun inst => ((Fin.init inst.1, Fin.init inst.2),
-                            (inst.1 (Fin.last M), inst.2 (Fin.last M))))).map fun s1 =>
-              (s0.1, s1.1, s0.2) := by
-      simp [unlinkIdealView, unlinkViewFromPair, PMF.bind_map, PMF.map_comp, Function.comp_def]
-    rw [h1, mlwrUniformDist_split_last]
-    simp only [PMF.bind_bind, PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
-    refine congrArg ((mlwrUniformDist Matrix Sample M).bind ·) (funext fun p0 => ?_)
-    rw [PMF.bind_comm (uniform (Matrix × Sample)) (mlwrUniformDist Matrix Sample M)]
-    refine congrArg ((mlwrUniformDist Matrix Sample M).bind ·) (funext fun p1 => ?_)
-    refine congrArg ((uniform (Matrix × Sample)).bind ·) (funext fun star => ?_)
-    exact pmf_map_const (uniform (Matrix × Sample)) (p0, p1, star)
-  · -- `b = true`: challenge comes from `inst1`'s last block; `inst0`'s last block is dropped.
-    have h1 :
-        unlinkIdealView Matrix Sample M true =
-          ((mlwrUniformDist Matrix Sample (M + 1)).map
-              (fun inst => ((Fin.init inst.1, Fin.init inst.2),
-                            (inst.1 (Fin.last M), inst.2 (Fin.last M))))).bind fun s0 =>
-            ((mlwrUniformDist Matrix Sample (M + 1)).map
-              (fun inst => ((Fin.init inst.1, Fin.init inst.2),
-                            (inst.1 (Fin.last M), inst.2 (Fin.last M))))).map fun s1 =>
-              (s0.1, s1.1, s1.2) := by
-      simp [unlinkIdealView, unlinkViewFromPair, PMF.bind_map, PMF.map_comp, Function.comp_def]
-    rw [h1, mlwrUniformDist_split_last]
-    simp only [PMF.bind_bind, PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
-    refine congrArg ((mlwrUniformDist Matrix Sample M).bind ·) (funext fun p0 => ?_)
-    have hdrop :
-        ((uniform (Matrix × Sample)).bind fun _ =>
+  have hfactor (sel : (MLWRInstance Matrix Sample M × (Matrix × Sample)) →
+      (MLWRInstance Matrix Sample M × (Matrix × Sample)) → UnlinkabilityView Matrix Sample M) :
+      ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
+        (mlwrUniformDist Matrix Sample (M + 1)).map fun inst1 =>
+          sel ((Fin.init inst0.1, Fin.init inst0.2), (inst0.1 (Fin.last M), inst0.2 (Fin.last M)))
+              ((Fin.init inst1.1, Fin.init inst1.2), (inst1.1 (Fin.last M), inst1.2 (Fin.last M)))) =
+      ((mlwrUniformDist Matrix Sample M).bind fun p0 =>
+        (uniform (Matrix × Sample)).bind fun s0 =>
           (mlwrUniformDist Matrix Sample M).bind fun p1 =>
-            (uniform (Matrix × Sample)).map fun star => (p0, p1, star)) =
-        ((mlwrUniformDist Matrix Sample M).bind fun p1 =>
-          (uniform (Matrix × Sample)).map fun star => (p0, p1, star)) := by
-      ext v
-      rw [PMF.bind_apply, ENNReal.tsum_mul_right, (uniform (Matrix × Sample)).tsum_coe, one_mul]
-    exact hdrop
+            (uniform (Matrix × Sample)).map fun s1 => sel (p0, s0) (p1, s1)) := by
+    have h1 :
+        ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
+          (mlwrUniformDist Matrix Sample (M + 1)).map fun inst1 =>
+            sel ((Fin.init inst0.1, Fin.init inst0.2), (inst0.1 (Fin.last M), inst0.2 (Fin.last M)))
+                ((Fin.init inst1.1, Fin.init inst1.2), (inst1.1 (Fin.last M), inst1.2 (Fin.last M)))) =
+        ((mlwrUniformDist Matrix Sample (M + 1)).map
+          (fun inst => ((Fin.init inst.1, Fin.init inst.2),
+                        (inst.1 (Fin.last M), inst.2 (Fin.last M))))).bind fun x0 =>
+        ((mlwrUniformDist Matrix Sample (M + 1)).map
+          (fun inst => ((Fin.init inst.1, Fin.init inst.2),
+                        (inst.1 (Fin.last M), inst.2 (Fin.last M))))).map fun x1 => sel x0 x1 := by
+      simp [PMF.bind_map, PMF.map_comp, Function.comp_def]
+    rw [h1, mlwrUniformDist_split_last]
+    simp [PMF.bind_bind, PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
+  cases b
+  · have h := hfactor fun x0 x1 => (x0.1, x1.1, x0.2)
+    change ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
+        (mlwrUniformDist Matrix Sample (M + 1)).map fun inst1 =>
+          ((Fin.init inst0.1, Fin.init inst0.2), (Fin.init inst1.1, Fin.init inst1.2),
+            (inst0.1 (Fin.last M), inst0.2 (Fin.last M)))) = _
+    rw [h]
+    dsimp only
+    refine congrArg _ (funext fun p0 => ?_)
+    rw [PMF.bind_comm (uniform (Matrix × Sample)) (mlwrUniformDist Matrix Sample M)]
+    refine congrArg _ (funext fun p1 => congrArg _ (funext fun star => ?_))
+    ext v; rw [PMF.map_apply, Function.comp_apply, PMF.pure_apply]
+    by_cases hv : v = (p0, p1, star)
+    · subst hv; simp; simpa [tsum_fintype] using (uniform (Matrix × Sample)).tsum_coe
+    · simp [hv]
+  · have h := hfactor fun x0 x1 => (x0.1, x1.1, x1.2)
+    change ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
+        (mlwrUniformDist Matrix Sample (M + 1)).map fun inst1 =>
+          ((Fin.init inst0.1, Fin.init inst0.2), (Fin.init inst1.1, Fin.init inst1.2),
+            (inst1.1 (Fin.last M), inst1.2 (Fin.last M)))) = _
+    rw [h]
+    dsimp only
+    refine congrArg _ (funext fun p0 => ?_)
+    ext v
+    rw [PMF.bind_apply, ENNReal.tsum_mul_right, (uniform (Matrix × Sample)).tsum_coe, one_mul]
 
 /-- **Information-theoretic independence in the uniform ideal game.** Once all public keys are
 uniform, the adversary's views for `b = false` and `b = true` are identically distributed. -/
@@ -508,44 +505,24 @@ theorem unlinkability_matSeed_hit_prob_le {Seed : Type*} [Fintype Seed] [Nonempt
       ((uniform Seed).map fun ms0 => decide (ms0 ∈ queriedSeeds)) true +
       ((uniform Seed).map fun ms1 => decide (ms1 ∈ queriedSeeds)) true := by
     rw [PMF.bind_apply]
-    have hstep (ms0 : Seed) :
-        uniform Seed ms0 *
-          ((uniform Seed).map fun ms1 =>
-            decide (ms0 ∈ queriedSeeds ∨ ms1 ∈ queriedSeeds)) true ≤
-        (if true = decide (ms0 ∈ queriedSeeds) then uniform Seed ms0 else 0) +
-        uniform Seed ms0 *
-          ((uniform Seed).map fun ms1 => decide (ms1 ∈ queriedSeeds)) true := by
-      by_cases h0 : ms0 ∈ queriedSeeds
-      · simp only [h0, true_or, decide_true, ↓reduceIte]
-        have hle : ((uniform Seed).map fun _ => true) true ≤ 1 := PMF.coe_le_one _ _
-        calc uniform Seed ms0 * ((uniform Seed).map fun _ => true) true
-            ≤ uniform Seed ms0 * 1 := by gcongr
-          _ = uniform Seed ms0 := mul_one _
-          _ ≤ uniform Seed ms0 + _ := le_self_add
-      · simp only [h0, false_or, decide_false, Bool.true_eq_false, ↓reduceIte, zero_add]
-        exact le_rfl
     calc ∑' ms0, uniform Seed ms0 *
-            ((uniform Seed).map fun ms1 =>
-              decide (ms0 ∈ queriedSeeds ∨ ms1 ∈ queriedSeeds)) true
+            ((uniform Seed).map fun ms1 => decide (ms0 ∈ queriedSeeds ∨ ms1 ∈ queriedSeeds)) true
         ≤ ∑' ms0, ((if true = decide (ms0 ∈ queriedSeeds) then uniform Seed ms0 else 0) +
             uniform Seed ms0 *
-              ((uniform Seed).map fun ms1 => decide (ms1 ∈ queriedSeeds)) true) :=
-          ENNReal.tsum_le_tsum hstep
-      _ = (∑' ms0, if true = decide (ms0 ∈ queriedSeeds) then uniform Seed ms0 else 0) +
-            (∑' ms0, uniform Seed ms0) *
-              ((uniform Seed).map fun ms1 => decide (ms1 ∈ queriedSeeds)) true := by
-          rw [ENNReal.tsum_add, ENNReal.tsum_mul_right]
-      _ = ((uniform Seed).map fun ms0 => decide (ms0 ∈ queriedSeeds)) true +
-            ((uniform Seed).map fun ms1 => decide (ms1 ∈ queriedSeeds)) true := by
-          rw [(uniform Seed).tsum_coe, one_mul, PMF.map_apply]
-          congr 1
-          refine tsum_congr fun a => ?_
-          by_cases ha : a ∈ queriedSeeds <;> simp [ha]
-  calc _ ≤ ((uniform Seed).map fun ms0 => decide (ms0 ∈ queriedSeeds)) true +
-            ((uniform Seed).map fun ms1 => decide (ms1 ∈ queriedSeeds)) true := hsub
-    _ ≤ (queriedSeeds.length : ℝ≥0∞) / Fintype.card Seed +
-          (queriedSeeds.length : ℝ≥0∞) / Fintype.card Seed :=
-        add_le_add (uniform_mem_list_le queriedSeeds) (uniform_mem_list_le queriedSeeds)
+              ((uniform Seed).map fun ms1 => decide (ms1 ∈ queriedSeeds)) true) := by
+          refine ENNReal.tsum_le_tsum fun ms0 => ?_
+          by_cases h0 : ms0 ∈ queriedSeeds
+          · simp only [h0, true_or, decide_true, ↓reduceIte]
+            have hle : ((uniform Seed).map fun _ => true) true ≤ 1 := PMF.coe_le_one _ _
+            exact le_add_right (by simpa using mul_le_mul_right hle (uniform Seed ms0))
+          · simp [h0]
+      _ = _ := by
+          rw [ENNReal.tsum_add, ENNReal.tsum_mul_right, (uniform Seed).tsum_coe, one_mul,
+            PMF.map_apply]
+          congr 1; exact tsum_congr fun a => by by_cases ha : a ∈ queriedSeeds <;> simp [ha]
+  calc _ ≤ (queriedSeeds.length : ℝ≥0∞) / Fintype.card Seed +
+            (queriedSeeds.length : ℝ≥0∞) / Fintype.card Seed :=
+        hsub.trans (add_le_add (uniform_mem_list_le queriedSeeds) (uniform_mem_list_le queriedSeeds))
     _ = 2 * (queriedSeeds.length : ℝ≥0∞) / Fintype.card Seed := by
         rw [two_mul, ENNReal.add_div]
 

@@ -544,4 +544,363 @@ theorem CcaQueryBound.mono {T : XiphosTypes} {α : Type} {A : CcaAdversary T α}
       ih out hRO (show qD ≤ qD' - 1 by omega)
     rwa [Nat.sub_add_cancel (by omega)] at hstep
 
+/-! ## Shared `PMF`, query-log, and `runRandom` coupling lemmas -/
+
+section SharedRunRandom
+
+open scoped ENNReal
+
+universe u
+
+/-- Pointwise evaluation of `Xiphos.Oracle.uniform` on a finite nonempty type. -/
+theorem uniform_apply' {α : Type*} [Fintype α] [Nonempty α] (a : α) :
+    uniform α a = (Fintype.card α : ℝ≥0∞)⁻¹ := by
+  simp [uniform]
+
+/-- Mapping a function over `PMF.pure`. -/
+theorem pmf_map_pure {α β : Type*} (f : α → β) (a : α) :
+    (PMF.pure a).map f = PMF.pure (f a) := by
+  simp [PMF.map, PMF.pure_bind]
+
+/-- Mapping a constant function over any `PMF` produces `PMF.pure`. -/
+theorem pmf_map_const {α β : Type*} (μ : PMF α) (c : β) : μ.map (fun _ => c) = PMF.pure c := by
+  ext y
+  rw [PMF.map_apply, PMF.pure_apply]
+  by_cases hy : y = c
+  · subst hy; simp [μ.tsum_coe]
+  · simp [hy]
+
+/-- Expectation of a constant `c` under any `PMF` equals `c`. -/
+theorem pmf_tsum_mul_const {α : Type*} (μ : PMF α) (c : ℝ≥0∞) : ∑' a, μ a * c = c := by
+  rw [ENNReal.tsum_mul_right, μ.tsum_coe, one_mul]
+
+/-- Every outer-measure value of a `PMF` is at most `1`. -/
+theorem pmf_toOuterMeasure_le_one {β : Type*} (p : PMF β) (s : Set β) :
+    p.toOuterMeasure s ≤ 1 :=
+  (PMF.toOuterMeasure_mono _ (Set.subset_univ _)).trans
+    ((PMF.toOuterMeasure_apply_eq_one_iff _ _).mpr (Set.subset_univ _)).le
+
+/-- Outer measure of `{y | y.1 ∈ E}` equals the outer measure of `E` under `.map Prod.fst`. -/
+theorem pmf_toOuterMeasure_fst_eq {α β : Type*} (p : PMF (α × β)) (E : Set α) :
+    p.toOuterMeasure {y | y.1 ∈ E} = (p.map Prod.fst).toOuterMeasure E := by
+  rw [PMF.toOuterMeasure_map_apply]; rfl
+
+/-- Outer measure of `{a | f a = true}` equals `(P.map f) true`. -/
+theorem pmf_toOuterMeasure_eq_map_true {γ : Type*} (P : PMF γ) (f : γ → Bool) :
+    P.toOuterMeasure {a | f a = true} = (P.map f) true := by
+  have hmap := PMF.toOuterMeasure_map_apply f P ({true} : Set Bool)
+  have hsing : (P.map f).toOuterMeasure ({true} : Set Bool) = (P.map f) true := by simp
+  exact hmap.symm.trans hsing
+
+/-- Union bound on `PMF.toOuterMeasure` for two events. -/
+theorem pmf_toOuterMeasure_union_le {α : Type*} (P : PMF α) (S U : Set α) :
+    P.toOuterMeasure (S ∪ U) ≤ P.toOuterMeasure S + P.toOuterMeasure U :=
+  MeasureTheory.measure_union_le S U
+
+/-- Bound a `uniform` bind by splitting on a bad set `B` (charging `1` on `B`). -/
+theorem uniform_bind_split_le {α β : Type*} [Fintype α] [Nonempty α]
+    (f : α → PMF β) (E : Set β) (B : Set α) {ε_bad ε_good : ℝ≥0∞}
+    (hbad : (uniform α).toOuterMeasure B ≤ ε_bad)
+    (hgood : ∀ a, a ∉ B → (f a).toOuterMeasure E ≤ ε_good) :
+    ((uniform α).bind f).toOuterMeasure E ≤ ε_bad + ε_good := by
+  rw [PMF.toOuterMeasure_bind_apply]
+  calc ∑' a, (uniform α) a * (f a).toOuterMeasure E
+      ≤ ∑' a, (B.indicator (uniform α) a + (uniform α) a * ε_good) := by
+        refine ENNReal.tsum_le_tsum fun a => ?_
+        by_cases ha : a ∈ B
+        · rw [Set.indicator_of_mem ha]
+          refine le_add_right ?_
+          simpa using mul_le_mul_right (pmf_toOuterMeasure_le_one (f a) E) ((uniform α) a)
+        · rw [Set.indicator_of_notMem ha, zero_add]
+          gcongr
+          exact hgood a ha
+    _ = (uniform α).toOuterMeasure B + ε_good := by
+        rw [ENNReal.tsum_add, ← PMF.toOuterMeasure_apply, pmf_tsum_mul_const]
+    _ ≤ ε_bad + ε_good := by gcongr
+
+variable {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
+  [∀ i, DecidableEq (spec.domain i)]
+
+/-- `dlookup` skips a cons entry with a distinct key. -/
+theorem dlookup_cons_ne' {a b : spec.Query} {v : spec.range b.1} {l : spec.Log}
+    (h : a ≠ b) : (⟨b, v⟩ :: l).dlookup a = l.dlookup a := by
+  simp [List.dlookup, h.symm]
+
+/-- If `log.NodupKeys` and `⟨k, v⟩ ∈ log`, then `log.dlookup k = some v`. -/
+theorem dlookup_of_mem_nodup {log : spec.Log} (hnodup : log.NodupKeys)
+    {k : spec.Query} {v : spec.range k.1} (hmem : ⟨k, v⟩ ∈ log) :
+    log.dlookup k = some v :=
+  Option.mem_def.mp (List.mem_dlookup hnodup hmem)
+
+omit [∀ i, DecidableEq (spec.domain i)] in
+/-- Generic query-log cardinality bound: for any oracle `i` and projection `f : spec.domain i → β`,
+at most `log.count i` distinct `β`-values appear among queries to `i` in `log`. -/
+theorem ncard_log_proj_le {β : Type*} (log : spec.Log) (i : ι) (f : spec.domain i → β) :
+    {b : β | ∃ t : spec.domain i, ⟨i, t⟩ ∈ log.keys ∧ f t = b}.ncard ≤ log.count i := by
+  suffices h : {b : β | ∃ t : spec.domain i, ⟨i, t⟩ ∈ log.keys ∧ f t = b}.Finite ∧
+      {b : β | ∃ t : spec.domain i, ⟨i, t⟩ ∈ log.keys ∧ f t = b}.ncard ≤ log.count i from h.2
+  induction log with
+  | nil => simp [OracleSpec.Log.count]
+  | cons e log ih =>
+    obtain ⟨⟨j, x⟩, r⟩ := e
+    obtain ⟨hfin, hle⟩ := ih
+    simp only [OracleSpec.Log.count, List.countP_cons, List.keys_cons, List.mem_cons]
+    by_cases hj : j = i
+    · subst hj
+      simp only [decide_true, ↓reduceIte]
+      have hsub : {b : β | ∃ t, ((⟨j, t⟩ : spec.Query) = ⟨j, x⟩ ∨ ⟨j, t⟩ ∈ log.keys) ∧ f t = b} ⊆
+          insert (f x) {b : β | ∃ t, ⟨j, t⟩ ∈ log.keys ∧ f t = b} := by
+        rintro b ⟨t, h | hm, hf⟩
+        · cases h; subst hf; exact Set.mem_insert _ _
+        · exact Set.mem_insert_of_mem _ ⟨t, hm, hf⟩
+      refine ⟨(hfin.insert (f x)).subset hsub, ?_⟩
+      exact (Set.ncard_le_ncard hsub (hfin.insert (f x))).trans
+        ((Set.ncard_insert_le _ _).trans (Nat.add_le_add_right hle 1))
+    · simp only [hj, decide_false, Bool.false_eq_true, ↓reduceIte, add_zero]
+      have hsub : {b : β | ∃ t, ((⟨i, t⟩ : spec.Query) = ⟨j, x⟩ ∨ ⟨i, t⟩ ∈ log.keys) ∧ f t = b} ⊆
+          {b : β | ∃ t, ⟨i, t⟩ ∈ log.keys ∧ f t = b} := by
+        rintro b ⟨t, h | hm, hf⟩
+        · cases h; exact absurd rfl hj
+        · exact ⟨t, hm, hf⟩
+      exact ⟨hfin.subset hsub, (Set.ncard_le_ncard hsub hfin).trans hle⟩
+
+variable [∀ i, Fintype (spec.range i)] [∀ i, Nonempty (spec.range i)]
+
+/-- Unfold `runRandom` on a cached query without unfolding the continuation. -/
+theorem runRandom_query_some {α : Type u} {i : ι} {t : spec.domain i}
+    {k : spec.range i → MultiOracleComp spec α} {log : spec.Log} {r : spec.range i}
+    (h : log.dlookup ⟨i, t⟩ = some r) :
+    (MultiOracleComp.query i t k).runRandom log = (k r).runRandom log := by
+  simp only [MultiOracleComp.runRandom, h]
+
+/-- Unfold `runRandom` on an uncached query without unfolding the continuation. -/
+theorem runRandom_query_none {α : Type u} {i : ι} {t : spec.domain i}
+    {k : spec.range i → MultiOracleComp spec α} {log : spec.Log}
+    (h : log.dlookup ⟨i, t⟩ = none) :
+    (MultiOracleComp.query i t k).runRandom log =
+      (uniform (spec.range i)).bind fun r => (k r).runRandom (⟨⟨i, t⟩, r⟩ :: log) := by
+  simp only [MultiOracleComp.runRandom, h]
+
+/-- Every key already in `log` remains in the final log of any outcome in `(A.runRandom log).support`. -/
+theorem runRandom_log_subset {α : Type u} {A : MultiOracleComp spec α} {log log' : spec.Log} {a : α}
+    (h : (a, log') ∈ (A.runRandom log).support) : log ⊆ log' := by
+  induction A generalizing log with
+  | pure b =>
+    obtain ⟨_, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
+    exact List.Subset.refl _
+  | query i t k ih =>
+    rw [MultiOracleComp.runRandom] at h
+    split at h
+    · exact ih _ h
+    · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+      exact (List.cons_subset.mp (ih r hr)).2
+
+/-- A run with budget `q` increases `log.count j` by at most `q j` for every oracle `j`. -/
+theorem runRandom_log_count_le {α : Type u} {A : MultiOracleComp spec α} {q : ι → ℕ}
+    (hq : A.QueryBound q) {log log' : spec.Log} {a : α}
+    (h : (a, log') ∈ (A.runRandom log).support) (j : ι) :
+    log'.count j ≤ log.count j + q j := by
+  induction hq generalizing log with
+  | pure b q =>
+    obtain ⟨_, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
+    exact Nat.le_add_right _ _
+  | @query i t k q _ ih =>
+    rw [MultiOracleComp.runRandom] at h
+    split at h
+    · have hle := ih _ h
+      rcases eq_or_ne j i with rfl | hj
+      · rw [Function.update_self]; omega
+      · rwa [Function.update_of_ne hj]
+    · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+      have hle := ih r hr
+      simp only [OracleSpec.Log.count, List.countP_cons] at hle ⊢
+      rcases eq_or_ne j i with rfl | hj
+      · simp only [Function.update_self, decide_true, ↓reduceIte] at hle ⊢; omega
+      · simp only [Function.update_of_ne hj, hj.symm, decide_false, Bool.false_eq_true,
+          ↓reduceIte, add_zero] at hle ⊢
+        exact hle
+
+/-- Running `A >>= f` against random oracles equals running `A` first, then `f` from the resulting
+log. -/
+theorem runRandom_bind {α β : Type u} (A : MultiOracleComp spec α) (f : α → MultiOracleComp spec β)
+    (log : spec.Log) :
+    (A >>= f).runRandom log = (A.runRandom log).bind fun y => (f y.1).runRandom y.2 := by
+  induction A generalizing log with
+  | pure a => simp [MultiOracleComp.runRandom, Bind.bind, MultiOracleComp.bind]
+  | query i t k ih =>
+    simp only [Bind.bind, MultiOracleComp.bind, MultiOracleComp.runRandom]
+    split
+    · exact ih _ log
+    · rw [PMF.bind_bind]
+      exact congrArg _ (funext fun r => ih r _)
+
+/-- Two logs with identical `dlookup` maps yield identical output distributions under `runRandom`. -/
+theorem runRandom_fst_congr {α : Type u} (A : MultiOracleComp spec α) {log₁ log₂ : spec.Log}
+    (h : ∀ x, log₁.dlookup x = log₂.dlookup x) :
+    (A.runRandom log₁).map Prod.fst = (A.runRandom log₂).map Prod.fst := by
+  induction A generalizing log₁ log₂ with
+  | pure a => simp [MultiOracleComp.runRandom, pmf_map_pure]
+  | query i t k ih =>
+    simp only [MultiOracleComp.runRandom, h ⟨i, t⟩]
+    cases log₂.dlookup ⟨i, t⟩ with
+    | some r => exact ih r h
+    | none =>
+      simp only [PMF.map_bind]
+      refine congrArg _ (funext fun r => ih r fun x => ?_)
+      by_cases hx : x = ⟨i, t⟩
+      · subst hx; simp
+      · rw [dlookup_cons_ne' hx, dlookup_cons_ne' hx, h x]
+
+/-- **Eager/lazy sampling invariance of `runRandom`.** Pre-sampling a fresh unqueried oracle entry
+`(x, r)` with `r ← uniform` into `log` does not change the output distribution of `A.runRandom`. -/
+theorem runRandom_fst_bind_fresh_eq {α : Type u} (A : MultiOracleComp spec α)
+    {log : spec.Log} {x : spec.Query} (hnone : log.dlookup x = none) :
+    ((uniform (spec.range x.1)).bind fun r => (A.runRandom (⟨x, r⟩ :: log)).map Prod.fst) =
+      (A.runRandom log).map Prod.fst := by
+  induction A generalizing log with
+  | pure a =>
+    simp only [MultiOracleComp.runRandom, pmf_map_pure]
+    exact PMF.bind_const _ _
+  | query i t k ih =>
+    by_cases hxt : (⟨i, t⟩ : spec.Query) = x
+    · subst hxt; simp only [MultiOracleComp.runRandom, hnone, List.dlookup_cons_eq, PMF.map_bind]
+    · simp only [MultiOracleComp.runRandom]
+      simp_rw [dlookup_cons_ne' hxt]
+      cases hlook : log.dlookup ⟨i, t⟩ with
+      | some r' => exact ih r' hnone
+      | none =>
+        simp only [PMF.map_bind]
+        have hswap (r : spec.range x.1) (r' : spec.range i) :
+            ((k r').runRandom (⟨⟨i, t⟩, r'⟩ :: ⟨x, r⟩ :: log)).map Prod.fst =
+              ((k r').runRandom (⟨x, r⟩ :: ⟨⟨i, t⟩, r'⟩ :: log)).map Prod.fst := by
+          refine runRandom_fst_congr (k r') fun y => ?_
+          by_cases hy1 : y = ⟨i, t⟩
+          · subst hy1; rw [List.dlookup_cons_eq, dlookup_cons_ne' hxt, List.dlookup_cons_eq]
+          · by_cases hy2 : y = x
+            · subst hy2
+              rw [dlookup_cons_ne' (Ne.symm hxt), List.dlookup_cons_eq, List.dlookup_cons_eq]
+            · rw [dlookup_cons_ne' hy1, dlookup_cons_ne' hy2,
+                dlookup_cons_ne' hy2, dlookup_cons_ne' hy1]
+        simp_rw [hswap]
+        rw [PMF.bind_comm]
+        exact congrArg _ (funext fun r' => ih r' (by rw [dlookup_cons_ne' (Ne.symm hxt), hnone]))
+
+/-- Running a prefix computation `B` whose return value is ignored before `A` does not change the
+output distribution of `A` under `runRandom`. -/
+theorem runRandom_bind_const_fst_eq {α β : Type u} (B : MultiOracleComp spec β)
+    (A : MultiOracleComp spec α) (log : spec.Log) :
+    ((B >>= fun _ => A).runRandom log).map Prod.fst = (A.runRandom log).map Prod.fst := by
+  induction B generalizing log with
+  | pure _ => rfl
+  | query i t k ih =>
+    simp only [Bind.bind, MultiOracleComp.bind, MultiOracleComp.runRandom]
+    cases hlook : log.dlookup ⟨i, t⟩ with
+    | some r => exact ih r log
+    | none =>
+      simp only [PMF.map_bind]
+      have hfun : (fun r => PMF.map Prod.fst (((k r).bind fun _ => A).runRandom
+            (⟨⟨i, t⟩, r⟩ :: log))) =
+          (fun r => PMF.map Prod.fst (A.runRandom (⟨⟨i, t⟩, r⟩ :: log))) :=
+        funext fun r => ih r _
+      rw [hfun]
+      exact runRandom_fst_bind_fresh_eq A hlook
+
+/-- **Sequential coupling lemma for `runRandom` (both directions).** Replacing prefix `B` with
+constant output `out₀` before running `K` changes the probability of any event `E` by at most
+`(B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀}`. -/
+theorem runRandom_bind_diff_le {α β : Type u} (B : MultiOracleComp spec β) (out₀ : β)
+    (K : β → MultiOracleComp spec α) (log : spec.Log) (E : Set α) :
+    ((B >>= K).runRandom log).toOuterMeasure {z | z.1 ∈ E} ≤
+      ((K out₀).runRandom log).toOuterMeasure {z | z.1 ∈ E} +
+        (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} ∧
+    ((K out₀).runRandom log).toOuterMeasure {z | z.1 ∈ E} ≤
+      ((B >>= K).runRandom log).toOuterMeasure {z | z.1 ∈ E} +
+        (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} := by
+  have hconst : ((B >>= fun _ => K out₀).runRandom log).toOuterMeasure {z | z.1 ∈ E} =
+      ((K out₀).runRandom log).toOuterMeasure {z | z.1 ∈ E} := by
+    rw [pmf_toOuterMeasure_fst_eq, pmf_toOuterMeasure_fst_eq, runRandom_bind_const_fst_eq]
+  have hpair (f g : β × spec.Log → ℝ≥0∞)
+      (hfg : ∀ y, y.1 = out₀ → f y = g y) (hf1 : ∀ y, f y ≤ 1) :
+      ∀ y, f y ≤ g y + {y : β × spec.Log | y.1 ≠ out₀}.indicator (fun _ => (1 : ℝ≥0∞)) y := by
+    intro y
+    by_cases hy : y.1 = out₀
+    · rw [hfg y hy]; exact le_add_right le_rfl
+    · rw [Set.indicator_of_mem (show y ∈ {y : β × spec.Log | y.1 ≠ out₀} from hy)]
+      exact (hf1 y).trans le_add_self
+  have hind : ∑' y, (B.runRandom log) y *
+      {y : β × spec.Log | y.1 ≠ out₀}.indicator (fun _ => (1 : ℝ≥0∞)) y =
+      (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} := by
+    rw [PMF.toOuterMeasure_apply]
+    refine tsum_congr fun y => ?_
+    by_cases hy : y.1 ≠ out₀
+    · simp [Set.indicator_of_mem (show y ∈ {y : β × spec.Log | y.1 ≠ out₀} from hy)]
+    · simp [Set.indicator_of_notMem (show y ∉ {y : β × spec.Log | y.1 ≠ out₀} from hy)]
+  have hdir (f g : β × spec.Log → ℝ≥0∞)
+      (hfg : ∀ y, y.1 = out₀ → f y = g y) (hf1 : ∀ y, f y ≤ 1) :
+      ∑' y, (B.runRandom log) y * f y ≤
+        ∑' y, (B.runRandom log) y * g y + (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} := by
+    calc ∑' y, (B.runRandom log) y * f y
+        ≤ ∑' y, (B.runRandom log) y *
+            (g y + {y : β × spec.Log | y.1 ≠ out₀}.indicator (fun _ => (1 : ℝ≥0∞)) y) :=
+          ENNReal.tsum_le_tsum fun y => mul_le_mul_right (hpair f g hfg hf1 y) _
+      _ = ∑' y, (B.runRandom log) y * g y + (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} := by
+          simp_rw [mul_add, ENNReal.tsum_add, hind]
+  constructor
+  · rw [runRandom_bind, PMF.toOuterMeasure_bind_apply, ← hconst, runRandom_bind,
+      PMF.toOuterMeasure_bind_apply]
+    exact hdir _ _ (fun y hy => by rw [hy]) (fun _ => pmf_toOuterMeasure_le_one _ _)
+  · rw [← hconst, runRandom_bind, PMF.toOuterMeasure_bind_apply, runRandom_bind,
+      PMF.toOuterMeasure_bind_apply]
+    exact hdir _ _ (fun y hy => by rw [hy]) (fun _ => pmf_toOuterMeasure_le_one _ _)
+
+/-- **Unified identical-until-bad coupling for `runRandom` (both directions).** If `log₀` and `log₁`
+agree on every query outside `K`, then for any event `E` on outputs, the probabilities of `E` under
+`A.runRandom log₀` and `A.runRandom log₁` differ by at most the probability that `A.runRandom log₁`
+queries some key in `K`. -/
+theorem runRandom_identical_until_bad_le {α : Type u} {A : MultiOracleComp spec α}
+    {K : Set spec.Query} {log₀ log₁ : spec.Log}
+    (hagree : ∀ x, x ∉ K → log₀.dlookup x = log₁.dlookup x) (E : Set α) :
+    (A.runRandom log₀).toOuterMeasure {y | y.1 ∈ E} ≤
+        (A.runRandom log₁).toOuterMeasure {y | y.1 ∈ E} +
+        (A.runRandom log₁).toOuterMeasure {y | ∃ x ∈ K, x ∈ y.2.keys} ∧
+    (A.runRandom log₁).toOuterMeasure {y | y.1 ∈ E} ≤
+        (A.runRandom log₀).toOuterMeasure {y | y.1 ∈ E} +
+        (A.runRandom log₁).toOuterMeasure {y | ∃ x ∈ K, x ∈ y.2.keys} := by
+  induction A generalizing log₀ log₁ with
+  | pure a =>
+    simp only [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
+    exact ⟨le_add_right le_rfl, le_add_right le_rfl⟩
+  | query i t k ih =>
+    by_cases hK : (⟨i, t⟩ : spec.Query) ∈ K
+    · have hone : ((MultiOracleComp.query i t k).runRandom log₁).toOuterMeasure
+          {y | ∃ x ∈ K, x ∈ y.2.keys} = 1 := by
+        rw [PMF.toOuterMeasure_apply_eq_one_iff]
+        rintro ⟨a, log'⟩ hsupp
+        refine ⟨⟨i, t⟩, hK, ?_⟩
+        rw [MultiOracleComp.runRandom] at hsupp
+        split at hsupp
+        · rename_i r hr
+          exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hr))
+        · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
+          exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
+      rw [hone]
+      exact ⟨(pmf_toOuterMeasure_le_one _ _).trans le_add_self,
+        (pmf_toOuterMeasure_le_one _ _).trans le_add_self⟩
+    · simp only [MultiOracleComp.runRandom, hagree ⟨i, t⟩ hK]
+      cases log₁.dlookup ⟨i, t⟩ with
+      | some r => exact ih r hagree
+      | none =>
+        have hstep (r : spec.range i) := ih r (log₀ := ⟨⟨i, t⟩, r⟩ :: log₀)
+          (log₁ := ⟨⟨i, t⟩, r⟩ :: log₁) fun x hx => by
+            by_cases hxt : x = ⟨i, t⟩
+            · subst hxt; simp
+            · rw [dlookup_cons_ne' hxt, dlookup_cons_ne' hxt, hagree x hx]
+        constructor
+        · simp_rw [PMF.toOuterMeasure_bind_apply, ← ENNReal.tsum_add, ← mul_add]
+          exact ENNReal.tsum_le_tsum fun r => mul_le_mul_right (hstep r).1 _
+        · simp_rw [PMF.toOuterMeasure_bind_apply, ← ENNReal.tsum_add, ← mul_add]
+          exact ENNReal.tsum_le_tsum fun r => mul_le_mul_right (hstep r).2 _
+
+end SharedRunRandom
+
 end Xiphos.Security

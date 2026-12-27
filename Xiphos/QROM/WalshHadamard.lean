@@ -12,24 +12,15 @@ public import Mathlib.Tactic.Ring
 /-!
 # Walsh–Hadamard transform on bitvector quantum states
 
-This module defines the `m`-qubit Walsh–Hadamard transform `wht m` on `QState (BitVec m)` over `ℂ`
-and proves its character-orthogonality, unitarity, involutivity, self-adjointness, and Fourier
-shift identities.
+Defines the `m`-qubit Walsh–Hadamard transform `wht m` on `QState (BitVec m)` and proves character
+orthogonality, self-adjointness, involutivity, unitarity, and the Fourier shift identity.
 
 ## What is here
 
-* `bitVecEquivFin` and `instFintypeBitVec` equip `BitVec m` with a canonical `Fintype` instance of
-  cardinality `2 ^ m`.
-* `bitInner` and `walshSign` define the binary inner-product parity `⟨a, b⟩₂` and character sign
-  `(-1) ^ ⟨a, b⟩₂`, with homomorphism law `walshSign_add_left` and orthogonality
-  `sum_walshSign_eq`.
-* `wht` defines the normalized Walsh–Hadamard linear map with matrix entries
-  `walshSign a b / √(2 ^ m)`, proving `wht_selfAdjoint`, `wht_involutive`, and `wht_isUnitary`.
-* `xorShift` and `phaseShift` establish the Fourier shift identity `wht_xor_shift`: XOR by `c` in
-  the computational basis conjugates under `wht m` to phase multiplication by `walshSign c` in the
-  Fourier basis.
-* `uniformState` defines the uniform superposition `|0̂⟩`, with `wht_zero_eq_uniform` and
-  `wht_uniform_eq_zero`.
+* `bitVecEquivFin`, `instFintypeBitVec`, `card_bitVec`, and `bitVecXorEquiv`.
+* `bitInner` and `walshSign` with homomorphism laws and orthogonality (`sum_walshSign_eq`).
+* `wht` with `wht_selfAdjoint`, `wht_involutive`, and `wht_isUnitary`.
+* `xorShift`, `phaseShift`, `wht_xor_shift`, and `uniformState` (`wht_zero_eq_uniform`).
 -/
 
 namespace Xiphos.QROM
@@ -38,77 +29,66 @@ open scoped InnerProductSpace
 
 /-! ## Canonical finiteness of `BitVec m` -/
 
-/-- Equivalence between `m`-bit vectors and `Fin (2 ^ m)` via `BitVec.toFin` and
-`BitVec.ofFin`. -/
-def bitVecEquivFin (m : ℕ) : BitVec m ≃ Fin (2 ^ m) where
-  toFun a := a.toFin
-  invFun i := BitVec.ofFin i
-  left_inv a := by simp
-  right_inv i := by simp
+/-- Equivalence between `BitVec m` and `Fin (2 ^ m)`. -/
+def bitVecEquivFin (m : ℕ) : BitVec m ≃ Fin (2 ^ m) :=
+  ⟨BitVec.toFin, BitVec.ofFin, fun a => by simp, fun i => by simp⟩
 
-/-- Canonical `Fintype` instance on `BitVec m` transported from `Fin (2 ^ m)`. -/
+/-- Canonical `Fintype` instance on `BitVec m`. -/
 instance instFintypeBitVec (m : ℕ) : Fintype (BitVec m) :=
   Fintype.ofEquiv (Fin (2 ^ m)) (bitVecEquivFin m).symm
 
-/-- The cardinality of `BitVec m` is `2 ^ m`. -/
+/-- `Fintype.card (BitVec m) = 2 ^ m`. -/
 theorem card_bitVec (m : ℕ) : Fintype.card (BitVec m) = 2 ^ m := by
   rw [Fintype.card_congr (bitVecEquivFin m), Fintype.card_fin]
 
-/-- XOR with a fixed bitvector `c` is a self-inverse bijection on `BitVec m`. -/
-def bitVecXorEquiv {m : ℕ} (c : BitVec m) : BitVec m ≃ BitVec m where
-  toFun x := x ^^^ c
-  invFun x := x ^^^ c
-  left_inv x := by simp [BitVec.xor_assoc]
-  right_inv x := by simp [BitVec.xor_assoc]
+/-- XOR with `c` is a self-inverse bijection on `BitVec m`. -/
+def bitVecXorEquiv {m : ℕ} (c : BitVec m) : BitVec m ≃ BitVec m :=
+  ⟨(· ^^^ c), (· ^^^ c), fun x => by simp [BitVec.xor_assoc], fun x => by simp [BitVec.xor_assoc]⟩
 
 /-! ## Binary inner-product parity and Walsh characters -/
 
-/-- Number of bit positions where both `a` and `b` have bit `1`. Its parity is the binary inner
-product `⟨a, b⟩₂` on `(BitVec m, ^^^)`. -/
+/-- Number of bit positions where both `a` and `b` are `1`. -/
 def bitInner {m : ℕ} (a b : BitVec m) : ℕ :=
   ∑ i : Fin m, if (a.getLsbD i.val && b.getLsbD i.val) then 1 else 0
 
-/-- The binary inner-product count is symmetric: `bitInner a b = bitInner b a`. -/
+/-- `bitInner` is symmetric. -/
 theorem bitInner_comm {m : ℕ} (a b : BitVec m) : bitInner a b = bitInner b a := by
-  unfold bitInner
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [Bool.and_comm]
+  exact Finset.sum_congr rfl fun i _ => by rw [Bool.and_comm]
 
-/-- The binary inner product with `0` vanishes on the left. -/
+/-- `bitInner 0 b = 0`. -/
 @[simp] theorem bitInner_zero_left {m : ℕ} (b : BitVec m) : bitInner (0#m) b = 0 := by
   simp [bitInner]
 
-/-- The binary inner product with `0` vanishes on the right. -/
+/-- `bitInner a 0 = 0`. -/
 @[simp] theorem bitInner_zero_right {m : ℕ} (a : BitVec m) : bitInner a (0#m) = 0 := by
   simp [bitInner]
 
-/-- The Walsh character sign `(-1) ^ ⟨a, b⟩₂ ∈ {1, -1}` on `BitVec m`. -/
+/-- Walsh character sign `(-1) ^ ⟨a, b⟩₂ ∈ {1, -1}` on `BitVec m`. -/
 noncomputable def walshSign {m : ℕ} (a b : BitVec m) : ℝ :=
   (-1 : ℝ) ^ bitInner a b
 
-/-- Expand `walshSign a b` as a product of per-bit signs over `Fin m`. -/
+/-- Product expansion of `walshSign a b` over bit positions. -/
 theorem walshSign_eq_prod {m : ℕ} (a b : BitVec m) :
     walshSign a b =
       ∏ i : Fin m, (-1 : ℝ) ^ (if (a.getLsbD i.val && b.getLsbD i.val) then 1 else 0) := by
-  unfold walshSign bitInner
-  rw [Finset.prod_pow_eq_pow_sum]
+  rw [walshSign, bitInner, Finset.prod_pow_eq_pow_sum]
 
-/-- Walsh character signs are symmetric: `walshSign a b = walshSign b a`. -/
+/-- `walshSign` is symmetric. -/
 theorem walshSign_symm {m : ℕ} (a b : BitVec m) : walshSign a b = walshSign b a := by
   rw [walshSign, walshSign, bitInner_comm]
 
-/-- The trivial character at `0` evaluates to `1` everywhere. -/
+/-- `walshSign 0 b = 1`. -/
 @[simp] theorem walshSign_zero_left {m : ℕ} (b : BitVec m) : walshSign (0#m) b = 1 := by
   rw [walshSign, bitInner_zero_left, pow_zero]
 
-/-- Every Walsh character evaluates to `1` at `0`. -/
+/-- `walshSign a 0 = 1`. -/
 @[simp] theorem walshSign_zero_right {m : ℕ} (a : BitVec m) : walshSign a (0#m) = 1 := by
   rw [walshSign, bitInner_zero_right, pow_zero]
 
 /-- Character homomorphism on the left: `walshSign (a ^^^ b) c = walshSign a c * walshSign b c`. -/
 theorem walshSign_add_left {m : ℕ} (a b c : BitVec m) :
     walshSign (a ^^^ b) c = walshSign a c * walshSign b c := by
-  rw [walshSign_eq_prod, walshSign_eq_prod, walshSign_eq_prod, ← Finset.prod_mul_distrib]
+  simp_rw [walshSign_eq_prod, ← Finset.prod_mul_distrib]
   refine Finset.prod_congr rfl fun i _ => ?_
   rw [BitVec.getLsbD_xor]
   cases a.getLsbD i.val <;> cases b.getLsbD i.val <;> cases c.getLsbD i.val <;> norm_num
@@ -125,222 +105,128 @@ theorem walshSign_add_right {m : ℕ} (a b c : BitVec m) :
 
 /-- Every Walsh character sign has absolute value `1`. -/
 @[simp] theorem abs_walshSign {m : ℕ} (a b : BitVec m) : |walshSign a b| = 1 := by
-  unfold walshSign
-  rw [abs_pow, abs_neg, abs_one, one_pow]
+  simp [walshSign]
 
-/-- Viewed in `ℂ`, every Walsh character sign has norm `1`. -/
-@[simp] theorem norm_walshSign_complex {m : ℕ} (a b : BitVec m) :
-    ‖(walshSign a b : ℂ)‖ = 1 := by
-  rw [Complex.norm_real, Real.norm_eq_abs, abs_walshSign]
+/-- Every Walsh character sign has complex norm `1`. -/
+@[simp] theorem norm_walshSign_complex {m : ℕ} (a b : BitVec m) : ‖(walshSign a b : ℂ)‖ = 1 := by
+  simp [Complex.norm_real]
 
-/-- Pairing `a` with the `i`-th single-bit mask `BitVec.twoPow m i` flips the sign when bit `i`
-of `a` is `true`. -/
-private theorem walshSign_twoPow {m : ℕ} (a : BitVec m) (i : Fin m)
-    (hi : a.getLsbD i.val = true) :
-    walshSign a (BitVec.twoPow m i.val) = -1 := by
-  -- Only bit position `i` contributes `1` to `bitInner a (twoPow m i)`.
-  have hinner : bitInner a (BitVec.twoPow m i.val) = 1 := by
-    unfold bitInner
-    rw [Finset.sum_eq_single i]
-    · simp [i.isLt, hi]
-    · intro j _ hji
-      have hne : j.val ≠ i.val := fun h => hji (Fin.ext h)
-      simp [hne]
-    · intro hmem
-      exact absurd (Finset.mem_univ i) hmem
-  rw [walshSign, hinner, pow_one]
-
-/-- **Walsh character orthogonality.** Summing `walshSign a x` over all `x : BitVec m` yields
-`2 ^ m` when `a = 0` and `0` otherwise. -/
+/-- **Walsh character orthogonality.** `∑ x, walshSign a x` equals `2 ^ m` at `a = 0` and `0`
+otherwise. -/
 theorem sum_walshSign_eq {m : ℕ} (a : BitVec m) :
     ∑ x : BitVec m, walshSign a x = if a = 0 then (2 ^ m : ℝ) else 0 := by
   by_cases ha : a = 0
   · subst ha
-    have h0 : (0 : BitVec m) = 0#m := rfl
-    simp only [h0, walshSign_zero_left, Finset.sum_const, Finset.card_univ, card_bitVec,
-      nsmul_eq_mul, mul_one, ↓reduceIte, Nat.cast_pow, Nat.cast_ofNat]
+    simp [show (0 : BitVec m) = 0#m from rfl, card_bitVec]
   · simp only [ha, ↓reduceIte]
-    -- Find a set bit `i` of `a`; shifting the sum by `twoPow m i` negates the sum.
+    -- Pick a set bit `i` of `a`; shifting by `twoPow m i` negates the character sum.
     have hex : ∃ i : Fin m, a.getLsbD i.val = true := by
-      by_contra hnone
-      push Not at hnone
-      apply ha
-      apply BitVec.eq_of_getLsbD_eq
-      intro k hk
-      have hk' := hnone ⟨k, hk⟩
-      simp [hk']
+      by_contra hnone; push Not at hnone
+      apply ha; apply BitVec.eq_of_getLsbD_eq; intro k hk
+      simp [hnone ⟨k, hk⟩]
     rcases hex with ⟨i, hi⟩
     set e : BitVec m := BitVec.twoPow m i.val
-    have he : walshSign a e = -1 := walshSign_twoPow a i hi
-    have hshift :
-        ∑ x : BitVec m, walshSign a x = ∑ x : BitVec m, walshSign a (x ^^^ e) :=
+    have he : walshSign a e = -1 := by
+      have hinner : bitInner a e = 1 := by
+        rw [bitInner, Finset.sum_eq_single i]
+        · simp [e, i.isLt, hi]
+        · intro j _ hji; simp [e, show j.val ≠ i.val from fun h => hji (Fin.ext h)]
+        · intro hmem; exact absurd (Finset.mem_univ i) hmem
+      rw [walshSign, hinner, pow_one]
+    have hshift : ∑ x : BitVec m, walshSign a x = ∑ x : BitVec m, walshSign a (x ^^^ e) :=
       (Fintype.sum_equiv (bitVecXorEquiv e) _ _ fun _ => rfl).symm
     have hneg : ∑ x : BitVec m, walshSign a (x ^^^ e) = -(∑ x : BitVec m, walshSign a x) := by
-      calc
-        ∑ x : BitVec m, walshSign a (x ^^^ e)
-            = ∑ x : BitVec m, walshSign a x * walshSign a e := by
-                refine Finset.sum_congr rfl fun x _ => walshSign_add_right a x e
-        _ = ∑ x : BitVec m, -(walshSign a x) := by
-                refine Finset.sum_congr rfl fun x _ => by rw [he]; ring
-        _ = -(∑ x : BitVec m, walshSign a x) := by rw [Finset.sum_neg_distrib]
+      simp_rw [walshSign_add_right a _ e, he, mul_neg_one, Finset.sum_neg_distrib]
     linarith
 
-/-- Complex-valued Walsh character orthogonality: `∑ x, (walshSign a x : ℂ)` equals `2 ^ m` when
-`a = 0` and `0` otherwise. -/
+/-- Complex-valued Walsh character orthogonality. -/
 theorem sum_walshSign_complex_eq {m : ℕ} (a : BitVec m) :
     ∑ x : BitVec m, (walshSign a x : ℂ) = if a = 0 then ((2 ^ m : ℝ) : ℂ) else 0 := by
-  rw [← Complex.ofReal_sum, sum_walshSign_eq]
-  split_ifs <;> simp
+  rw [← Complex.ofReal_sum, sum_walshSign_eq]; split_ifs <;> simp
 
-/-- Product character orthogonality: `∑ b, walshSign a b * walshSign b c` equals `2 ^ m` when
-`a = c` and `0` otherwise. -/
+/-- Product character orthogonality: `∑ b, walshSign a b * walshSign b c = 2^m · δ_{a,c}`. -/
 theorem sum_walshSign_mul_eq {m : ℕ} (a c : BitVec m) :
     ∑ b : BitVec m, walshSign a b * walshSign b c = if a = c then (2 ^ m : ℝ) else 0 := by
-  have hrew :
-      ∑ b : BitVec m, walshSign a b * walshSign b c =
-        ∑ b : BitVec m, walshSign (a ^^^ c) b := by
-    refine Finset.sum_congr rfl fun b _ => ?_
-    rw [walshSign_add_left, walshSign_symm b c]
-  rw [hrew, sum_walshSign_eq]
+  have hrew : ∑ b : BitVec m, walshSign a b * walshSign b c =
+      ∑ b : BitVec m, walshSign (a ^^^ c) b :=
+    Finset.sum_congr rfl fun b _ => by rw [walshSign_add_left, walshSign_symm b c]
   have hiff : (a ^^^ c = 0) ↔ (a = c) := by
-    constructor
-    · intro h
-      have h1 : (a ^^^ c) ^^^ c = 0 ^^^ c := congrArg (· ^^^ c) h
-      simpa [BitVec.xor_assoc] using h1
-    · rintro rfl
-      exact BitVec.xor_self
-  rw [if_congr hiff rfl rfl]
+    refine ⟨fun h => ?_, fun h => h ▸ BitVec.xor_self⟩
+    simpa [BitVec.xor_assoc] using congrArg (· ^^^ c) h
+  rw [hrew, sum_walshSign_eq, if_congr hiff rfl rfl]
 
 /-! ## Walsh–Hadamard operator -/
 
-/-- Positivity of the normalization factor `√(2 ^ m)` for every `m : ℕ`. -/
+/-- Positivity of `√(2 ^ m)`. -/
 theorem sqrt_two_pow_pos (m : ℕ) : 0 < Real.sqrt (2 ^ m : ℝ) :=
   Real.sqrt_pos.mpr (by positivity)
 
-/-- The `m`-qubit Walsh–Hadamard linear operator on `QState (BitVec m)` with matrix entries
-`walshSign a b / √(2 ^ m)`. -/
+/-- The `m`-qubit Walsh–Hadamard operator with entries `walshSign a b / √(2 ^ m)`. -/
 noncomputable def wht (m : ℕ) : QState (BitVec m) →ₗ[ℂ] QState (BitVec m) where
   toFun ψ := WithLp.toLp 2 fun a =>
     ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) * ∑ b : BitVec m, (walshSign a b : ℂ) * ψ b
   map_add' ψ φ := by
     ext a
-    change ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
-        ∑ b : BitVec m, (walshSign a b : ℂ) * (ψ b + φ b) =
-      ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
-        ∑ b : BitVec m, (walshSign a b : ℂ) * ψ b +
-      ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
-        ∑ b : BitVec m, (walshSign a b : ℂ) * φ b
-    rw [← mul_add, ← Finset.sum_add_distrib]
-    congr 1
-    refine Finset.sum_congr rfl fun b _ => by ring
+    simp only [PiLp.add_apply, mul_add, Finset.sum_add_distrib]
   map_smul' c ψ := by
     ext a
-    have hsum :
-        ∑ b : BitVec m, (walshSign a b : ℂ) * (c * ψ b) =
-          c * ∑ b : BitVec m, (walshSign a b : ℂ) * ψ b := by
-      rw [Finset.mul_sum]
-      refine Finset.sum_congr rfl fun b _ => by ring
-    change ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
-        ∑ b : BitVec m, (walshSign a b : ℂ) * (c * ψ b) =
-      c * (((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
-        ∑ b : BitVec m, (walshSign a b : ℂ) * ψ b)
-    rw [hsum]
-    ring
+    simp only [PiLp.smul_apply, smul_eq_mul, RingHom.id_apply, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun b _ => by ring
 
-/-- Coordinate formula for the Walsh–Hadamard transform `wht m ψ` at basis vector `a`. -/
+/-- Coordinate formula for `wht m ψ`. -/
 theorem wht_apply (m : ℕ) (ψ : QState (BitVec m)) (a : BitVec m) :
     wht m ψ a =
-      ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) * ∑ b : BitVec m, (walshSign a b : ℂ) * ψ b :=
-  rfl
+      ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) * ∑ b : BitVec m, (walshSign a b : ℂ) * ψ b := rfl
 
-/-- `wht m` is self-adjoint: `⟪wht m ψ, φ⟫_ℂ = ⟪ψ, wht m φ⟫_ℂ`. -/
+/-- `wht m` is self-adjoint. -/
 theorem wht_selfAdjoint (m : ℕ) (ψ φ : QState (BitVec m)) :
     ⟪wht m ψ, φ⟫_ℂ = ⟪ψ, wht m φ⟫_ℂ := by
   simp only [QState.inner_eq_sum, wht_apply, map_mul, map_sum, Complex.conj_ofReal]
-  calc
-    ∑ a : BitVec m,
-        ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
-          (∑ b : BitVec m, (walshSign a b : ℂ) * starRingEnd ℂ (ψ b)) * φ a
-        = ∑ a : BitVec m, ∑ b : BitVec m,
-            ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) * (walshSign a b : ℂ) *
-              starRingEnd ℂ (ψ b) * φ a := by
-            refine Finset.sum_congr rfl fun a _ => ?_
-            rw [Finset.mul_sum, Finset.sum_mul]
-            refine Finset.sum_congr rfl fun b _ => by ring
-    _ = ∑ b : BitVec m, ∑ a : BitVec m,
-            ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) * (walshSign b a : ℂ) *
-              starRingEnd ℂ (ψ b) * φ a := by
-            rw [Finset.sum_comm]
-            refine Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun a _ => ?_
-            rw [walshSign_symm]
-    _ = ∑ b : BitVec m,
-          starRingEnd ℂ (ψ b) *
-            (((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
-              ∑ a : BitVec m, (walshSign b a : ℂ) * φ a) := by
-            refine Finset.sum_congr rfl fun b _ => ?_
-            rw [Finset.mul_sum, Finset.mul_sum]
-            refine Finset.sum_congr rfl fun a _ => by ring
+  simp_rw [Finset.mul_sum, Finset.sum_mul]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun a _ => ?_
+  rw [walshSign_symm]; ring
 
-/-- Applying `wht m` twice recovers the original state: `wht m (wht m ψ) = ψ`. -/
+/-- Applying `wht m` twice recovers `ψ`. -/
 theorem wht_wht (m : ℕ) (ψ : QState (BitVec m)) : wht m (wht m ψ) = ψ := by
   ext a
-  simp only [wht_apply]
   have hpos : (0 : ℝ) < (2 ^ m : ℝ) := by positivity
-  have hsq : (1 / Real.sqrt (2 ^ m : ℝ)) * (1 / Real.sqrt (2 ^ m : ℝ)) = 1 / (2 ^ m : ℝ) := by
-    rw [one_div_mul_one_div, Real.mul_self_sqrt (le_of_lt hpos)]
-  calc
-    ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
+  have hsq : ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) * ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) =
+      ((1 / (2 ^ m : ℝ) : ℝ) : ℂ) := by
+    rw [← Complex.ofReal_mul, one_div_mul_one_div, Real.mul_self_sqrt (le_of_lt hpos)]
+  simp only [wht_apply]
+  have hcalc :
+      ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
         ∑ b : BitVec m, (walshSign a b : ℂ) *
           (((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) *
             ∑ c : BitVec m, (walshSign b c : ℂ) * ψ c)
-        = (((1 / (2 ^ m : ℝ) : ℝ) : ℂ)) *
-            ∑ b : BitVec m, ∑ c : BitVec m,
-              ((walshSign a b * walshSign b c : ℝ) : ℂ) * ψ c := by
-            rw [← hsq, Complex.ofReal_mul, mul_assoc]
-            congr 1
-            rw [Finset.mul_sum]
-            refine Finset.sum_congr rfl fun b _ => ?_
-            rw [Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
-            refine Finset.sum_congr rfl fun c _ => by
-              rw [Complex.ofReal_mul]
-              ring
-    _ = (((1 / (2 ^ m : ℝ) : ℝ) : ℂ)) *
-          ∑ c : BitVec m,
-            (((∑ b : BitVec m, walshSign a b * walshSign b c : ℝ) : ℂ)) * ψ c := by
-            congr 1
-            rw [Finset.sum_comm]
-            refine Finset.sum_congr rfl fun c _ => ?_
-            rw [Complex.ofReal_sum, Finset.sum_mul]
-    _ = (((1 / (2 ^ m : ℝ) : ℝ) : ℂ)) * (((2 ^ m : ℝ) : ℂ) * ψ a) := by
-            congr 1
-            rw [Finset.sum_eq_single a]
-            · simp [sum_walshSign_mul_eq]
-            · intro c _ hca
-              have hne : a ≠ c := hca.symm
-              simp [sum_walshSign_mul_eq, hne]
-            · intro hmem
-              exact absurd (Finset.mem_univ a) hmem
-    _ = ψ a := by
-            rw [← mul_assoc, ← Complex.ofReal_mul]
-            have hinv : (1 / (2 ^ m : ℝ)) * (2 ^ m : ℝ) = 1 := by
-              field_simp [ne_of_gt hpos]
-            rw [hinv, Complex.ofReal_one, one_mul]
+        = ((1 / (2 ^ m : ℝ) : ℝ) : ℂ) *
+            ∑ c : BitVec m,
+              ((∑ b : BitVec m, walshSign a b * walshSign b c : ℝ) : ℂ) * ψ c := by
+    rw [← hsq, mul_assoc]; congr 1
+    simp_rw [Finset.mul_sum]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun c _ => ?_
+    simp_rw [Complex.ofReal_sum, Complex.ofReal_mul, Finset.sum_mul]
+    rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun b _ => by ring
+  rw [hcalc]
+  simp_rw [sum_walshSign_mul_eq]
+  rw [Finset.sum_eq_single a (fun c _ hca => by simp [hca.symm]) (by simp)]
+  simp only [↓reduceIte, ← mul_assoc, ← Complex.ofReal_mul]
+  rw [one_div_mul_cancel (ne_of_gt hpos), Complex.ofReal_one, one_mul]
 
-/-- **Involutivity of the Walsh–Hadamard transform:** `(wht m).comp (wht m) = LinearMap.id`. -/
+/-- **Involutivity:** `(wht m).comp (wht m) = LinearMap.id`. -/
 theorem wht_involutive (m : ℕ) : (wht m).comp (wht m) = LinearMap.id := by
-  ext ψ a
-  exact congrArg (fun v : QState (BitVec m) => v a) (wht_wht m ψ)
+  ext ψ a; exact congrArg (· a) (wht_wht m ψ)
 
-/-- **Unitarity of the Walsh–Hadamard transform:** `wht m` preserves inner products on
-`QState (BitVec m)`. -/
-theorem wht_isUnitary (m : ℕ) : IsUnitary (wht m) := by
-  intro ψ φ
+/-- **Unitarity:** `wht m` preserves inner products. -/
+theorem wht_isUnitary (m : ℕ) : IsUnitary (wht m) := fun ψ φ => by
   rw [wht_selfAdjoint, wht_wht]
 
 /-! ## Fourier shift property and uniform superposition -/
 
-/-- Computational-basis XOR shift operator mapping `|y⟩ ↦ |y ^^^ c⟩` (equivalently sending
-amplitude `ψ y` to `ψ (y ^^^ c)`). -/
+/-- Computational-basis XOR shift `|y⟩ ↦ |y ^^^ c⟩`. -/
 def xorShift {m : ℕ} (c : BitVec m) : QState (BitVec m) →ₗ[ℂ] QState (BitVec m) where
   toFun ψ := WithLp.toLp 2 fun y => ψ (y ^^^ c)
   map_add' _ _ := rfl
@@ -350,123 +236,97 @@ def xorShift {m : ℕ} (c : BitVec m) : QState (BitVec m) →ₗ[ℂ] QState (Bi
 @[simp] theorem xorShift_apply {m : ℕ} (c : BitVec m) (ψ : QState (BitVec m)) (y : BitVec m) :
     xorShift c ψ y = ψ (y ^^^ c) := rfl
 
-/-- `xorShift c` is involutive because `^^^ c` is self-inverse. -/
+/-- `xorShift c` is involutive. -/
 theorem xorShift_involutive {m : ℕ} (c : BitVec m) :
     (xorShift c).comp (xorShift c) = LinearMap.id := by
-  ext ψ y
-  simp [LinearMap.comp_apply, BitVec.xor_assoc]
+  ext ψ y; simp [LinearMap.comp_apply, BitVec.xor_assoc]
 
-/-- `xorShift c` is unitary as a coordinate permutation. -/
-theorem xorShift_isUnitary {m : ℕ} (c : BitVec m) : IsUnitary (xorShift c) := by
-  intro ψ φ
+/-- `xorShift c` is unitary. -/
+theorem xorShift_isUnitary {m : ℕ} (c : BitVec m) : IsUnitary (xorShift c) := fun ψ φ => by
   simp only [QState.inner_eq_sum, xorShift_apply]
   exact Fintype.sum_equiv (bitVecXorEquiv c) _ _ fun _ => rfl
 
 /-- Fourier-basis diagonal phase operator multiplying coordinate `y` by `walshSign c y`. -/
-noncomputable def phaseShift {m : ℕ} (c : BitVec m) :
-    QState (BitVec m) →ₗ[ℂ] QState (BitVec m) where
+noncomputable def phaseShift {m : ℕ} (c : BitVec m) : QState (BitVec m) →ₗ[ℂ] QState (BitVec m) where
   toFun ψ := WithLp.toLp 2 fun y => (walshSign c y : ℂ) * ψ y
-  map_add' ψ φ := by
-    ext y
-    change (walshSign c y : ℂ) * (ψ y + φ y) =
-      (walshSign c y : ℂ) * ψ y + (walshSign c y : ℂ) * φ y
-    ring
-  map_smul' a ψ := by
-    ext y
-    change (walshSign c y : ℂ) * (a * ψ y) = a * ((walshSign c y : ℂ) * ψ y)
-    ring
+  map_add' ψ φ := by ext y; simp [mul_add]
+  map_smul' a ψ := by ext y; simp [mul_left_comm]
 
 /-- Coordinate formula for `phaseShift c ψ`. -/
 @[simp] theorem phaseShift_apply {m : ℕ} (c : BitVec m) (ψ : QState (BitVec m)) (y : BitVec m) :
     phaseShift c ψ y = (walshSign c y : ℂ) * ψ y := rfl
 
-/-- `phaseShift c` is involutive because `walshSign c y ^ 2 = 1`. -/
+/-- `phaseShift c` is involutive. -/
 theorem phaseShift_involutive {m : ℕ} (c : BitVec m) :
     (phaseShift c).comp (phaseShift c) = LinearMap.id := by
   ext ψ y
-  simp only [LinearMap.comp_apply, LinearMap.id_apply, phaseShift_apply]
-  rw [← mul_assoc, ← Complex.ofReal_mul, walshSign_mul_self, Complex.ofReal_one, one_mul]
+  simp only [LinearMap.comp_apply, LinearMap.id_apply, phaseShift_apply, ← mul_assoc,
+    ← Complex.ofReal_mul, walshSign_mul_self, Complex.ofReal_one, one_mul]
 
-/-- `phaseShift c` is unitary because every diagonal phase has modulus `1`. -/
-theorem phaseShift_isUnitary {m : ℕ} (c : BitVec m) : IsUnitary (phaseShift c) := by
-  intro ψ φ
+/-- `phaseShift c` is unitary. -/
+theorem phaseShift_isUnitary {m : ℕ} (c : BitVec m) : IsUnitary (phaseShift c) := fun ψ φ => by
   simp only [QState.inner_eq_sum, phaseShift_apply, map_mul, Complex.conj_ofReal]
   refine Finset.sum_congr rfl fun y _ => ?_
-  calc
-    (walshSign c y : ℂ) * starRingEnd ℂ (ψ y) * ((walshSign c y : ℂ) * φ y)
-        = ((walshSign c y * walshSign c y : ℝ) : ℂ) * (starRingEnd ℂ (ψ y) * φ y) := by
-            rw [Complex.ofReal_mul]; ring
-    _ = starRingEnd ℂ (ψ y) * φ y := by
-            rw [walshSign_mul_self, Complex.ofReal_one, one_mul]
+  calc (walshSign c y : ℂ) * starRingEnd ℂ (ψ y) * ((walshSign c y : ℂ) * φ y)
+      = ((walshSign c y * walshSign c y : ℝ) : ℂ) * (starRingEnd ℂ (ψ y) * φ y) := by
+          rw [Complex.ofReal_mul]; ring
+    _ = starRingEnd ℂ (ψ y) * φ y := by rw [walshSign_mul_self, Complex.ofReal_one, one_mul]
 
-/-- Applying `wht m` after `xorShift c` equals applying `phaseShift c` after `wht m`. -/
+/-- Intertwining identity: `wht m (xorShift c ψ) = phaseShift c (wht m ψ)`. -/
 theorem wht_xorShift {m : ℕ} (c : BitVec m) (ψ : QState (BitVec m)) :
     wht m (xorShift c ψ) = phaseShift c (wht m ψ) := by
   ext a
   simp only [wht_apply, xorShift_apply, phaseShift_apply]
-  have hsum :
-      ∑ b : BitVec m, (walshSign a b : ℂ) * ψ (b ^^^ c) =
-        (walshSign c a : ℂ) * ∑ b : BitVec m, (walshSign a b : ℂ) * ψ b := by
-    have hreidx :
-        ∑ b : BitVec m, (walshSign a b : ℂ) * ψ (b ^^^ c) =
-          ∑ b : BitVec m, (walshSign a (b ^^^ c) : ℂ) * ψ b := by
-      refine Fintype.sum_equiv (bitVecXorEquiv c) _ _ fun b => ?_
+  have hreidx : ∑ b : BitVec m, (walshSign a b : ℂ) * ψ (b ^^^ c) =
+      ∑ b : BitVec m, (walshSign a (b ^^^ c) : ℂ) * ψ b :=
+    Fintype.sum_equiv (bitVecXorEquiv c) _ _ fun b => by
       change (walshSign a b : ℂ) * ψ (b ^^^ c) = (walshSign a ((b ^^^ c) ^^^ c) : ℂ) * ψ (b ^^^ c)
       simp [BitVec.xor_assoc]
-    rw [hreidx, Finset.mul_sum]
+  rw [hreidx]
+  have hfac : ∑ b : BitVec m, (walshSign a (b ^^^ c) : ℂ) * ψ b =
+      (walshSign c a : ℂ) * ∑ b : BitVec m, (walshSign a b : ℂ) * ψ b := by
+    rw [Finset.mul_sum]
     refine Finset.sum_congr rfl fun b _ => ?_
-    rw [walshSign_add_right, walshSign_symm a c, Complex.ofReal_mul]
-    ring
-  rw [hsum]
-  ring
+    rw [walshSign_add_right, walshSign_symm a c, Complex.ofReal_mul]; ring
+  rw [hfac]; ring
 
-/-- **Fourier shift property.** Conjugating computational-basis XOR by `c` with `wht m` produces
-diagonal phase multiplication by `walshSign c`. -/
+/-- **Fourier shift property.** Conjugating `xorShift c` by `wht m` yields `phaseShift c`. -/
 theorem wht_xor_shift {m : ℕ} (c : BitVec m) :
     (wht m).comp ((xorShift c).comp (wht m)) = phaseShift c := by
   ext ψ y
   change wht m (xorShift c (wht m ψ)) y = phaseShift c ψ y
   rw [wht_xorShift, wht_wht]
 
-/-- The uniform superposition `|0̂⟩` over `BitVec m`, with amplitude `1 / √(2 ^ m)` on every
-bitvector. -/
+/-- The uniform superposition `|0̂⟩` over `BitVec m`. -/
 noncomputable def uniformState (m : ℕ) : QState (BitVec m) :=
   WithLp.toLp 2 fun _ => ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ)
 
-/-- Every coordinate of `uniformState m` equals `1 / √(2 ^ m)`. -/
+/-- Coordinate formula for `uniformState m`. -/
 @[simp] theorem uniformState_apply (m : ℕ) (y : BitVec m) :
     uniformState m y = ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) := rfl
 
-/-- The uniform superposition `uniformState m` has unit norm. -/
+/-- `uniformState m` has unit norm. -/
 theorem norm_uniformState (m : ℕ) : ‖uniformState m‖ = 1 := by
   have hpos : (0 : ℝ) < (2 ^ m : ℝ) := by positivity
   have hsq : ‖uniformState m‖ ^ 2 = 1 := by
     rw [QState.norm_sq_eq]
     simp only [uniformState_apply, Complex.norm_real, Real.norm_eq_abs,
       abs_of_pos (one_div_pos.mpr (sqrt_two_pow_pos m)), Finset.sum_const, Finset.card_univ,
-      card_bitVec, nsmul_eq_mul]
-    rw [div_pow, one_pow, Real.sq_sqrt (le_of_lt hpos), Nat.cast_pow, Nat.cast_ofNat]
+      card_bitVec, nsmul_eq_mul, div_pow, one_pow, Real.sq_sqrt (le_of_lt hpos),
+      Nat.cast_pow, Nat.cast_ofNat]
     field_simp [ne_of_gt hpos]
-  have hnn : 0 ≤ ‖uniformState m‖ := norm_nonneg _
-  nlinarith
+  nlinarith [norm_nonneg (uniformState m)]
 
-/-- `wht m` maps the zero basis state `|0⟩` to the uniform superposition `|0̂⟩`. -/
-theorem wht_zero_eq_uniform (m : ℕ) :
-    wht m (QState.basis (0 : BitVec m)) = uniformState m := by
+/-- `wht m |0⟩ = |0̂⟩`. -/
+theorem wht_zero_eq_uniform (m : ℕ) : wht m (QState.basis (0 : BitVec m)) = uniformState m := by
   ext a
-  rw [wht_apply, uniformState_apply]
-  rw [Finset.sum_eq_single (0 : BitVec m)]
-  · have h0 : (0 : BitVec m) = 0#m := rfl
-    simp [QState.basis, h0]
-  · intro b _ hb
-    have hne : b ≠ 0#m := hb
-    simp [QState.basis, hne]
-  · intro hmem
-    exact absurd (Finset.mem_univ (0 : BitVec m)) hmem
+  rw [wht_apply, uniformState_apply,
+    Finset.sum_eq_single (0 : BitVec m)
+      (fun b _ hb => by have hne : b ≠ 0#m := hb; simp [QState.basis, hne]) (by simp)]
+  simp [QState.basis, show (0 : BitVec m) = 0#m from rfl]
 
-/-- `wht m` maps the uniform superposition `|0̂⟩` back to the zero basis state `|0⟩`. -/
-theorem wht_uniform_eq_zero (m : ℕ) :
-    wht m (uniformState m) = QState.basis (0 : BitVec m) := by
+/-- `wht m |0̂⟩ = |0⟩`. -/
+theorem wht_uniform_eq_zero (m : ℕ) : wht m (uniformState m) = QState.basis (0 : BitVec m) := by
   rw [← wht_zero_eq_uniform, wht_wht]
 
 end Xiphos.QROM
