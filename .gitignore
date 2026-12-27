@@ -1,2 +1,6 @@
 .lake/
 ref/
+dashboard/server.log
+dashboard/gates.json
+dashboard/swarm_state.json
+

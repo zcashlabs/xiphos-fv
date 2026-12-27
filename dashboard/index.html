@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Xiphos FV — Live Lean 4 Swarm Dashboard</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel-2: #171d2b;
+    --border: #242d40;
+    --text: #e6edf7;
+    --muted: #8b98b2;
+    --accent: #66b3ff;
+    --accent-2: #9b87f5;
+    --green: #34d399;
+    --green-bg: rgba(52, 211, 153, 0.14);
+    --yellow: #fbbf24;
+    --yellow-bg: rgba(251, 191, 36, 0.14);
+    --red: #f87171;
+    --red-bg: rgba(248, 113, 113, 0.16);
+    --cyan: #22d3ee;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: radial-gradient(circle at top right, #131c2e 0%, var(--bg) 45%);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    backdrop-filter: blur(12px);
+    background: rgba(11, 14, 20, 0.88);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 10px var(--green);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .brand .sub {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .pill.green { color: var(--green); border-color: rgba(52,211,153,0.35); background: var(--green-bg); }
+  .pill.red { color: var(--red); border-color: rgba(248,113,113,0.4); background: var(--red-bg); }
+  .pill.yellow { color: var(--yellow); border-color: rgba(251,191,36,0.4); background: var(--yellow-bg); }
+  .pill.blue { color: var(--accent); border-color: rgba(102,179,255,0.35); background: rgba(102,179,255,0.12); }
+
+  button.btn {
+    cursor: pointer;
+    border: 1px solid rgba(102,179,255,0.45);
+    background: linear-gradient(180deg, rgba(102,179,255,0.22), rgba(102,179,255,0.1));
+    color: var(--text);
+    padding: 6px 13px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 12px;
+    transition: all 0.15s ease;
+  }
+  button.btn:hover:not(:disabled) {
+    background: rgba(102,179,255,0.28);
+    border-color: var(--accent);
+  }
+  button.btn:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
+
+  main {
+    max-width: 1520px;
+    margin: 0 auto;
+    padding: 18px 22px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .kpi .label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .kpi .value {
+    margin-top: 4px;
+    font-size: 24px;
+    font-weight: 700;
+    font-family: var(--mono);
+  }
+  .kpi .hint {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 1080px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .card-head {
+    padding: 11px 15px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .card-head h2 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #c8d4eb;
+  }
+  .card-body {
+    padding: 14px 15px;
+  }
+
+  /* Proof Route Progress */
+  .route-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .route-item {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .route-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  .bar-track {
+    height: 7px;
+    background: #1d2536;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent), var(--green));
+    transition: width 0.3s ease;
+  }
+  .route-desc {
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  /* Workers */
+  .workers-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+  }
+  .worker-card {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .worker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .worker-name {
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--accent);
+    font-size: 13px;
+  }
+  .worker-role {
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 3px;
+  }
+  .worker-files {
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #b7c4dd;
+  }
+  .worker-note {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    border-top: 1px dashed var(--border);
+    padding-top: 5px;
+  }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  th, td {
+    padding: 7px 10px;
+    border-bottom: 1px solid rgba(36, 45, 64, 0.7);
+    text-align: left;
+    white-space: nowrap;
+  }
+  th {
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-weight: 600;
+  }
+  td.num, th.num { text-align: right; }
+  tr:hover td { background: rgba(102, 179, 255, 0.04); }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--mono);
+  }
+  .badge.ok { background: var(--green-bg); color: var(--green); }
+  .badge.bad { background: var(--red-bg); color: var(--red); }
+  .badge.warn { background: var(--yellow-bg); color: var(--yellow); }
+  .badge.info { background: rgba(102,179,255,0.14); color: var(--accent); }
+
+  /* Gates */
+  .gate-row {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    background: rgba(255,255,255,0.015);
+  }
+  .gate-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .gate-name { font-family: var(--mono); font-weight: 600; }
+  details.gate-log { margin-top: 6px; }
+  details.gate-log summary { cursor: pointer; color: var(--muted); font-size: 11px; }
+  details.gate-log pre {
+    margin: 6px 0 0;
+    padding: 8px;
+    background: #080b10;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    overflow-x: auto;
+    color: #c9d7ef;
+    max-height: 200px;
+  }
+
+  /* Trust boundary pins */
+  .pin-list {
+    max-height: 260px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .pin-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    background: rgba(255,255,255,0.02);
+    border: 1px solid rgba(36, 45, 64, 0.7);
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .pin-decl { color: #d7e3f9; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Git feed */
+  .git-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 280px;
+    overflow-y: auto;
+  }
+  .git-item {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: rgba(255,255,255,0.018);
+    border: 1px solid rgba(36, 45, 64, 0.55);
+  }
+  .git-hash { font-family: var(--mono); color: var(--accent-2); font-weight: 700; }
+  .git-subj { flex: 1; color: var(--text); }
+  .git-when { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--mono); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="brand-dot" id="liveDot"></div>
+    <div>
+      <h1>Xiphos Lean 4 Formal Verification Swarm</h1>
+      <div class="sub" id="goalLine">Connecting to live observability server...</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="pill blue" id="phasePill">Phase: —</span>
+    <span class="pill" id="refreshPill">Updated: —</span>
+    <button class="btn" id="runGatesBtn" onclick="triggerGates()">Run Gates Now</button>
+  </div>
+</header>
+
+<main>
+  <!-- Top KPIs -->
+  <section class="kpi-row">
+    <div class="kpi">
+      <div class="label">Lean Modules</div>
+      <div class="value" id="kpiFiles">—</div>
+      <div class="hint" id="kpiLoc">— LOC</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Theorems / Lemmas</div>
+      <div class="value" id="kpiTheorems" style="color:var(--accent)">—</div>
+      <div class="hint" id="kpiDefs">— defs / structs</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Sorry Count</div>
+      <div class="value" id="kpiSorries">—</div>
+      <div class="hint" id="kpiAxioms">0 axioms · 0 native_decide</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Trust Boundary Pins</div>
+      <div class="value" id="kpiPins" style="color:var(--accent-2)">—</div>
+      <div class="hint" id="kpiPinBreak">— axioms · — computable</div>
+    </div>
+    <div class="kpi">
+      <div class="label">CI Gates</div>
+      <div class="value" id="kpiGates">—</div>
+      <div class="hint" id="kpiGatesTime">Last run: —</div>
+    </div>
+    <div class="kpi">
+      <div class="label">M5 Ultra Lean Telemetry</div>
+      <div class="value" id="kpiCpu">—</div>
+      <div class="hint" id="kpiRam">— active procs · — MB RSS</div>
+    </div>
+  </section>
+
+  <!-- Proof Route Progress -->
+  <section class="card">
+    <div class="card-head">
+      <h2>Proof Route &amp; Milestone Tracks</h2>
+      <span class="pill" id="overallProgressPill">Overall: 0%</span>
+    </div>
+    <div class="card-body">
+      <div class="route-list" id="routeList"></div>
+    </div>
+  </section>
+
+  <!-- Swarm Workers + Plan -->
+  <section class="card">
+    <div class="card-head">
+      <h2>Swarm Roster &amp; Live Worker Ownership</h2>
+      <span class="pill" id="planSourcePill">plan.json: scanning...</span>
+    </div>
+    <div class="card-body">
+      <div class="workers-grid" id="workersGrid"></div>
+    </div>
+  </section>
+
+  <!-- Lean 4 Module Matrix -->
+  <section class="card">
+    <div class="card-head">
+      <h2>Live Lean 4 Module Matrix (Xiphos/**/*.lean)</h2>
+      <span class="pill" id="oleanSummaryPill">.oleans: —</span>
+    </div>
+    <div class="card-body table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Module</th>
+            <th class="num">LOC</th>
+            <th class="num">Thms</th>
+            <th class="num">Defs</th>
+            <th class="num">Sorry</th>
+            <th class="num">Axiom</th>
+            <th class="num">native_decide</th>
+            <th class="num">noncomp</th>
+            <th>.olean</th>
+          </tr>
+        </thead>
+        <tbody id="moduleTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Gates & Trust Boundary -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <h2>Tal Derei CI Gates &amp; Build Verification</h2>
+        <span class="pill" id="gateStatusPill">Idle</span>
+      </div>
+      <div class="card-body" id="gatesContainer"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Trust Boundary (Xiphos/TrustBoundary.lean)</h2>
+        <span class="pill" id="tbCountPill">0 pins</span>
+      </div>
+      <div class="card-body">
+        <div class="pin-list" id="pinList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Git Feed & M5 Ultra Telemetry -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <h2>Git Commit Feed</h2>
+        <span class="pill" id="gitBranchPill">main</span>
+      </div>
+      <div class="card-body">
+        <div class="git-list" id="gitList"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Active lean / lake Processes (M5 Ultra)</h2>
+        <span class="pill" id="loadAvgPill">load: —</span>
+      </div>
+      <div class="card-body table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>PID</th>
+              <th>Proc</th>
+              <th class="num">CPU %</th>
+              <th class="num">RSS MB</th>
+              <th>Time</th>
+              <th>Command</th>
+            </tr>
+          </thead>
+          <tbody id="procTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+function statusBadge(status) {
+  const s = String(status || "pending").toLowerCase();
+  if (["done", "complete", "passed", "fresh", "verified"].includes(s)) return `<span class="badge ok">${esc(status)}</span>`;
+  if (["working", "in_progress", "running", "active", "stale"].includes(s)) return `<span class="badge warn">${esc(status)}</span>`;
+  if (["failed", "blocked", "error", "killed"].includes(s)) return `<span class="badge bad">${esc(status)}</span>`;
+  return `<span class="badge info">${esc(status)}</span>`;
+}
+
+async function triggerGates() {
+  const btn = document.getElementById("runGatesBtn");
+  btn.disabled = true;
+  btn.textContent = "Running Gates...";
+  try {
+    await fetch("/api/run-gates", { method: "POST" });
+  } catch (e) {
+    console.error(e);
+  }
+  setTimeout(fetchState, 400);
+}
+
+function render(data) {
+  const swarmState = (data.swarm && data.swarm.state) || {};
+  const plan = (data.swarm && data.swarm.plan) || null;
+  const totals = (data.lean && data.lean.totals) || {};
+  const modules = (data.lean && data.lean.modules) || [];
+  const tb = data.trust_boundary || {};
+  const gates = data.gates || {};
+  const git = data.git || {};
+  const tel = data.telemetry || {};
+
+  // Header
+  document.getElementById("goalLine").textContent =
+    (plan && plan.goal && (plan.goal.title + " — " + plan.goal.line)) ||
+    swarmState.headline ||
+    "Autoformalizing Xiphos in Lean 4.35.0";
+  document.getElementById("phasePill").textContent = "Phase: " + (swarmState.phase || "Running");
+  document.getElementById("refreshPill").textContent = "Updated: " + new Date().toLocaleTimeString();
+
+  // KPIs
+  document.getElementById("kpiFiles").textContent = totals.files ?? 0;
+  document.getElementById("kpiLoc").textContent = `${(totals.loc ?? 0).toLocaleString()} LOC`;
+  document.getElementById("kpiTheorems").textContent = totals.theorems ?? 0;
+  document.getElementById("kpiDefs").textContent = `${totals.defs ?? 0} defs / structs`;
+
+  const sorryEl = document.getElementById("kpiSorries");
+  sorryEl.textContent = totals.sorries ?? 0;
+  sorryEl.style.color = (totals.sorries ?? 0) > 0 ? "var(--red)" : "var(--green)";
+  document.getElementById("kpiAxioms").textContent =
+    `${totals.axioms ?? 0} axioms · ${totals.native_decide ?? 0} native_decide`;
+
+  document.getElementById("kpiPins").textContent = tb.total_pins ?? 0;
+  document.getElementById("kpiPinBreak").textContent =
+    `${tb.assert_axioms_count ?? 0} axioms · ${tb.assert_computable_count ?? 0} computable`;
+
+  const gateList = gates.gates || [];
+  const passedCount = gateList.filter(g => g.passed).length;
+  const kpiGates = document.getElementById("kpiGates");
+  if (gates.running || gates.in_progress) {
+    kpiGates.textContent = `${passedCount}/${gateList.length}…`;
+    kpiGates.style.color = "var(--yellow)";
+  } else if (gateList.length === 0) {
+    kpiGates.textContent = "—";
+    kpiGates.style.color = "var(--muted)";
+  } else {
+    kpiGates.textContent = `${passedCount}/${gateList.length}`;
+    kpiGates.style.color = gates.all_passed ? "var(--green)" : "var(--red)";
+  }
+  document.getElementById("kpiGatesTime").textContent =
+    gates.timestamp ? `Last: ${gates.timestamp.replace("T", " ").replace("Z", " UTC")}` : "Not yet run";
+
+  document.getElementById("kpiCpu").textContent = `${tel.total_cpu ?? 0}%`;
+  document.getElementById("kpiRam").textContent =
+    `${tel.active_count ?? 0} procs · ${tel.total_rss_mb ?? 0} MB RSS`;
+
+  // Run Gates button
+  const btn = document.getElementById("runGatesBtn");
+  if (gates.running || gates.in_progress) {
+    btn.disabled = true;
+    btn.textContent = "Running Gates...";
+  } else {
+    btn.disabled = false;
+    btn.textContent = "Run Gates Now";
+  }
+
+  // Proof Route
+  const tracks = swarmState.tracks || [];
+  let sumPct = 0;
+  const routeHtml = tracks.map(t => {
+    const pct = Math.max(0, Math.min(100, Number(t.progress || 0)));
+    sumPct += pct;
+    return `
+      <div class="route-item">
+        <div class="route-top">
+          <span>${esc(t.name)}</span>
+          <span class="mono" style="color:${pct === 100 ? 'var(--green)' : 'var(--accent)'}">${pct}%</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+        <div class="route-desc">${esc(t.detail || "")}</div>
+      </div>`;
+  }).join("");
+  document.getElementById("routeList").innerHTML = routeHtml || `<div class="muted">No tracks reported yet.</div>`;
+  const overall = tracks.length ? Math.round(sumPct / tracks.length) : 0;
+  document.getElementById("overallProgressPill").textContent = `Overall: ${overall}%`;
+
+  // Workers (merge swarm_state.json workers with plan.json tasks)
+  const planTasks = (plan && plan.tasks) || {};
+  document.getElementById("planSourcePill").textContent =
+    data.swarm && data.swarm.plan_path ? "plan.json: linked" : "plan.json: awaiting swarm";
+
+  const stateWorkers = swarmState.workers || [];
+  const seen = new Set();
+  const mergedWorkers = stateWorkers.map(w => {
+    seen.add(w.name);
+    return {
+      ...w,
+      plan_task: planTasks[w.name] || w.task || ""
+    };
+  });
+  for (const [k, v] of Object.entries(planTasks)) {
+    if (!seen.has(k)) {
+      mergedWorkers.push({ name: k, role: "Swarm worker", status: "active", files: [], plan_task: v, note: "" });
+    }
+  }
+  document.getElementById("workersGrid").innerHTML = mergedWorkers.map(w => `
+    <div class="worker-card">
+      <div class="worker-head">
+        <span class="worker-name">@${esc(w.name)}</span>
+        ${statusBadge(w.status || "pending")}
+      </div>
+      <div class="worker-role">${esc(w.role || w.plan_task || "")}</div>
+      ${w.files && w.files.length ? `<div class="worker-files">${w.files.map(esc).join(" · ")}</div>` : ""}
+      ${w.note ? `<div class="worker-note">${esc(w.note)}</div>` : (w.plan_task && w.role ? `<div class="worker-note">${esc(w.plan_task)}</div>` : "")}
+    </div>
+  `).join("") || `<div class="muted">No workers spawned yet.</div>`;
+
+  // Module Matrix
+  document.getElementById("oleanSummaryPill").textContent =
+    `fresh ${totals.fresh_oleans ?? 0} · stale ${totals.stale_oleans ?? 0} · missing ${totals.missing_oleans ?? 0}`;
+  document.getElementById("moduleTableBody").innerHTML = modules.map(m => `
+    <tr>
+      <td>${esc(m.path)}</td>
+      <td class="num">${m.loc}</td>
+      <td class="num">${m.theorems}</td>
+      <td class="num">${m.defs}</td>
+      <td class="num"><span class="badge ${m.sorries > 0 ? 'bad' : 'ok'}">${m.sorries}</span></td>
+      <td class="num">${m.axioms > 0 ? `<span class="badge bad">${m.axioms}</span>` : `<span class="muted">0</span>`}</td>
+      <td class="num">${m.native_decide > 0 ? `<span class="badge warn">${m.native_decide}</span>` : `<span class="muted">0</span>`}</td>
+      <td class="num">${m.noncomputable > 0 ? `<span class="badge info">${m.noncomputable}</span>` : `<span class="muted">0</span>`}</td>
+      <td>${statusBadge(m.olean_status)}</td>
+    </tr>
+  `).join("");
+
+  // Gates
+  const gatePill = document.getElementById("gateStatusPill");
+  if (gates.running || gates.in_progress) {
+    gatePill.className = "pill yellow";
+    gatePill.textContent = "Running...";
+  } else if (gateList.length && gates.all_passed) {
+    gatePill.className = "pill green";
+    gatePill.textContent = `All ${gateList.length} Passed (${gates.duration_s ?? 0}s)`;
+  } else if (gateList.length) {
+    gatePill.className = "pill red";
+    gatePill.textContent = "Gate Failure";
+  } else {
+    gatePill.className = "pill";
+    gatePill.textContent = "Idle";
+  }
+
+  document.getElementById("gatesContainer").innerHTML = gateList.map(g => `
+    <div class="gate-row">
+      <div class="gate-top">
+        <span class="gate-name">${esc(g.name)}</span>
+        <span>
+          <span class="muted mono" style="margin-right:8px">${g.duration_s ?? 0}s</span>
+          ${g.passed ? '<span class="badge ok">PASS</span>' : `<span class="badge bad">FAIL (${g.exit_code})</span>`}
+        </span>
+      </div>
+      ${g.output ? `
+      <details class="gate-log" ${g.passed ? "" : "open"}>
+        <summary>Output</summary>
+        <pre>${esc(g.output)}</pre>
+      </details>` : ""}
+    </div>
+  `).join("") || `<div class="muted">Click "Run Gates Now" to run lake build and all 4 CI checks.</div>`;
+
+  // Trust Boundary
+  document.getElementById("tbCountPill").textContent = `${tb.total_pins ?? 0} pins`;
+  document.getElementById("pinList").innerHTML = (tb.entries || []).map(p => `
+    <div class="pin-item">
+      <span class="pin-decl">${esc(p.name)}</span>
+      <span>
+        ${p.flags && p.flags.length ? `<span class="badge warn">${esc(p.flags.join(" "))}</span> ` : ""}
+        <span class="badge ${p.kind === 'assert_computable' ? 'info' : 'ok'}">${esc(p.kind.replace('assert_', ''))}</span>
+      </span>
+    </div>
+  `).join("") || `<div class="muted">No pins parsed.</div>`;
+
+  // Git Feed
+  document.getElementById("gitBranchPill").textContent =
+    `${git.branch || "main"}${git.dirty_count ? ` (${git.dirty_count} dirty)` : " (clean)"}`;
+  document.getElementById("gitList").innerHTML = (git.commits || []).map(c => `
+    <div class="git-item">
+      <span class="git-hash">${esc(c.hash)}</span>
+      <span class="git-subj">${esc(c.subject)}</span>
+      <span class="git-when">${esc(c.when)}</span>
+    </div>
+  `).join("") || `<div class="muted">No commits found.</div>`;
+
+  // Telemetry
+  document.getElementById("loadAvgPill").textContent =
+    `${tel.cpu_cores ?? 0} cores · load ${(tel.load_avg || []).join(" / ")}`;
+  document.getElementById("procTableBody").innerHTML = (tel.processes || []).map(p => `
+    <tr>
+      <td>${p.pid}</td>
+      <td>${esc(p.comm)}</td>
+      <td class="num">${p.cpu}%</td>
+      <td class="num">${p.rss_mb}</td>
+      <td>${esc(p.etime)}</td>
+      <td class="muted">${esc(p.args)}</td>
+    </tr>
+  `).join("") || `<tr><td colspan="6" class="muted">No active lean/lake processes right now.</td></tr>`;
+}
+
+async function fetchState() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    document.getElementById("liveDot").style.background = "var(--green)";
+    render(data);
+  } catch (e) {
+    document.getElementById("liveDot").style.background = "var(--red)";
+    console.error("Dashboard poll failed:", e);
+  }
+}
+
+fetchState();
+setInterval(fetchState, 2500);
+</script>
+</body>
+</html>
