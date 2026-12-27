@@ -8,6 +8,7 @@ public import Xiphos.Kopis.PKE
 public import Xiphos.Kopis.Serialize
 public import Xiphos.Kopis.Spread
 public import Xiphos.Kopis.Bridge
+public import Xiphos.Kopis.DFR
 public import Xiphos.Spec
 public import Xiphos.Batch
 public import Xiphos.U12
@@ -19,6 +20,7 @@ public import Xiphos.Security.Game234
 public import Xiphos.Security.Unlinkability
 public import Xiphos.Security.QROMBounds
 public import Xiphos.Fixtures.Vectors
+public import Xiphos.Fixtures.RustVectors
 public import Xiphos.Capstones
 public import Xiphos.Security.UnifiedROM
 public import Xiphos.QROM.Hilbert
@@ -29,6 +31,8 @@ public import Xiphos.QROM.CompressedOracle
 public import Xiphos.QROM.FailingGracefully
 public import Xiphos.QROM.XiphosQROM
 public import Xiphos.QROM.Capstones
+public import Xiphos.QROM.MultiOracle
+public import Xiphos.QROM.InteractiveQROM
 
 /-!
 # Xiphos Trust Boundary Census
@@ -431,3 +435,134 @@ assert_computable Xiphos.QROM.findDbCandidate? +choice
 assert_computable Xiphos.QROM.simDecapU12FromDB +choice
 assert_computable Xiphos.QROM.findDivIndex? +choice
 assert_computable Xiphos.QROM.closureFoSimReduction +choice
+
+-- Kopis Discrete Chernoff/MGF CBD DFR Bounds (Xiphos/Kopis/DFR.lean)
+assert_axioms Xiphos.Kopis.markov_prob_le
+assert_axioms Xiphos.Kopis.chernoff_mgf_upper_prob_le
+assert_axioms Xiphos.Kopis.chernoff_mgf_lower_prob_le
+assert_axioms Xiphos.Kopis.chernoff_mgf_two_sided_prob_le
+assert_axioms Xiphos.Kopis.chernoff_mgf_sum_add_upper_prob_le
+assert_axioms Xiphos.Kopis.chernoff_mgf_sum_add_lower_prob_le
+assert_axioms Xiphos.Kopis.chernoff_zpow_sum_add_upper_prob_le
+assert_axioms Xiphos.Kopis.chernoff_zpow_sum_add_lower_prob_le
+assert_axioms Xiphos.Kopis.chernoff_zpow_sum_add_asymm_prob_le
+assert_axioms Xiphos.Kopis.kopis_single_coeff_chernoff_prob_le
+assert_axioms Xiphos.Kopis.kopis768_single_coeff_dfr_error_bound
+assert_axioms Xiphos.Kopis.kopis768_cbd_dfr_error_bound
+assert_axioms Xiphos.Kopis.kopis1024_single_coeff_dfr_error_bound
+assert_axioms Xiphos.Kopis.kopis1024_cbd_dfr_error_bound
+assert_axioms Xiphos.Kopis.kopis_pke_decrypt_fail_prob_le_of_noise_model
+assert_axioms Xiphos.Kopis.kopis768_pke_decrypt_fail_prob_le_of_noise_model
+assert_axioms Xiphos.Kopis.kopis1024_pke_decrypt_fail_prob_le_of_noise_model
+assert_axioms Xiphos.Kopis.kopis768_chernoff_dfr_rom_bridge_error_bound
+assert_axioms Xiphos.Kopis.kopis1024_chernoff_dfr_rom_bridge_error_bound
+assert_axioms Xiphos.Kopis.kopis768_chernoff_dfr_qrom_cliff_error_bound
+assert_axioms Xiphos.Kopis.kopis1024_chernoff_dfr_qrom_cliff_error_bound
+assert_axioms Xiphos.Kopis.real_exp_le_taylor_of_abs_le_one
+assert_axioms Xiphos.Kopis.compressToRpErr_eq_roundErrRpVal
+assert_axioms Xiphos.Kopis.compressToRTErr_eq_roundErrRtVal
+assert_axioms Xiphos.Kopis.prodTerm_mgf_neg
+assert_axioms Xiphos.Kopis.pkeDecrypt_eq_of_not_kopisNoiseQExceeds
+assert_axioms Xiphos.Kopis.pmfExpect_prodTerm_zpow_eq
+assert_axioms Xiphos.Kopis.pmfExpect_roundErrRt_zpow_le
+assert_axioms Xiphos.Kopis.pmfExpect_roundErrRt_neg_zpow_le
+assert_computable Xiphos.Kopis.roundErrRpVal
+assert_computable Xiphos.Kopis.roundErrRtVal
+assert_computable Xiphos.Kopis.prodTermVal
+assert_computable Xiphos.Kopis.kopisInnerTerms
+assert_computable Xiphos.Kopis.kopisCoeffNoiseQ +choice
+assert_computable Xiphos.Kopis.prodTermRatMGF +choice
+
+-- Kernel-Checked Bit-Exact Rust Differential Vectors (Xiphos/Fixtures/RustVectors.lean)
+assert_axioms Xiphos.Fixtures.RustVectors.compressToR10_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.compressToRT768_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.compressToRT1024_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.decodeMsg768_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.decodeMsg1024_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.pack10Group_vectors_match_rust
+assert_axioms Xiphos.Fixtures.RustVectors.elem10_full_periodic_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.encap3_pk_992_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.keygen0_pk_splice_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.elem4_encap0_full_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.elem4_slices_match_rust
+assert_axioms Xiphos.Fixtures.RustVectors.encap0_ct_splice_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.pack6Group_vectors_match_rust
+assert_axioms Xiphos.Fixtures.RustVectors.elem6_full_periodic_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.elem1_encap0_randomness_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.polyMul_n4_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.polyMul_n8_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.monomial_mul_lt
+assert_axioms Xiphos.Fixtures.RustVectors.monomial_mul_ge
+assert_axioms Xiphos.Fixtures.RustVectors.polyMul_n256_wrap_monomial_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.polyMul_n256_sparse_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.toyKopis768_pke_matches_rust
+assert_axioms Xiphos.Fixtures.RustVectors.nz_witness_inputs_nonzero
+assert_axioms Xiphos.Fixtures.RustVectors.nz_pkeNoiseP_bounds
+assert_axioms Xiphos.Fixtures.RustVectors.xiphos768_nonzero_pke_roundtrip
+assert_axioms Xiphos.Fixtures.RustVectors.xiphos768_nonzero_bridge_nonvacuity
+assert_computable Xiphos.Fixtures.RustVectors.toyKopis768Params
+assert_computable Xiphos.Fixtures.RustVectors.nzMatA
+assert_computable Xiphos.Fixtures.RustVectors.nzSecS
+assert_computable Xiphos.Fixtures.RustVectors.nzSecSPrime
+assert_computable Xiphos.Fixtures.RustVectors.nzBridgeOracles
+
+-- Interactive 7-Oracle QROM Lifting & Unified Capstones (Xiphos/QROM/{MultiOracle,InteractiveQROM}.lean)
+assert_axioms Xiphos.QROM.multi_o2h_lift_prob_le
+assert_axioms Xiphos.QROM.multi_semiclassical_o2h_lift_prob_le
+assert_axioms Xiphos.QROM.multi_hidden_fiber_lift_prob_le
+assert_axioms Xiphos.QROM.multi_hidden_fiber_avg_lift_prob_le
+assert_axioms Xiphos.QROM.multi_hidden_prefix_lift_prob_le
+assert_axioms Xiphos.QROM.multi_comp_collision_lift_prob_le
+assert_axioms Xiphos.QROM.multi_comp_noColl_proj_prob_le
+assert_axioms Xiphos.QROM.multi_comp_dbRel_hit_lift_prob_le
+assert_axioms Xiphos.QROM.multi_comp_extract_lift_prob_le
+assert_axioms Xiphos.QROM.multi_round_hybrid_telescope_prob_le
+assert_axioms Xiphos.QROM.multi_round_disagree_prob_le
+assert_axioms Xiphos.QROM.multi_round_bad_event_prob_le
+assert_axioms Xiphos.QROM.multi_round_uniform_bound_prob_le
+assert_axioms Xiphos.QROM.interactive_hct_hpk_collision_prob_le
+assert_axioms Xiphos.QROM.interactive_fo_extract_disturbance_error_bound
+assert_axioms Xiphos.QROM.interactive_u12_multi_round_break_prob_le
+assert_axioms Xiphos.QROM.xiphos_interactive_qrom_u12_zero_s_leakage_prob_le
+assert_axioms Xiphos.QROM.xiphos_interactive_qrom_ind_cca2_u12_prob_le
+assert_axioms Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le
+assert_axioms Xiphos.QROM.xiphos768_interactive_qrom_capstone
+assert_axioms Xiphos.QROM.xiphos1024_interactive_qrom_capstone
+assert_axioms Xiphos.QROM.interactiveProb_nonneg
+assert_axioms Xiphos.QROM.interactiveProb_le_one
+assert_axioms Xiphos.QROM.measProb_purified_eq_interactiveProb
+assert_axioms Xiphos.QROM.measProb_projectToSingleOracle_eq_interactiveProb
+assert_axioms Xiphos.QROM.measProb_projectToTwoOracles_eq_interactiveProb
+assert_axioms Xiphos.QROM.multi_comp_equiv_uniform
+assert_computable Xiphos.QROM.dropOracle
+assert_computable Xiphos.QROM.mergeTables
+assert_computable Xiphos.QROM.tablesSplitEquiv
+assert_computable Xiphos.QROM.splitRegEquiv
+assert_computable Xiphos.QROM.realizeTranscript
+assert_computable Xiphos.QROM.hybridClassicalOracle
+assert_computable Xiphos.QROM.u12OutcomeEquiv
+assert_computable Xiphos.QROM.multiXorOracle +choice
+assert_computable Xiphos.QROM.totalQueryCount +choice
+assert_computable Xiphos.QROM.runBlockOp +choice
+assert_computable Xiphos.QROM.branchStateAux +choice
+assert_computable Xiphos.QROM.runInteractiveQAlg +choice
+assert_computable Xiphos.QROM.recordQueryUnitary +choice
+assert_computable Xiphos.QROM.ctrlBlockUnitary +choice
+assert_computable Xiphos.QROM.purifiedOutProj +choice
+assert_computable Xiphos.QROM.purifiedFinalState +choice
+assert_computable Xiphos.QROM.foldUnitaries +choice
+assert_computable Xiphos.QROM.projectToSingleOracle +choice
+assert_computable Xiphos.QROM.projectOutProj +choice
+assert_computable Xiphos.QROM.projectToTwoOracles +choice
+assert_computable Xiphos.QROM.projectTwoOutProj +choice
+assert_computable Xiphos.QROM.projectSuffixSteps +choice
+assert_computable Xiphos.QROM.decapQueryEquiv +choice
+assert_computable Xiphos.QROM.XiphosOracleCodec.toTables +choice
+assert_computable Xiphos.QROM.InteractiveXiphosQAdv.qRO +choice
+assert_computable Xiphos.QROM.InteractiveXiphosQAdv.toInteractiveQAlg +choice
+assert_computable Xiphos.QROM.InteractiveXiphosEnv.viewOf +choice
+assert_computable Xiphos.QROM.InteractiveXiphosEnv.realDecapOracle +choice
+assert_computable Xiphos.QROM.InteractiveXiphosEnv.simDecapOracle +choice
+assert_computable Xiphos.QROM.InteractiveUnlinkQAdv.toInteractiveQAlg +choice
+assert_computable Xiphos.QROM.InteractiveUnlinkEnv.oracle1 +choice
+assert_computable Xiphos.QROM.InteractiveUnlinkEnv.oracle01 +choice
