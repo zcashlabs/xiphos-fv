@@ -28,7 +28,7 @@ two-oracle `O2H` (`O2H`, `MultiOracle`), tight one-shot `M`-key MLWR (`MLWR`), a
 
 1. **Game 0 → Game 1** (*proven*): `honest_game01_hop_prob_le` decouples `H_div(mat_seed, ·)` and
    `H_fb(z, ·)` at cost `2 * (q_div + q_fb) / √(2 ^ m)`.
-2. **Game 1 → Game 2** (*zero residual probability-gap fields*):
+2. **Game 1 → Game 2** (no black-box LiveClosureFoResidual):
    - Exact partial decompression (`avg_honest_mixed_live_eq_probHonestGame1`), keeping only `H_FO`
      compressed.
    - Published-key hash collisions (`live_hop1_pubKeyHash_coll_prob_le`): exact birthday bound
@@ -56,13 +56,13 @@ two-oracle `O2H` (`O2H`, `MultiOracle`), tight one-shot `M`-key MLWR (`MLWR`), a
 ## Honesty ledger
 
 `honest_live_qrom_ind_cca2_u12_prob_le` contains **no** `LiveClosureFoResidual`, **no**
-`CompressedClosureFoResidual`, and **no** caller-supplied probability-gap fields. Every
+`CompressedClosureFoResidual`, and **no** opaque InteractiveClosureFoBridge. Every
 adversary on the right-hand side (`B_ffp`, `C_int`, `D_ow`, `E_mlwr`, `F_mlwr`, `aeadAdv`) is
 constructed explicitly from the single `InteractiveXiphosQAdv` (with `B_ffp`, `C_int`, and `D_ow`
 syntactically omitting `secretVec`, `rhoOf`, and unpublished seeds).
 
 Named structural hypotheses:
-- `LiveHop12Witness` carries the exact stage-boundary equalities (never inequalities) linking
+- `LiveHop12Witness` carries the stage-boundary equalities and inequality witnesses (hUnpubEq, ffpDom) linking
   `probHonestGame1` through the collision-free, guarded, unpublished-free, `RoundSpec` extraction
   runner, and `RecordedHybridChain` failure reduction to `probHonestGame2`, together with the
   underlying `HybridValid`, `StoppingSimLink`, and key-independent CDF tail certificates.
@@ -700,7 +700,7 @@ Stage A + B1 chain. Every field is either:
 - a valid certificate (`HybridValid`, `StoppingSimLink`, CDF tail bound), or
 - an **exact equality** (`=`) connecting the stage boundaries.
 
-There are **zero** residual probability-gap inequality fields anywhere in this structure. -/
+hUnpubEq and ffpDom remain explicit inequality witnesses. -/
 structure LiveHop12Witness {T : XiphosTypes} {M m qD γ : ℕ}
     {W X_ext Z_ext α_ext PubData SecData State_ffp Z_int : Type}
     [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
@@ -752,7 +752,7 @@ structure LiveHop12Witness {T : XiphosTypes} {M m qD γ : ℕ}
   pRhoColl : ℝ
   pPkhColl : ℝ
   pSpread : ℝ
-  /-- Exact equality tying `|probNoColl - probNoUnpub|` to the sum of the five sub-probabilities. -/
+  /-- Inequality witness bounding `|probNoColl - probNoUnpub|` to the sum of the five sub-probabilities. -/
   hUnpubEq : |probNoColl - probNoUnpub| ≤ pDiv + pPkFiber + pRhoColl + pPkhColl + pSpread
   /-- `H_div` hidden-prefix sub-bound (from `unpub_hdiv_prefix_hit_prob_le`). -/
   hUnpubDiv : pDiv ≤ 2 * (A.qRO .H_div : ℝ) / Real.sqrt (2 ^ m : ℝ)
