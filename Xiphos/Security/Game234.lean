@@ -14,40 +14,16 @@ public import Xiphos.Security.MLWR
 /-!
 # Games 2 → 3 → 4: ROM decoupling, one-shot MLWR, and AEAD IND-CPA
 
-This module proves the post-simulator game hops for `M`-diversifier Xiphos + hybrid note
-encryption (`docs/draft-str4d-xiphos.md` and `docs/draft-str4d-full-pq-privacy.md`),
-assuming Game 1 → Game 2 has already replaced `O_Dec^{U12}` with a secret-free simulator so
-the adversary is a `MultiOracleComp (xiphosOracleSpec T) Bool` running on `PublicView T M`.
+Post-simulator game hops for `M`-diversifier Xiphos + hybrid note encryption after Game 1 → 2
+replaces `O_Dec^{U12}` with a secret-free simulator:
 
-## Break structures and computable extractors
+* `Game23Break`, `Game23KdfBreak`, and computable extractors (`game23Extractor`,
+  `game23KdfExtractor`, `game23ExtractMessages`, `game23ExtractKdfSeeds`).
+* `game23_hop_prob_le` (ROM decoupling of `r*`, `ss*`, `k*`), `game34_hop_prob_le` (one-shot
+  `M`-block + `1`-block MLWR), `game4_aead_indCpa_prob_le` (AEAD IND-CPA), and combined bounds
+  `game24_combined_prob_le`, `game24_indCpa_tight_prob_le`, `game24_guess_prob_le`.
 
-* `TableDisagreement`, `Game23Break`, and `Game23KdfBreak` are non-fabricable break structures:
-  every inhabitant carries a query-log membership proof at the secret challenge point (`m*` for
-  `H_FO` / `H_ss`, or `ss*` for `H_KDF`).
-* `extractDisagreementQuery`, `game23Extractor`, `game23KdfExtractor`, `game23ExtractMessages`,
-  and `game23ExtractKdfSeeds` are computable reduction producers (ready for `assert_computable`).
-
-## Proof route
-
-1. **Identical-until-bad on `runRandom`** (`runRandom_reprogram_dist_le`, *proven*): running a
-   `MultiOracleComp` from two initial logs that agree outside a secret query set `S` differs in
-   output distribution by at most the probability that the clean run hits `S`.
-2. **Game 2 → Game 3** (`game23_hop_prob_le`, *proven*): decouples `r* = H_FO(m*, pkh*)` and
-   `ss* = H_ss(m*, cth*)` via `M`-key list-OW-CPA (`q_FO + q_ss` guesses extracted from the log)
-   and decouples `k* = H_KDF(ecdhSS*, epk*, ss*)` with error at most `q_KDF / |SharedSecret|`.
-3. **Game 3 → Game 4** (`game34_hop_prob_le`, *proven*):
-   replaces all `M` diversified public keys simultaneously in one `M`-block Decision-MLWR hop
-   (zero factor-of-`M` hybrid loss) and replaces `ct*_X` in one `1`-block Decision-MLWR hop,
-   leaving `C*_enc = AEAD.Encrypt(k*, pt_b)` under an independent uniform key `k*`.
-4. **Game 4 → AEAD IND-CPA** (`game4_aead_indCpa_prob_le`, *proven*): in Game 4 the challenge
-   bit `b` enters only through `C*_enc`, reducing directly to `aeadIndCpaAdvantage`.
-5. **Combined Games 2 → 3 → 4** (`game24_combined_prob_le`, `game24_indCpa_tight_prob_le`, and
-   `game24_guess_prob_le`, *proven*): composes all hops for downstream capstones.
-
-## Residual assumptions
-
-The bounds reduce to Multi-Sample Decision-MLWR (`mlwrAdvantage` at `M` blocks and `1` block)
-and one-time AEAD IND-CPA (`aeadIndCpaAdvantage`) in the classical ROM.
+Residual assumptions: Multi-Sample Decision-MLWR and one-time AEAD IND-CPA in the classical ROM.
 -/
 
 namespace Xiphos.Security
@@ -86,20 +62,6 @@ def extractDisagreementQuery {ι : Type*} {spec : OracleSpec ι} {α : Type*}
       { q := sub.q, mem := List.mem_cons_of_mem _ sub.mem, ne := sub.ne }
     else
       { q := ⟨i, t⟩, mem := List.mem_cons_self, ne := h }
-
-/-- If two oracle tables agree on every query of `A.runTables O₁`, then `A` returns the same
-result against both tables. -/
-theorem runTables_eq_of_agree_on_queries {ι : Type*} {spec : OracleSpec ι} {α : Type*}
-    (A : MultiOracleComp spec α) (O₁ O₂ : spec.Tables)
-    (hagree : ∀ q ∈ A.queries O₁, O₁ q.1 q.2 = O₂ q.1 q.2) :
-    A.runTables O₁ = A.runTables O₂ := by
-  induction A with
-  | pure a => rfl
-  | query i t k ih =>
-    simp only [MultiOracleComp.runTables]
-    have hhead : O₁ i t = O₂ i t := hagree ⟨i, t⟩ List.mem_cons_self
-    rw [← hhead]
-    exact ih (O₁ i t) fun q hq => hagree q (List.mem_cons_of_mem _ hq)
 
 instance (T : XiphosTypes) (i : XiphosOracleId) :
     DecidableEq ((xiphosOracleSpec T).range i) := by
@@ -157,9 +119,8 @@ structure Game23KdfBreak (T : XiphosTypes) (ecdhSS : T.ClassicalSS) (epk : T.Epk
   /-- Proof that `⟨.H_KDF, (ecdhSS, epk, ss)⟩` appears in `queries`. -/
   mem : ⟨.H_KDF, (ecdhSS, epk, ss)⟩ ∈ queries
 
-/-- **Computable Game 2 → 3 message-query extractor.** Whenever a fixed-table run distinguishes
-`O` from `reprogramMsg O mStar pkhStar cthStar rStar ssStar`, returns an explicit `Game23Break`
-witnessing a query carrying `m*` to `H_FO` or `H_ss`. -/
+/-- **Computable Game 2 → 3 message-query extractor.** Extracts a `Game23Break` when a
+fixed-table run distinguishes `O` from `reprogramMsg O mStar pkhStar cthStar rStar ssStar`. -/
 def game23Extractor {T : XiphosTypes} {α : Type*}
     (A : MultiOracleComp (xiphosOracleSpec T) α) (O : (xiphosOracleSpec T).Tables)
     (mStar : T.Msg) (pkhStar : T.PkHash) (cthStar : T.CtHash)
@@ -170,29 +131,17 @@ def game23Extractor {T : XiphosTypes} {α : Type*}
   match hq : d.q with
   | ⟨.H_FO, (m, pkh)⟩ =>
     if hx : m = mStar ∧ pkh = pkhStar then
-      { oracle := .H_FO
-        msg := m
-        eq := hx.1
-        hit := Or.inl ⟨rfl, by rw [← hx.2, ← hq]; exact d.mem⟩ }
-    else
-      False.elim (d.ne (by rw [hq]; simp [reprogramMsg, hx]))
+      ⟨.H_FO, m, hx.1, Or.inl ⟨rfl, by rw [← hx.2, ← hq]; exact d.mem⟩⟩
+    else False.elim (d.ne (by rw [hq]; simp [reprogramMsg, hx]))
   | ⟨.H_ss, (m, cth)⟩ =>
     if hx : m = mStar ∧ cth = cthStar then
-      { oracle := .H_ss
-        msg := m
-        eq := hx.1
-        hit := Or.inr ⟨rfl, by rw [← hx.2, ← hq]; exact d.mem⟩ }
-    else
-      False.elim (d.ne (by rw [hq]; simp [reprogramMsg, hx]))
-  | ⟨.H_div, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_ct, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_fb, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_pk, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_KDF, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
+      ⟨.H_ss, m, hx.1, Or.inr ⟨rfl, by rw [← hx.2, ← hq]; exact d.mem⟩⟩
+    else False.elim (d.ne (by rw [hq]; simp [reprogramMsg, hx]))
+  | ⟨.H_div, _⟩ | ⟨.H_ct, _⟩ | ⟨.H_fb, _⟩ | ⟨.H_pk, _⟩ | ⟨.H_KDF, _⟩ =>
+    False.elim (d.ne (by rw [hq]; rfl))
 
-/-- **Computable Game 2 → 3 KDF-query extractor.** Whenever a fixed-table run distinguishes
-`O` from `reprogramKdf O ecdhSS epk ssStar kStar`, returns an explicit `Game23KdfBreak`
-witnessing that `H_KDF` was queried at `(ecdhSS, epk, ssStar)`. -/
+/-- **Computable Game 2 → 3 KDF-query extractor.** Extracts a `Game23KdfBreak` when a
+fixed-table run distinguishes `O` from `reprogramKdf O ecdhSS epk ssStar kStar`. -/
 def game23KdfExtractor {T : XiphosTypes} {α : Type*}
     (A : MultiOracleComp (xiphosOracleSpec T) α) (O : (xiphosOracleSpec T).Tables)
     (ecdhSS : T.ClassicalSS) (epk : T.Epk) (ssStar : T.SharedSecret) (kStar : T.AeadKey)
@@ -202,17 +151,10 @@ def game23KdfExtractor {T : XiphosTypes} {α : Type*}
   match hq : d.q with
   | ⟨.H_KDF, (ec, ep, ss)⟩ =>
     if hx : ec = ecdhSS ∧ ep = epk ∧ ss = ssStar then
-      { ss := ss
-        eq := hx.2.2
-        mem := by rw [← hx.1, ← hx.2.1, ← hq]; exact d.mem }
-    else
-      False.elim (d.ne (by rw [hq]; simp [reprogramKdf, hx]))
-  | ⟨.H_div, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_ct, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_ss, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_fb, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_pk, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
-  | ⟨.H_FO, _⟩ => False.elim (d.ne (by rw [hq]; rfl))
+      ⟨ss, hx.2.2, by rw [← hx.1, ← hx.2.1, ← hq]; exact d.mem⟩
+    else False.elim (d.ne (by rw [hq]; simp [reprogramKdf, hx]))
+  | ⟨.H_div, _⟩ | ⟨.H_ct, _⟩ | ⟨.H_ss, _⟩ | ⟨.H_fb, _⟩ | ⟨.H_pk, _⟩ | ⟨.H_FO, _⟩ =>
+    False.elim (d.ne (by rw [hq]; rfl))
 
 /-- Computably extract every candidate message `m : T.Msg` queried to `H_FO` or `H_ss` from a
 list of random-oracle queries. -/
@@ -230,24 +172,6 @@ def game23ExtractKdfSeeds {T : XiphosTypes}
   queries.filterMap fun
     | ⟨.H_KDF, (_, _, ss)⟩ => some ss
     | _ => none
-
-/-- Any `Game23Break` guarantees `mStar` appears in `game23ExtractMessages queries`. -/
-theorem mem_game23ExtractMessages_of_break {T : XiphosTypes} {mStar : T.Msg}
-    {pkhStar : T.PkHash} {cthStar : T.CtHash} {queries : List (xiphosOracleSpec T).Query}
-    (b : Game23Break T mStar pkhStar cthStar queries) :
-    mStar ∈ game23ExtractMessages queries := by
-  rw [game23ExtractMessages, List.mem_filterMap]
-  rcases b.hit with ⟨_, hmem⟩ | ⟨_, hmem⟩
-  · exact ⟨⟨.H_FO, (b.msg, pkhStar)⟩, hmem, by simp [b.eq]⟩
-  · exact ⟨⟨.H_ss, (b.msg, cthStar)⟩, hmem, by simp [b.eq]⟩
-
-/-- Any `Game23KdfBreak` guarantees `ssStar` appears in `game23ExtractKdfSeeds queries`. -/
-theorem mem_game23ExtractKdfSeeds_of_break {T : XiphosTypes} {ecdhSS : T.ClassicalSS}
-    {epk : T.Epk} {ssStar : T.SharedSecret} {queries : List (xiphosOracleSpec T).Query}
-    (b : Game23KdfBreak T ecdhSS epk ssStar queries) :
-    ssStar ∈ game23ExtractKdfSeeds queries := by
-  rw [game23ExtractKdfSeeds, List.mem_filterMap]
-  exact ⟨⟨.H_KDF, (ecdhSS, epk, b.ss)⟩, b.mem, by simp [b.eq]⟩
 
 /-- The number of candidate messages extracted from `log.keys` is at most
 `log.count .H_FO + log.count .H_ss`. -/
@@ -284,11 +208,6 @@ section RunRandomLemmas
 variable {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
   [∀ i, DecidableEq (spec.domain i)] [∀ i, Fintype (spec.range i)]
   [∀ i, Nonempty (spec.range i)]
-
-/-- Entries already in the initial log remain in every final log in the support of `runRandom`. -/
-theorem mem_log_of_mem_support_runRandom {α : Type*} {A : MultiOracleComp spec α}
-    {log log' : spec.Log} {a : α} (h : (a, log') ∈ (A.runRandom log).support) :
-    ∀ e ∈ log, e ∈ log' := fun _ he => runRandom_log_subset h he
 
 /-- A run with budget `q` increases `log.count i` by at most `q i` on every support outcome. -/
 theorem log_count_le_of_mem_support_runRandom {α : Type*} {A : MultiOracleComp spec α}
@@ -563,20 +482,34 @@ noncomputable def game23OwCpaAdversary
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- **Game 2 → Game 3 (ROM decoupling of `r*`, `ss*`, and `k*`).** For each challenge bit `b`,
-decoupling `r* = H_FO(m*, pkh*)`, `ss* = H_ss(m*, cth*)`, and `k* = H_KDF(ecdhSS*, epk*, ss*)`
-from the random oracles changes the adversary's output distribution by at most:
-1. the `M`-key list-OW-CPA probability of `game23OwCpaAdversary` (at most `q_FO + q_ss` guesses,
-   with zero factor-of-`M` loss via `mKey_listOwCpa_prob_le`), plus
-2. `q_KDF / |SharedSecret|` for hitting the decoupled shared secret `ss*` at `H_KDF`.
-
-Stepped through in the body. -/
+/-- **Game 2 → Game 3 (ROM decoupling of `r*`, `ss*`, and `k*`).** For each bit `b`, decoupling
+`r*`, `ss*`, and `k*` changes the output distribution by at most the `M`-key list-OW-CPA
+probability of `game23OwCpaAdversary` plus `q_KDF / |SharedSecret|`. -/
 theorem game23_hop_prob_le
     (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) :
     pmfDist (game2Dist cfg A b) (game3Dist cfg A b) ≤
       (mKeyListOwCpaGame cfg.pke (game23OwCpaAdversary cfg A b)) true +
       (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
+  have hreprog_hit {β : Type} [DecidableEq β] (comp : MultiOracleComp (xiphosOracleSpec T) Bool)
+      (S : Set (xiphosOracleSpec T).Query) (log₁ log₂ : (xiphosOracleSpec T).Log)
+      (x : β) (extract : List (xiphosOracleSpec T).Query → List β)
+      (hagree : ∀ q, q ∉ S → log₁.dlookup q = log₂.dlookup q)
+      (hdisj : ∀ e ∈ log₂, e.1 ∉ S)
+      (hhit : ∀ e ∈ S, ∀ keys, e ∈ keys → x ∈ extract keys) :
+      pmfDist ((comp.runRandom log₁).map Prod.fst) ((comp.runRandom log₂).map Prod.fst) ≤
+        ((comp.runRandom log₂).map fun y => decide (x ∈ extract y.2.keys)) true := by
+    refine (runRandom_reprogram_dist_le comp S log₁ log₂ hagree hdisj).trans ?_
+    rw [PMF.toOuterMeasure_apply, PMF.map_apply]
+    refine ENNReal.tsum_le_tsum fun y => ?_
+    classical
+    rw [Set.indicator_apply]
+    split_ifs with hy hmem
+    · exact le_rfl
+    · obtain ⟨e, he, hS⟩ := hy
+      exact absurd (by simp [hhit e.1 hS y.2.keys (List.mem_keys_of_mem he)]) hmem
+    · exact zero_le
+    · exact le_rfl
   have h2a :
       pmfDist (game2Dist cfg A b) (game25Dist cfg A b) ≤
         (mKeyListOwCpaGame cfg.pke (game23OwCpaAdversary cfg A b)) true := by
@@ -588,61 +521,57 @@ theorem game23_hop_prob_le
           (((A.run view).runRandom (cfg.game2Log inst ctRaw pkhStar cthStar mStar rStar ssStar kStar)).map Prod.fst)
           (((A.run view).runRandom (cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar)).map Prod.fst) ≤
           (((A.run view).runRandom (cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar)).map
-            fun y => decide (mStar ∈ game23ExtractMessages y.2.keys)) true := by
-      dsimp only
-      set ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
-      set view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-      set log25 := cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar
-      let S : Set (xiphosOracleSpec T).Query :=
-        {⟨.H_FO, (mStar, pkhStar)⟩, ⟨.H_ss, (mStar, cthStar)⟩}
-      refine (runRandom_reprogram_dist_le (A.run view) S
-        (cfg.game2Log inst ctRaw pkhStar cthStar mStar rStar ssStar kStar) log25
+            fun y => decide (mStar ∈ game23ExtractMessages y.2.keys)) true :=
+      hreprog_hit _ {⟨.H_FO, (mStar, pkhStar)⟩, ⟨.H_ss, (mStar, cthStar)⟩} _ _ mStar
+        game23ExtractMessages
         (fun q hq => by
           simp only [Game234Config.game2Log]
-          rw [List.dlookup_cons_ne _ _ (fun h => hq (by simp [S, h])),
-              List.dlookup_cons_ne _ _ (fun h => hq (by simp [S, h]))])
+          rw [List.dlookup_cons_ne _ _ (fun h => hq (by simp [h])),
+              List.dlookup_cons_ne _ _ (fun h => hq (by simp [h]))])
         (fun e he hS => by
-          simp only [log25, Game234Config.game25Log, Game234Config.pubLog, List.mem_cons,
+          simp only [Game234Config.game25Log, Game234Config.pubLog, List.mem_cons,
             List.not_mem_nil, or_false] at he
-          rcases he with rfl | rfl | rfl <;> rcases hS with h | h <;> cases h)).trans ?_
-      rw [PMF.toOuterMeasure_apply, PMF.map_apply]
-      refine ENNReal.tsum_le_tsum fun y => ?_
-      rw [Set.indicator_apply]
-      split_ifs with hy hmem
-      · exact le_rfl
-      · exfalso; apply hmem
-        obtain ⟨e, he, hS⟩ := hy
-        have hmem' : mStar ∈ game23ExtractMessages y.2.keys := by
-          rw [game23ExtractMessages, List.mem_filterMap]
-          rcases hS with h | h
-          · exact ⟨⟨.H_FO, (mStar, pkhStar)⟩, h ▸ List.mem_keys_of_mem he, rfl⟩
-          · exact ⟨⟨.H_ss, (mStar, cthStar)⟩, h ▸ List.mem_keys_of_mem he, rfl⟩
-        simp [hmem']
-      · exact zero_le
-      · exact le_rfl
+          rcases he with rfl | rfl | rfl <;> rcases hS with h | h <;> cases h)
+        (fun e hS keys hm => List.mem_filterMap.mpr <| hS.elim
+          (fun h => ⟨e, hm, by rw [h]⟩) (fun h => ⟨e, hm, by rw [h]⟩))
     unfold game2Dist game25Dist mKeyListOwCpaGame game23OwCpaAdversary
-    refine (pmfDist_bind_le _ _ _ _ fun inst =>
-      pmfDist_bind_le _ _ _ _ fun mStar =>
-      pmfDist_bind_le _ _ _ _ fun rStar =>
-      pmfDist_bind_le _ _ _ _ fun pkhStar =>
-      pmfDist_bind_le _ _ _ _ fun cthStar =>
-      pmfDist_bind_le _ _ _ _ fun ssStar =>
-      pmfDist_bind_le _ _ _ _ fun kStar =>
-        hstep inst mStar rStar pkhStar cthStar ssStar kStar).trans ?_
-    simp only [PMF.bind_apply, PMF.map_bind, PMF.map_comp, Function.comp_def, le_rfl]
+    refine (pmfDist_bind_le _ _ _ _ fun inst => pmfDist_bind_le _ _ _ _ fun mStar =>
+      pmfDist_bind_le _ _ _ _ fun rStar => pmfDist_bind_le _ _ _ _ fun pkhStar =>
+      pmfDist_bind_le _ _ _ _ fun cthStar => pmfDist_bind_le _ _ _ _ fun ssStar =>
+      pmfDist_bind_le _ _ _ _ fun kStar => hstep inst mStar rStar pkhStar cthStar ssStar kStar
+      ).trans (le_of_eq <| by simp only [PMF.bind_apply, PMF.map_bind, PMF.map_comp, Function.comp_def])
   have h2b :
       pmfDist (game25Dist cfg A b) (game3Dist cfg A b) ≤
         (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
+    have h25_comm :
+        game25Dist cfg A b =
+          (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
+            (uniform T.Msg).bind fun mStar => cfg.pke.encSecretDist.bind fun rStar =>
+              let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+              (uniform T.PkHash).bind fun pkhStar => (uniform T.CtHash).bind fun cthStar =>
+                (uniform T.AeadKey).bind fun kStar => (uniform T.SharedSecret).bind fun ssStar =>
+                  ((A.run (cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b)))).runRandom
+                    (cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar)).map Prod.fst := by
+      unfold game25Dist; simp_rw [PMF.bind_comm (uniform T.SharedSecret) (uniform T.AeadKey)]
+    have h3_pad :
+        game3Dist cfg A b =
+          (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
+            (uniform T.Msg).bind fun mStar => cfg.pke.encSecretDist.bind fun rStar =>
+              let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+              (uniform T.PkHash).bind fun pkhStar => (uniform T.CtHash).bind fun cthStar =>
+                (uniform T.AeadKey).bind fun kStar => (uniform T.SharedSecret).bind fun _ =>
+                  ((A.run (cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b)))).runRandom
+                    (cfg.pubLog inst ctRaw pkhStar cthStar)).map Prod.fst := by
+      unfold game3Dist; simp_rw [PMF.bind_const (uniform T.SharedSecret)]
     have hstep (inst : MLWRInstance Matrix Sample M) (mStar : T.Msg) (rStar : T.FoRand)
         (pkhStar : T.PkHash) (cthStar : T.CtHash) (kStar : T.AeadKey) :
         let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
         let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-        let log3 := cfg.pubLog inst ctRaw pkhStar cthStar
         pmfDist
           ((uniform T.SharedSecret).bind fun ssStar =>
             ((A.run view).runRandom (cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar)).map Prod.fst)
           ((uniform T.SharedSecret).bind fun _ =>
-            ((A.run view).runRandom log3).map Prod.fst) ≤
+            ((A.run view).runRandom (cfg.pubLog inst ctRaw pkhStar cthStar)).map Prod.fst) ≤
           (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
       dsimp only
       set ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
@@ -651,91 +580,34 @@ theorem game23_hop_prob_le
       set μ := (A.run view).runRandom log3
       refine (pmfDist_bind_le (uniform T.SharedSecret) _ _
         (fun ssStar => (μ.map fun y => decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) true)
-        fun ssStar => ?_).trans ?_
-      · let S : Set (xiphosOracleSpec T).Query :=
-          {⟨.H_KDF, (cfg.challengeEcdhSS, cfg.epkStar, ssStar)⟩}
-        refine (runRandom_reprogram_dist_le (A.run view) S _ log3
-          (fun q hq => List.dlookup_cons_ne _ _ (fun h => hq (by simp [S, h])))
+        fun ssStar => hreprog_hit _ {⟨.H_KDF, (cfg.challengeEcdhSS, cfg.epkStar, ssStar)⟩} _ log3
+          ssStar game23ExtractKdfSeeds
+          (fun q hq => List.dlookup_cons_ne _ _ (fun h => hq (by simp [h])))
           (fun e he hS => by
             simp only [log3, Game234Config.pubLog, List.mem_cons, List.not_mem_nil, or_false] at he
-            rcases he with rfl | rfl <;> cases hS)).trans ?_
-        rw [PMF.toOuterMeasure_apply, PMF.map_apply]
-        refine ENNReal.tsum_le_tsum fun y => ?_
-        rw [Set.indicator_apply]
-        split_ifs with hy hmem
-        · exact le_rfl
-        · exfalso; apply hmem
-          obtain ⟨e, he, hS⟩ := hy
-          have hmem' : ssStar ∈ game23ExtractKdfSeeds y.2.keys := by
-            rw [game23ExtractKdfSeeds, List.mem_filterMap]
-            exact ⟨⟨.H_KDF, (cfg.challengeEcdhSS, cfg.epkStar, ssStar)⟩,
-              (Set.mem_singleton_iff.mp hS) ▸ List.mem_keys_of_mem he, rfl⟩
-          simp [hmem']
-        · exact zero_le
-        · exact le_rfl
-      · rw [← PMF.bind_apply,
-          show ((uniform T.SharedSecret).bind fun ssStar =>
-                μ.map fun y => decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) =
-              (μ.bind fun y =>
-                (uniform T.SharedSecret).map fun ssStar =>
-                  decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) from by
-            simp only [PMF.map]; exact PMF.bind_comm _ _ _]
-        refine pmf_bind_true_le μ _ _ fun ⟨out, log'⟩ hsupp => ?_
-        have hcnt := log_count_le_of_mem_support_runRandom (A.queryBound view) hsupp .H_KDF
-        rw [show log3.count .H_KDF = 0 by simp [log3, Game234Config.pubLog, OracleSpec.Log.count],
-          zero_add] at hcnt
-        exact (uniform_mem_list_le _).trans
-          (ENNReal.div_le_div_right (by exact_mod_cast (game23ExtractKdfSeeds_length_le log').trans hcnt) _)
-    have h25_comm :
-        game25Dist cfg A b =
-          (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
-            (uniform T.Msg).bind fun mStar =>
-              cfg.pke.encSecretDist.bind fun rStar =>
-                let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
-                (uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.CtHash).bind fun cthStar =>
-                    (uniform T.AeadKey).bind fun kStar =>
-                      (uniform T.SharedSecret).bind fun ssStar =>
-                        let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                        let log := cfg.game25Log inst ctRaw pkhStar cthStar ssStar kStar
-                        ((A.run view).runRandom log).map Prod.fst := by
-      unfold game25Dist
-      refine congrArg ((mlwrRealDist cfg.pke.keyCfg M).bind ·) (funext fun inst =>
-        congrArg ((uniform T.Msg).bind ·) (funext fun mStar =>
-          congrArg (cfg.pke.encSecretDist.bind ·) (funext fun rStar =>
-            congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar =>
-              congrArg ((uniform T.CtHash).bind ·) (funext fun cthStar =>
-                PMF.bind_comm (uniform T.SharedSecret) (uniform T.AeadKey) _)))))
-    have h3_pad :
-        game3Dist cfg A b =
-          (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
-            (uniform T.Msg).bind fun mStar =>
-              cfg.pke.encSecretDist.bind fun rStar =>
-                let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
-                (uniform T.PkHash).bind fun pkhStar =>
-                  (uniform T.CtHash).bind fun cthStar =>
-                    (uniform T.AeadKey).bind fun kStar =>
-                      (uniform T.SharedSecret).bind fun _ =>
-                        let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-                        let log := cfg.pubLog inst ctRaw pkhStar cthStar
-                        ((A.run view).runRandom log).map Prod.fst := by
-      unfold game3Dist
-      refine congrArg ((mlwrRealDist cfg.pke.keyCfg M).bind ·) (funext fun inst =>
-        congrArg ((uniform T.Msg).bind ·) (funext fun mStar =>
-          congrArg (cfg.pke.encSecretDist.bind ·) (funext fun rStar =>
-            congrArg ((uniform T.PkHash).bind ·) (funext fun pkhStar =>
-              congrArg ((uniform T.CtHash).bind ·) (funext fun cthStar =>
-                congrArg ((uniform T.AeadKey).bind ·) (funext fun kStar => by
-                  ext x; rw [PMF.bind_apply, ENNReal.tsum_mul_right, (uniform T.SharedSecret).tsum_coe, one_mul]))))))
+            rcases he with rfl | rfl <;> cases hS)
+          (fun e hS keys hm => List.mem_filterMap.mpr ⟨e, hm, by rw [Set.mem_singleton_iff.mp hS]⟩)
+        ).trans ?_
+      rw [← PMF.bind_apply,
+        show ((uniform T.SharedSecret).bind fun ssStar =>
+              μ.map fun y => decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) =
+            (μ.bind fun y => (uniform T.SharedSecret).map fun ssStar =>
+              decide (ssStar ∈ game23ExtractKdfSeeds y.2.keys)) from by
+          simp only [PMF.map]; exact PMF.bind_comm _ _ _]
+      refine pmf_bind_true_le μ _ _ fun ⟨_, log'⟩ hsupp => ?_
+      have hcnt := log_count_le_of_mem_support_runRandom (A.queryBound view) hsupp .H_KDF
+      rw [show log3.count .H_KDF = 0 by simp [log3, Game234Config.pubLog, OracleSpec.Log.count],
+        zero_add] at hcnt
+      exact (uniform_mem_list_le _).trans
+        (ENNReal.div_le_div_right (by exact_mod_cast (game23ExtractKdfSeeds_length_le log').trans hcnt) _)
     rw [h25_comm, h3_pad]
-    refine (pmfDist_bind_le _ _ _ _ fun inst =>
+    exact (pmfDist_bind_le _ _ _ _ fun inst =>
       pmfDist_bind_le _ _ _ _ fun mStar =>
       pmfDist_bind_le _ _ _ _ fun rStar =>
       pmfDist_bind_le _ _ _ _ fun pkhStar =>
       pmfDist_bind_le _ _ _ _ fun cthStar =>
       pmfDist_bind_le _ _ _ _ fun kStar =>
-        hstep inst mStar rStar pkhStar cthStar kStar).trans ?_
-    simp only [pmf_tsum_mul_const, le_rfl]
+        hstep inst mStar rStar pkhStar cthStar kStar).trans_eq (by simp only [pmf_tsum_mul_const])
   exact (pmfDist_triangle _ (game25Dist cfg A b) _).trans (add_le_add h2a h2b)
 
 /-! ## Game 3 → Game 4 (one-shot tight MLWR) and Game 4 → AEAD IND-CPA -/
@@ -921,28 +793,18 @@ theorem game24_combined_prob_le
     (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A false)) _)
   have h23_1 := (game23_hop_prob_le cfg A true).trans
     (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A true)) _)
-  have hchain :
-      pmfDist (game2Dist cfg A false) (game2Dist cfg A true) ≤
-        pmfDist (game2Dist cfg A false) (game3Dist cfg A false) +
-        pmfDist (game3Dist cfg A false) (game4Dist cfg A false) +
-        pmfDist (game4Dist cfg A false) (game4Dist cfg A true) +
-        pmfDist (game3Dist cfg A true) (game4Dist cfg A true) +
-        pmfDist (game2Dist cfg A true) (game3Dist cfg A true) := by
-    have h1 := pmfDist_triangle (game2Dist cfg A false) (game3Dist cfg A false) (game2Dist cfg A true)
-    have h2 := pmfDist_triangle (game3Dist cfg A false) (game4Dist cfg A false) (game2Dist cfg A true)
-    have h3 := pmfDist_triangle (game4Dist cfg A false) (game4Dist cfg A true) (game2Dist cfg A true)
-    have h4 := pmfDist_triangle (game4Dist cfg A true) (game3Dist cfg A true) (game2Dist cfg A true)
-    rw [pmfDist_symm (game4Dist cfg A true) (game3Dist cfg A true),
-        pmfDist_symm (game3Dist cfg A true) (game2Dist cfg A true)] at h4
-    calc pmfDist (game2Dist cfg A false) (game2Dist cfg A true)
-        ≤ _ + _ := h1
-      _ ≤ _ + (_ + _) := by gcongr
-      _ ≤ _ + (_ + (_ + _)) := by gcongr
-      _ ≤ _ + (_ + (_ + (_ + _))) := by gcongr
-      _ = _ := by ac_rfl
-  refine hchain.trans <|
-    (add_le_add (add_le_add (add_le_add (add_le_add h23_0 (game34_hop_prob_le cfg A false))
-      (game4_aead_indCpa_prob_le cfg A)) (game34_hop_prob_le cfg A true)) h23_1).trans_eq ?_
+  have h1 := pmfDist_triangle (game2Dist cfg A false) (game3Dist cfg A false) (game2Dist cfg A true)
+  have h2 := pmfDist_triangle (game3Dist cfg A false) (game4Dist cfg A false) (game2Dist cfg A true)
+  have h3 := pmfDist_triangle (game4Dist cfg A false) (game4Dist cfg A true) (game2Dist cfg A true)
+  have h4 := pmfDist_triangle (game4Dist cfg A true) (game3Dist cfg A true) (game2Dist cfg A true)
+  rw [pmfDist_symm (game4Dist cfg A true) (game3Dist cfg A true),
+      pmfDist_symm (game3Dist cfg A true) (game2Dist cfg A true)] at h4
+  have hchain := h1.trans <| add_le_add_right
+    (h2.trans <| add_le_add_right (h3.trans <| add_le_add_right h4 _) _) _
+  refine hchain.trans ?_
+  refine (add_le_add h23_0 (add_le_add (game34_hop_prob_le cfg A false)
+    (add_le_add (game4_aead_indCpa_prob_le cfg A)
+      (add_le_add (game34_hop_prob_le cfg A true) h23_1)))).trans_eq ?_
   simp only [game23OwCpaAdversary, two_mul, ENNReal.add_div]; ac_rfl
 
 /-- **Tight Games 2 → 3 → AEAD IND-CPA bound.** Since `k*` is already independent uniform in

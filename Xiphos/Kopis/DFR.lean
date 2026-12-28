@@ -22,30 +22,10 @@ public import Xiphos.Params
 # Kopis decryption failure rate (DFR) via discrete Chernoff bounds
 
 Proves machine-checked DFR upper bounds for Kopis-768 (`≤ 2 ^ (-131)`) and Kopis-1024
-(`≤ 2 ^ (-159)`) under the standard independent-uniform rounding-error model matching
-`Xiphos.Kopis.PKE` and `Xiphos.Kopis.Ring`:
-
-* **Markov & Chernoff inequalities** (`markov_prob_le`, `chernoff_mgf_*`, `chernoff_zpow_*`,
-  `real_exp_le_taylor_of_abs_le_one`) proved from first principles for finite-support `PMF`s.
-* **Exact Kopis noise model** (`roundErrRpVal`, `roundErrRtVal`, `prodTermVal`,
-  `kopisInnerTerms`, `kopisCoeffNoiseQ`, `kopisNoiseQExceeds`, `prodTerm_mgf_neg`,
-  `pkeDecrypt_eq_of_not_kopisNoiseQExceeds`).
-* **Single-coefficient and 256-coefficient union-bound DFR theorems**:
-  `kopis768_single_coeff_dfr_error_bound` (`2 ^ (-139)`), `kopis768_cbd_dfr_error_bound`
-  (`2 ^ (-131)`), `kopis1024_single_coeff_dfr_error_bound` (`2 ^ (-167)`), and
-  `kopis1024_cbd_dfr_error_bound` (`2 ^ (-159)`).
-* **PKE and capstone bridges** connecting the Chernoff DFR bounds to `pkeDecrypt` failure
-  probabilities, the classical-ROM formulas in `Xiphos.Capstones`, and the naive-QROM HHK17 cliff.
-
-## Modeling assumptions
-
-Following Saber (D'Anvers–Karmakar–Sinha Roy–Vercauteren,
-<a href="https://eprint.iacr.org/2018/230">SABER</a>) and Kopis (Basso–Rosenberg,
-<a href="https://eprint.iacr.org/2026/2268">Kopis: A KEM for Obfuscation</a>), the rounding errors
-`e_b, e_{b'}, e_cm` are modeled as mutually independent uniform integers over their exact
-`Ring.lean` ranges `[-3, 4]` and `[-2^(shiftPT - 1), 2^(shiftPT - 1))`, independent of
-`s, s' ~ CBD_μ`. Exact discrete convolution yields `2 ^ (-136)` / `2 ^ (-165)`; Chernoff drops
-the Gaussian tail prefactor `1 / (t * √(2π))`, proving `2 ^ (-131)` / `2 ^ (-159)` here.
+(`≤ 2 ^ (-159)`) under the independent-uniform rounding-error model matching `Xiphos.Kopis.PKE`
+and `Xiphos.Kopis.Ring` (Saber, <https://eprint.iacr.org/2018/230>; Kopis,
+<https://eprint.iacr.org/2026/2268>). Includes Markov/Chernoff inequalities, exact rational MGF
+evaluation, 256-coordinate union bounds, and ROM/HHK17 capstone bridges.
 -/
 
 namespace Xiphos.Kopis
@@ -55,61 +35,50 @@ open scoped BigOperators ENNReal
 
 /-! ## Finite-support probability, expectation, Markov, and Chernoff inequalities -/
 
-/-- Real-valued probability of `E` under a finite-support `PMF μ`. -/
-noncomputable def pmfProb {Ω : Type*} [Fintype Ω] (μ : PMF Ω) (E : Ω → Prop) [DecidablePred E] :
-    ℝ := ∑ ω : Ω, if E ω then (μ ω).toReal else 0
-
-/-- Real-valued expectation of `X : Ω → ℝ` under a finite-support `PMF μ`. -/
-noncomputable def pmfExpect {Ω : Type*} [Fintype Ω] (μ : PMF Ω) (X : Ω → ℝ) : ℝ :=
-  ∑ ω : Ω, (μ ω).toReal * X ω
-
 private theorem pmf_apply_ne_top {Ω : Type*} (μ : PMF Ω) (ω : Ω) : μ ω ≠ ⊤ :=
   ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one μ ω)
+private theorem ofReal_inv_two_pow (k : ℕ) : ENNReal.ofReal ((2 ^ k : ℝ)⁻¹) = ((2 : ℝ≥0∞) ^ k)⁻¹ := by
+  rw [ENNReal.ofReal_inv_of_pos (by positivity), ENNReal.ofReal_pow (by positivity), ENNReal.ofReal_ofNat]
 
-private theorem ofReal_inv_two_pow (k : ℕ) :
-    ENNReal.ofReal ((2 ^ k : ℝ)⁻¹) = ((2 : ℝ≥0∞) ^ k)⁻¹ := by
-  rw [ENNReal.ofReal_inv_of_pos (by positivity), ENNReal.ofReal_pow (by positivity),
-    ENNReal.ofReal_ofNat]
+section FiniteProb
+variable {Ω : Type*} [Fintype Ω] (μ : PMF Ω)
+
+/-- Real-valued probability of `E` under a finite-support `PMF μ`. -/
+noncomputable def pmfProb (E : Ω → Prop) [DecidablePred E] : ℝ :=
+  ∑ ω : Ω, if E ω then (μ ω).toReal else 0
+/-- Real-valued expectation of `X : Ω → ℝ` under a finite-support `PMF μ`. -/
+noncomputable def pmfExpect (X : Ω → ℝ) : ℝ := ∑ ω : Ω, (μ ω).toReal * X ω
 
 /-- Finite-support event probability `pmfProb μ E` is non-negative. -/
-theorem pmfProb_nonneg {Ω : Type*} [Fintype Ω] (μ : PMF Ω) (E : Ω → Prop) [DecidablePred E] :
-    0 ≤ pmfProb μ E :=
+theorem pmfProb_nonneg (E : Ω → Prop) [DecidablePred E] : 0 ≤ pmfProb μ E :=
   Finset.sum_nonneg fun _ _ => by split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
 
 /-- `pmfProb μ E` equals `(μ.toOuterMeasure {ω | E ω}).toReal`. -/
-theorem pmfProb_eq_toOuterMeasure_toReal {Ω : Type*} [Fintype Ω] (μ : PMF Ω)
-    (E : Ω → Prop) [DecidablePred E] :
+theorem pmfProb_eq_toOuterMeasure_toReal (E : Ω → Prop) [DecidablePred E] :
     pmfProb μ E = (μ.toOuterMeasure {ω | E ω}).toReal := by
   rw [PMF.toOuterMeasure_apply, tsum_fintype, ENNReal.toReal_sum fun ω _ => by
     by_cases h : ω ∈ ({ω | E ω} : Set Ω)
     · simpa [Set.indicator_of_mem h] using pmf_apply_ne_top μ ω
     · simp [Set.indicator_of_notMem h]]
-  refine Finset.sum_congr rfl fun ω _ => ?_
-  by_cases h : E ω <;> simp [Set.indicator, h]
+  exact Finset.sum_congr rfl fun ω _ => by by_cases h : E ω <;> simp [Set.indicator, h]
 
 /-- Lift `pmfProb μ E ≤ ε` to `μ.toOuterMeasure {ω | E ω} ≤ ENNReal.ofReal ε`. -/
-theorem toOuterMeasure_le_of_pmfProb_le {Ω : Type*} [Fintype Ω] (μ : PMF Ω)
-    (E : Ω → Prop) [DecidablePred E] {ε : ℝ} (h : pmfProb μ E ≤ ε) :
-    μ.toOuterMeasure {ω | E ω} ≤ ENNReal.ofReal ε := by
+theorem toOuterMeasure_le_of_pmfProb_le (E : Ω → Prop) [DecidablePred E] {ε : ℝ}
+    (h : pmfProb μ E ≤ ε) : μ.toOuterMeasure {ω | E ω} ≤ ENNReal.ofReal ε := by
   have hfin : μ.toOuterMeasure {ω | E ω} ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top <|
     (μ.toOuterMeasure.mono (Set.subset_univ _)).trans_eq
-      (show μ.toOuterMeasure Set.univ = 1 by
-        rw [PMF.toOuterMeasure_apply, Set.indicator_univ]; exact μ.tsum_coe)
+      (show μ.toOuterMeasure Set.univ = 1 by rw [PMF.toOuterMeasure_apply, Set.indicator_univ]; exact μ.tsum_coe)
   rw [← ENNReal.ofReal_toReal hfin]
   exact ENNReal.ofReal_le_ofReal (pmfProb_eq_toOuterMeasure_toReal μ E ▸ h)
 
 /-- Pointwise implication between events preserves `pmfProb` order. -/
-theorem pmfProb_mono {Ω : Type*} [Fintype Ω] (μ : PMF Ω) {E₁ E₂ : Ω → Prop}
-    [DecidablePred E₁] [DecidablePred E₂] (h : ∀ ω, E₁ ω → E₂ ω) :
-    pmfProb μ E₁ ≤ pmfProb μ E₂ :=
+theorem pmfProb_mono {E₁ E₂ : Ω → Prop} [DecidablePred E₁] [DecidablePred E₂]
+    (h : ∀ ω, E₁ ω → E₂ ω) : pmfProb μ E₁ ≤ pmfProb μ E₂ :=
   Finset.sum_le_sum fun ω _ => by
-    by_cases h1 : E₁ ω
-    · simp [h1, h ω h1]
-    · split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
+    by_cases h1 : E₁ ω <;> [simp [h1, h ω h1]; (split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl])]
 
 /-- Two-event union bound: `Pr[E₁ ∨ E₂] ≤ Pr[E₁] + Pr[E₂]`. -/
-theorem pmfProb_or_le {Ω : Type*} [Fintype Ω] (μ : PMF Ω) (E₁ E₂ : Ω → Prop)
-    [DecidablePred E₁] [DecidablePred E₂] :
+theorem pmfProb_or_le (E₁ E₂ : Ω → Prop) [DecidablePred E₁] [DecidablePred E₂] :
     pmfProb μ (fun ω => E₁ ω ∨ E₂ ω) ≤ pmfProb μ E₁ + pmfProb μ E₂ := by
   unfold pmfProb; rw [← Finset.sum_add_distrib]
   refine Finset.sum_le_sum fun ω _ => ?_
@@ -117,35 +86,28 @@ theorem pmfProb_or_le {Ω : Type*} [Fintype Ω] (μ : PMF Ω) (E₁ E₂ : Ω �
   by_cases h1 : E₁ ω <;> by_cases h2 : E₂ ω <;> simp [h1, h2, this]
 
 /-- Finite union bound over `Fin n`: `Pr[∃ k, E k] ≤ ∑ k, Pr[E k]`. -/
-theorem pmfProb_exists_le_sum {Ω : Type*} [Fintype Ω] {n : ℕ} (μ : PMF Ω)
-    (E : Fin n → Ω → Prop) [∀ k, DecidablePred (E k)] :
+theorem pmfProb_exists_le_sum {n : ℕ} (E : Fin n → Ω → Prop) [∀ k, DecidablePred (E k)] :
     pmfProb μ (fun ω => ∃ k : Fin n, E k ω) ≤ ∑ k : Fin n, pmfProb μ (E k) := by
-  unfold pmfProb; rw [Finset.sum_comm]
-  refine Finset.sum_le_sum fun ω _ => ?_
+  unfold pmfProb; rw [Finset.sum_comm]; refine Finset.sum_le_sum fun ω _ => ?_
   by_cases hex : ∃ k : Fin n, E k ω
   · obtain ⟨k₀, hk₀⟩ := hex
-    have hpos : (if ∃ k : Fin n, E k ω then (μ ω).toReal else 0) = (μ ω).toReal :=
-      ite_eq_left_iff.mpr fun h => absurd ⟨k₀, hk₀⟩ h
-    rw [hpos]
-    calc (μ ω).toReal
-        = (if E k₀ ω then (μ ω).toReal else 0) :=
-          (ite_eq_left_iff.mpr fun h => absurd hk₀ h).symm
-      _ ≤ ∑ k : Fin n, (if E k ω then (μ ω).toReal else 0) :=
-          Finset.single_le_sum (f := fun k : Fin n => if E k ω then (μ ω).toReal else 0)
-            (fun _ _ => by split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl])
-            (Finset.mem_univ k₀)
+    rw [ite_eq_left_iff.mpr fun h => absurd ⟨k₀, hk₀⟩ h]
+    exact (ite_eq_left_iff.mpr fun h => absurd hk₀ h).symm.trans_le
+      (Finset.single_le_sum (f := fun k : Fin n => if E k ω then (μ ω).toReal else 0)
+        (fun _ _ => by split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]) (Finset.mem_univ k₀))
   · rw [ite_eq_right_iff.mpr fun h => absurd h hex]
     exact Finset.sum_nonneg fun _ _ => by split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
 
 /-- **Discrete Markov inequality:** `Pr[a ≤ X] ≤ E[X] / a` for `X ≥ 0` and `a > 0`. -/
-theorem markov_prob_le {Ω : Type*} [Fintype Ω] (μ : PMF Ω) (X : Ω → ℝ)
-    (hX : ∀ ω, 0 ≤ X ω) {a : ℝ} (ha : 0 < a) :
+theorem markov_prob_le (X : Ω → ℝ) (hX : ∀ ω, 0 ≤ X ω) {a : ℝ} (ha : 0 < a) :
     pmfProb μ (fun ω => a ≤ X ω) ≤ pmfExpect μ X / a := by
   rw [le_div_iff₀ ha]; unfold pmfProb pmfExpect; rw [Finset.sum_mul]
   refine Finset.sum_le_sum fun ω _ => ?_
-  by_cases h : a ≤ X ω
-  · simpa [h] using mul_le_mul_of_nonneg_left h ENNReal.toReal_nonneg
-  · simpa [h] using mul_nonneg ENNReal.toReal_nonneg (hX ω)
+  by_cases h : a ≤ X ω <;>
+    [simpa [h] using mul_le_mul_of_nonneg_left h ENNReal.toReal_nonneg;
+     simpa [h] using mul_nonneg ENNReal.toReal_nonneg (hX ω)]
+
+end FiniteProb
 
 /-- Independent product `PMF` over `Fin N`. -/
 noncomputable def piPMF {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)]
@@ -153,31 +115,25 @@ noncomputable def piPMF {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)]
   PMF.ofFintype (fun x => ∏ i : Fin N, D i (x i)) <| by
     rw [(Fintype.prod_sum (fun i a => D i a)).symm]
     simp [fun i => show ∑ a : α i, D i a = 1 by simpa only [tsum_fintype] using (D i).tsum_coe]
-
 /-- Pointwise evaluation of `piPMF`. -/
 theorem piPMF_apply {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)]
-    (D : ∀ i : Fin N, PMF (α i)) (x : ∀ i : Fin N, α i) :
-    piPMF D x = ∏ i : Fin N, D i (x i) := rfl
+    (D : ∀ i : Fin N, PMF (α i)) (x : ∀ i : Fin N, α i) : piPMF D x = ∏ i : Fin N, D i (x i) := rfl
 
 /-- Independent pair product `PMF` on `α × β`. -/
-noncomputable def prodPMF {α β : Type*} [Fintype α] [Fintype β]
-    (μ : PMF α) (ν : PMF β) : PMF (α × β) :=
+noncomputable def prodPMF {α β : Type*} [Fintype α] [Fintype β] (μ : PMF α) (ν : PMF β) : PMF (α × β) :=
   PMF.ofFintype (fun p => μ p.1 * ν p.2) <| by
     rw [Fintype.sum_prod_type]; simp_rw [← Finset.mul_sum]
     simp [show ∑ b : β, ν b = 1 by simpa only [tsum_fintype] using ν.tsum_coe,
       show ∑ a : α, μ a = 1 by simpa only [tsum_fintype] using μ.tsum_coe]
-
 /-- Pointwise evaluation of `prodPMF`. -/
-theorem prodPMF_apply {α β : Type*} [Fintype α] [Fintype β]
-    (μ : PMF α) (ν : PMF β) (p : α × β) : prodPMF μ ν p = μ p.1 * ν p.2 := rfl
+theorem prodPMF_apply {α β : Type*} [Fintype α] [Fintype β] (μ : PMF α) (ν : PMF β) (p : α × β) :
+    prodPMF μ ν p = μ p.1 * ν p.2 := rfl
 
 /-- Expectation of a product of independent variables over `piPMF` factorizes. -/
 theorem pmfExpect_piPMF_prod {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)]
     (D : ∀ i : Fin N, PMF (α i)) (f : ∀ i : Fin N, α i → ℝ) :
-    pmfExpect (piPMF D) (fun x => ∏ i : Fin N, f i (x i)) =
-      ∏ i : Fin N, pmfExpect (D i) (f i) := by
-  unfold pmfExpect
-  simp_rw [piPMF_apply, ENNReal.toReal_prod, ← Finset.prod_mul_distrib]
+    pmfExpect (piPMF D) (fun x => ∏ i : Fin N, f i (x i)) = ∏ i : Fin N, pmfExpect (D i) (f i) := by
+  unfold pmfExpect; simp_rw [piPMF_apply, ENNReal.toReal_prod, ← Finset.prod_mul_distrib]
   exact (Fintype.prod_sum (fun i a => (D i a).toReal * f i a)).symm
 
 /-- Expectation of a product of two independent variables over `prodPMF` factorizes. -/
@@ -187,8 +143,7 @@ theorem pmfExpect_prodPMF_mul {α β : Type*} [Fintype α] [Fintype β]
   unfold pmfExpect; rw [Fintype.sum_prod_type]
   have hstep : ∀ a : α, ∑ b : β, (prodPMF μ ν (a, b)).toReal * (f a * g b) =
       ((μ a).toReal * f a) * ∑ b : β, (ν b).toReal * g b := fun a => by
-    rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun b _ => by rw [prodPMF_apply, ENNReal.toReal_mul]; ring
+    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun b _ => by rw [prodPMF_apply, ENNReal.toReal_mul]; ring
   simp_rw [hstep, ← Finset.sum_mul]
 
 /-- **MGF factorization under independence.** -/
@@ -199,68 +154,59 @@ theorem pmfExpect_piPMF_exp_sum {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype
   simp_rw [Finset.mul_sum, Real.exp_sum]
   exact pmfExpect_piPMF_prod D (fun i a => Real.exp (t * X i a))
 
-/-- Helper: `∏ i, E[exp(±t * X_i)]` bound from `chernoff_mgf_upper_prob_le`. -/
-private theorem chernoff_mgf_upper_aux {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)]
-    (D : ∀ i : Fin N, PMF (α i)) (X : ∀ i : Fin N, α i → ℝ) {t : ℝ} (ht : 0 < t) (T : ℝ) :
+section Chernoff
+variable {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)] (D : ∀ i : Fin N, PMF (α i))
+
+/-- **Discrete Chernoff upper-tail inequality.** -/
+theorem chernoff_mgf_upper_prob_le (X : ∀ i : Fin N, α i → ℝ) {t : ℝ} (ht : 0 < t) (T : ℝ) :
     pmfProb (piPMF D) (fun x => T ≤ ∑ i : Fin N, X i (x i)) ≤
       Real.exp (-t * T) * ∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (t * X i a)) := by
   have h1 := pmfProb_mono (piPMF D) (E₁ := fun x => T ≤ ∑ i : Fin N, X i (x i))
     (E₂ := fun x => Real.exp (t * T) ≤ Real.exp (t * ∑ i : Fin N, X i (x i)))
-    fun x hx => Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hx ht.le)
+    fun _ hx => Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hx ht.le)
   have h2 := markov_prob_le (piPMF D) (fun x => Real.exp (t * ∑ i : Fin N, X i (x i)))
     (fun _ => (Real.exp_pos _).le) (Real.exp_pos (t * T))
   rw [pmfExpect_piPMF_exp_sum] at h2
   exact h1.trans (h2.trans_eq (by rw [div_eq_mul_inv, mul_comm, ← Real.exp_neg, neg_mul]))
 
-/-- **Discrete Chernoff upper-tail inequality.** -/
-theorem chernoff_mgf_upper_prob_le {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)]
-    (D : ∀ i : Fin N, PMF (α i)) (X : ∀ i : Fin N, α i → ℝ) {t : ℝ} (ht : 0 < t) (T : ℝ) :
-    pmfProb (piPMF D) (fun x => T ≤ ∑ i : Fin N, X i (x i)) ≤
-      Real.exp (-t * T) * ∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (t * X i a)) :=
-  chernoff_mgf_upper_aux D X ht T
-
 /-- **Discrete Chernoff lower-tail inequality.** -/
-theorem chernoff_mgf_lower_prob_le {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)]
-    (D : ∀ i : Fin N, PMF (α i)) (X : ∀ i : Fin N, α i → ℝ) {t : ℝ} (ht : 0 < t) (T : ℝ) :
+theorem chernoff_mgf_lower_prob_le (X : ∀ i : Fin N, α i → ℝ) {t : ℝ} (ht : 0 < t) (T : ℝ) :
     pmfProb (piPMF D) (fun x => ∑ i : Fin N, X i (x i) ≤ -T) ≤
       Real.exp (-t * T) * ∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (-t * X i a)) := by
-  have h := (pmfProb_mono (piPMF D) (E₁ := fun x => ∑ i : Fin N, X i (x i) ≤ -T)
-    (E₂ := fun x => T ≤ ∑ i : Fin N, -(X i (x i)))
-    fun _ hx => by rw [Finset.sum_neg_distrib]; linarith).trans
-    (chernoff_mgf_upper_aux D (fun i a => -(X i a)) ht T)
-  simpa only [mul_neg, ← neg_mul] using h
+  simpa only [mul_neg, ← neg_mul] using
+    (pmfProb_mono (piPMF D) (E₁ := fun x => ∑ i : Fin N, X i (x i) ≤ -T)
+      (E₂ := fun x => T ≤ ∑ i : Fin N, -(X i (x i)))
+      fun _ hx => by rw [Finset.sum_neg_distrib]; linarith).trans
+      (chernoff_mgf_upper_prob_le D (fun i a => -(X i a)) ht T)
 
 /-- **Discrete Chernoff two-sided tail inequality.** -/
-theorem chernoff_mgf_two_sided_prob_le {N : ℕ} {α : Fin N → Type*} [∀ i, Fintype (α i)]
-    (D : ∀ i : Fin N, PMF (α i)) (X : ∀ i : Fin N, α i → ℝ)
-    {t : ℝ} (ht : 0 < t) (T : ℝ) :
+theorem chernoff_mgf_two_sided_prob_le (X : ∀ i : Fin N, α i → ℝ) {t : ℝ} (ht : 0 < t) (T : ℝ) :
     pmfProb (piPMF D) (fun x => T ≤ |∑ i : Fin N, X i (x i)|) ≤
       Real.exp (-t * T) *
         (∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (t * X i a)) +
-         ∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (-t * X i a))) := by
-  have h1 := (pmfProb_mono (piPMF D) (E₁ := fun x => T ≤ |∑ i : Fin N, X i (x i)|)
-    (E₂ := fun x => T ≤ ∑ i : Fin N, X i (x i) ∨ ∑ i : Fin N, X i (x i) ≤ -T)
-    fun x hx => by rcases le_abs.mp hx with h | h <;> [exact Or.inl h; exact Or.inr (by linarith)]).trans
-    (pmfProb_or_le (piPMF D) _ _)
-  exact h1.trans ((add_le_add (chernoff_mgf_upper_prob_le D X ht T)
-    (chernoff_mgf_lower_prob_le D X ht T)).trans_eq (by ring))
+         ∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (-t * X i a))) :=
+  ((pmfProb_mono (piPMF D) (E₁ := fun x => T ≤ |∑ i : Fin N, X i (x i)|)
+      (E₂ := fun x => T ≤ ∑ i : Fin N, X i (x i) ∨ ∑ i : Fin N, X i (x i) ≤ -T)
+      fun _ hx => by rcases le_abs.mp hx with h | h <;> [exact Or.inl h; exact Or.inr (by linarith)]).trans
+    (pmfProb_or_le (piPMF D) _ _)).trans
+    ((add_le_add (chernoff_mgf_upper_prob_le D X ht T) (chernoff_mgf_lower_prob_le D X ht T)).trans_eq (by ring))
+
+end Chernoff
+
+section ChernoffSumAdd
+variable {N : ℕ} {α : Fin N → Type*} {β : Type*} [∀ i, Fintype (α i)] [Fintype β]
+  (D : ∀ i : Fin N, PMF (α i)) (ν : PMF β)
 
 /-- **Chernoff upper-tail bound for `∑ X_i + Y` with independent `Y`.** -/
-theorem chernoff_mgf_sum_add_upper_prob_le {N : ℕ} {α : Fin N → Type*} {β : Type*}
-    [∀ i, Fintype (α i)] [Fintype β]
-    (D : ∀ i : Fin N, PMF (α i)) (ν : PMF β)
+theorem chernoff_mgf_sum_add_upper_prob_le
     (X : ∀ i : Fin N, α i → ℝ) (Y : β → ℝ) {t : ℝ} (ht : 0 < t) (T : ℝ) :
     pmfProb (prodPMF (piPMF D) ν) (fun p => T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2) ≤
-      Real.exp (-t * T) *
-        (∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (t * X i a))) *
+      Real.exp (-t * T) * (∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (t * X i a))) *
         pmfExpect ν (fun b => Real.exp (t * Y b)) := by
   have h1 := pmfProb_mono (prodPMF (piPMF D) ν)
     (E₁ := fun p => T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2)
-    (E₂ := fun p => Real.exp (t * T) ≤
-      Real.exp (t * ∑ i : Fin N, X i (p.1 i)) * Real.exp (t * Y p.2))
-    fun p hp => by
-      rw [← Real.exp_add, ← mul_add]
-      exact Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hp ht.le)
+    (E₂ := fun p => Real.exp (t * T) ≤ Real.exp (t * ∑ i : Fin N, X i (p.1 i)) * Real.exp (t * Y p.2))
+    fun _ hp => by rw [← Real.exp_add, ← mul_add]; exact Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hp ht.le)
   have h2 := markov_prob_le (prodPMF (piPMF D) ν)
     (fun p => Real.exp (t * ∑ i : Fin N, X i (p.1 i)) * Real.exp (t * Y p.2))
     (fun _ => by positivity) (Real.exp_pos (t * T))
@@ -269,67 +215,43 @@ theorem chernoff_mgf_sum_add_upper_prob_le {N : ℕ} {α : Fin N → Type*} {β 
   exact h1.trans (h2.trans_eq (by rw [div_eq_mul_inv, ← Real.exp_neg, neg_mul]; ring))
 
 /-- **Chernoff lower-tail bound for `∑ X_i + Y ≤ -T` with independent `Y`.** -/
-theorem chernoff_mgf_sum_add_lower_prob_le {N : ℕ} {α : Fin N → Type*} {β : Type*}
-    [∀ i, Fintype (α i)] [Fintype β]
-    (D : ∀ i : Fin N, PMF (α i)) (ν : PMF β)
+theorem chernoff_mgf_sum_add_lower_prob_le
     (X : ∀ i : Fin N, α i → ℝ) (Y : β → ℝ) {t : ℝ} (ht : 0 < t) (T : ℝ) :
     pmfProb (prodPMF (piPMF D) ν) (fun p => (∑ i : Fin N, X i (p.1 i)) + Y p.2 ≤ -T) ≤
-      Real.exp (-t * T) *
-        (∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (-t * X i a))) *
+      Real.exp (-t * T) * (∏ i : Fin N, pmfExpect (D i) (fun a => Real.exp (-t * X i a))) *
         pmfExpect ν (fun b => Real.exp (-t * Y b)) := by
-  have h1 := pmfProb_mono (prodPMF (piPMF D) ν)
+  have h2 := chernoff_mgf_sum_add_upper_prob_le D ν (fun i a => -(X i a)) (fun b => -(Y b)) ht T
+  simp_rw [show ∀ i a, Real.exp (t * -(X i a)) = Real.exp (-t * X i a) from fun _ _ => by congr 1; ring,
+    show ∀ b, Real.exp (t * -(Y b)) = Real.exp (-t * Y b) from fun _ => by congr 1; ring] at h2
+  exact (pmfProb_mono (prodPMF (piPMF D) ν)
     (E₁ := fun p => (∑ i : Fin N, X i (p.1 i)) + Y p.2 ≤ -T)
     (E₂ := fun p => T ≤ (∑ i : Fin N, -(X i (p.1 i))) + -(Y p.2))
-    fun p hp => by rw [Finset.sum_neg_distrib]; linarith
-  have h2 := chernoff_mgf_sum_add_upper_prob_le D ν (fun i a => -(X i a)) (fun b => -(Y b)) ht T
-  simp_rw [show ∀ i a, Real.exp (t * -(X i a)) = Real.exp (-t * X i a) from
-      fun _ _ => by congr 1; ring,
-    show ∀ b, Real.exp (t * -(Y b)) = Real.exp (-t * Y b) from fun _ => by congr 1; ring] at h2
-  exact h1.trans h2
+    fun _ hp => by rw [Finset.sum_neg_distrib]; linarith).trans h2
 
-private theorem exp_log_mul_intCast {r : ℝ} (hr : 0 < r) (k : ℤ) :
-    Real.exp (Real.log r * (k : ℝ)) = r ^ k := by
+private theorem exp_log_mul_intCast {r : ℝ} (hr : 0 < r) (k : ℤ) : Real.exp (Real.log r * (k : ℝ)) = r ^ k := by
   cases k with
-  | ofNat n =>
-    simp [mul_comm, Real.exp_nat_mul, Real.exp_log hr]
-  | negSucc n =>
-    rw [Int.cast_negSucc, mul_neg, Real.exp_neg, mul_comm, Real.exp_nat_mul, Real.exp_log hr,
-      zpow_negSucc]
+  | ofNat n => simp [mul_comm, Real.exp_nat_mul, Real.exp_log hr]
+  | negSucc n => rw [Int.cast_negSucc, mul_neg, Real.exp_neg, mul_comm, Real.exp_nat_mul, Real.exp_log hr, zpow_negSucc]
 
-/-- Generic rational-base integer Chernoff upper tail on `(X, Y)`. -/
-private theorem chernoff_zpow_sum_add_aux {N : ℕ} {α : Fin N → Type*} {β : Type*}
-    [∀ i, Fintype (α i)] [Fintype β]
-    (D : ∀ i : Fin N, PMF (α i)) (ν : PMF β)
+/-- **Rational-base integer Chernoff upper-tail bound** (`t = log r`, `r > 1`). -/
+theorem chernoff_zpow_sum_add_upper_prob_le
     (X : ∀ i : Fin N, α i → ℤ) (Y : β → ℤ) {r : ℝ} (hr : 1 < r) (T : ℤ) :
     pmfProb (prodPMF (piPMF D) ν) (fun p => T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2) ≤
       r ^ (-T) * (∏ i : Fin N, pmfExpect (D i) (fun a => r ^ (X i a))) *
         pmfExpect ν (fun b => r ^ (Y b)) := by
-  have hrpos : 0 < r := by linarith
-  have h1 := pmfProb_mono (prodPMF (piPMF D) ν)
-    (E₁ := fun p => T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2)
-    (E₂ := fun p => (T : ℝ) ≤ (∑ i : Fin N, (X i (p.1 i) : ℝ)) + (Y p.2 : ℝ))
-    fun _ hp => by exact_mod_cast hp
+  have hlog : ∀ k : ℤ, Real.exp (Real.log r * (k : ℝ)) = r ^ k := exp_log_mul_intCast (by linarith)
   have h2 := chernoff_mgf_sum_add_upper_prob_le D ν
     (fun i a => (X i a : ℝ)) (fun b => (Y b : ℝ)) (Real.log_pos hr) (T : ℝ)
-  have hlog : ∀ k : ℤ, Real.exp (Real.log r * (k : ℝ)) = r ^ k := exp_log_mul_intCast hrpos
-  have hneg : Real.exp (-Real.log r * (T : ℝ)) = r ^ (-T) := by
-    rw [show -Real.log r * (T : ℝ) = Real.log r * ((-T : ℤ) : ℝ) by push_cast; ring, hlog]
-  rw [hneg] at h2; simp_rw [hlog] at h2; exact h1.trans h2
-
-/-- **Rational-base integer Chernoff upper-tail bound** (`t = log r`, `r > 1`). -/
-theorem chernoff_zpow_sum_add_upper_prob_le {N : ℕ} {α : Fin N → Type*} {β : Type*}
-    [∀ i, Fintype (α i)] [Fintype β]
-    (D : ∀ i : Fin N, PMF (α i)) (ν : PMF β)
-    (X : ∀ i : Fin N, α i → ℤ) (Y : β → ℤ) {r : ℝ} (hr : 1 < r) (T : ℤ) :
-    pmfProb (prodPMF (piPMF D) ν) (fun p => T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2) ≤
-      r ^ (-T) * (∏ i : Fin N, pmfExpect (D i) (fun a => r ^ (X i a))) *
-        pmfExpect ν (fun b => r ^ (Y b)) :=
-  chernoff_zpow_sum_add_aux D ν X Y hr T
+  rw [show Real.exp (-Real.log r * (T : ℝ)) = r ^ (-T) by
+    rw [show -Real.log r * (T : ℝ) = Real.log r * ((-T : ℤ) : ℝ) by push_cast; ring, hlog]] at h2
+  simp_rw [hlog] at h2
+  exact (pmfProb_mono (prodPMF (piPMF D) ν)
+    (E₁ := fun p => T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2)
+    (E₂ := fun p => (T : ℝ) ≤ (∑ i : Fin N, (X i (p.1 i) : ℝ)) + (Y p.2 : ℝ))
+    fun _ hp => by exact_mod_cast hp).trans h2
 
 /-- **Rational-base integer Chernoff lower-tail bound** (`t = log r`, `r > 1`). -/
-theorem chernoff_zpow_sum_add_lower_prob_le {N : ℕ} {α : Fin N → Type*} {β : Type*}
-    [∀ i, Fintype (α i)] [Fintype β]
-    (D : ∀ i : Fin N, PMF (α i)) (ν : PMF β)
+theorem chernoff_zpow_sum_add_lower_prob_le
     (X : ∀ i : Fin N, α i → ℤ) (Y : β → ℤ) {r : ℝ} (hr : 1 < r) (T : ℤ) :
     pmfProb (prodPMF (piPMF D) ν) (fun p => (∑ i : Fin N, X i (p.1 i)) + Y p.2 ≤ -T) ≤
       r ^ (-T) * (∏ i : Fin N, pmfExpect (D i) (fun a => r ^ (-(X i a)))) *
@@ -338,27 +260,24 @@ theorem chernoff_zpow_sum_add_lower_prob_le {N : ℕ} {α : Fin N → Type*} {β
     (E₁ := fun p => (∑ i : Fin N, X i (p.1 i)) + Y p.2 ≤ -T)
     (E₂ := fun p => T ≤ (∑ i : Fin N, -(X i (p.1 i))) + -(Y p.2))
     fun _ hp => by rw [Finset.sum_neg_distrib]; omega).trans
-    (chernoff_zpow_sum_add_aux D ν (fun i a => -(X i a)) (fun b => -(Y b)) hr T)
+    (chernoff_zpow_sum_add_upper_prob_le D ν (fun i a => -(X i a)) (fun b => -(Y b)) hr T)
 
 /-- **Rational-base asymmetric two-sided integer Chernoff bound** for `S < -T ∨ T ≤ S`. -/
-theorem chernoff_zpow_sum_add_asymm_prob_le {N : ℕ} {α : Fin N → Type*} {β : Type*}
-    [∀ i, Fintype (α i)] [Fintype β]
-    (D : ∀ i : Fin N, PMF (α i)) (ν : PMF β)
+theorem chernoff_zpow_sum_add_asymm_prob_le
     (X : ∀ i : Fin N, α i → ℤ) (Y : β → ℤ) {r : ℝ} (hr : 1 < r) (T : ℤ) :
     pmfProb (prodPMF (piPMF D) ν)
-        (fun p => (∑ i : Fin N, X i (p.1 i)) + Y p.2 < -T ∨
-          T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2) ≤
-      r ^ (-T) * (∏ i : Fin N, pmfExpect (D i) (fun a => r ^ (X i a))) *
-        pmfExpect ν (fun b => r ^ (Y b)) +
-      r ^ (-(T + 1)) * (∏ i : Fin N, pmfExpect (D i) (fun a => r ^ (-(X i a)))) *
-        pmfExpect ν (fun b => r ^ (-(Y b))) := by
-  have h1 := (pmfProb_mono (prodPMF (piPMF D) ν)
-    (E₁ := fun p => (∑ i : Fin N, X i (p.1 i)) + Y p.2 < -T ∨ T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2)
-    (E₂ := fun p => T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2 ∨ (∑ i : Fin N, X i (p.1 i)) + Y p.2 ≤ -(T + 1))
-    fun p hp => by rcases hp with h | h <;> [exact Or.inr (by omega); exact Or.inl h]).trans
-    (pmfProb_or_le (prodPMF (piPMF D) ν) _ _)
-  exact h1.trans (add_le_add (chernoff_zpow_sum_add_upper_prob_le D ν X Y hr T)
-    (chernoff_zpow_sum_add_lower_prob_le D ν X Y hr (T + 1)))
+        (fun p => (∑ i : Fin N, X i (p.1 i)) + Y p.2 < -T ∨ T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2) ≤
+      r ^ (-T) * (∏ i : Fin N, pmfExpect (D i) (fun a => r ^ (X i a))) * pmfExpect ν (fun b => r ^ (Y b)) +
+      r ^ (-(T + 1)) * (∏ i : Fin N, pmfExpect (D i) (fun a => r ^ (-(X i a)))) * pmfExpect ν (fun b => r ^ (-(Y b))) :=
+  ((pmfProb_mono (prodPMF (piPMF D) ν)
+      (E₁ := fun p => (∑ i : Fin N, X i (p.1 i)) + Y p.2 < -T ∨ T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2)
+      (E₂ := fun p => T ≤ (∑ i : Fin N, X i (p.1 i)) + Y p.2 ∨ (∑ i : Fin N, X i (p.1 i)) + Y p.2 ≤ -(T + 1))
+      fun _ hp => by rcases hp with h | h <;> [exact Or.inr (by omega); exact Or.inl h]).trans
+    (pmfProb_or_le (prodPMF (piPMF D) ν) _ _)).trans
+    (add_le_add (chernoff_zpow_sum_add_upper_prob_le D ν X Y hr T)
+      (chernoff_zpow_sum_add_lower_prob_le D ν X Y hr (T + 1)))
+
+end ChernoffSumAdd
 
 /-- **Compact-interval Taylor upper bound for `Real.exp`** (`|x| ≤ 1`, `n > 0`). -/
 theorem real_exp_le_taylor_of_abs_le_one {x : ℝ} (hx : |x| ≤ 1) {n : ℕ} (hn : 0 < n) :
@@ -368,59 +287,46 @@ theorem real_exp_le_taylor_of_abs_le_one {x : ℝ} (hx : |x| ≤ 1) {n : ℕ} (h
 
 /-! ## Exact Kopis noise model matching `Xiphos.Kopis.PKE` and `Xiphos.Kopis.Ring` -/
 
+private instance instNonemptyFinTwoPow (k : ℕ) : Nonempty (Fin (2 ^ k)) := ⟨⟨0, Nat.two_pow_pos k⟩⟩
+private theorem two_pow_shiftPT_eq_two_mul (P : XiphosParams) : 2 ^ P.shiftPT = 2 * 2 ^ (P.shiftPT - 1) := by
+  conv_lhs => rw [show P.shiftPT = (P.shiftPT - 1) + 1 by have := P.shiftPT_pos; omega]
+  rw [Nat.pow_succ, Nat.mul_comm]
+
 /-- Exact signed `CompressToR10` rounding error `h₁ - k` on residue `k : Fin (2 ^ shiftQP)`. -/
 def roundErrRpVal (P : XiphosParams) (k : Fin (2 ^ P.shiftQP)) : ℤ := (P.h1 : ℤ) - (k.val : ℤ)
-
 /-- `compressToRpErr P x` equals `roundErrRpVal P` on `(x + h₁).val % 2^shiftQP`. -/
 theorem compressToRpErr_eq_roundErrRpVal (P : XiphosParams) (x : ZMod P.q) :
     compressToRpErr P x = roundErrRpVal P
       ⟨(x + (P.h1 : ZMod P.q)).val % 2 ^ P.shiftQP, Nat.mod_lt _ (Nat.two_pow_pos P.shiftQP)⟩ := rfl
-
 /-- Every `roundErrRpVal P k` lies in `(-h₁, h₁]` (`[-3, 4]` for Kopis). -/
 theorem roundErrRpVal_bounds (P : XiphosParams) (k : Fin (2 ^ P.shiftQP)) :
     -(P.h1 : ℤ) < roundErrRpVal P k ∧ roundErrRpVal P k ≤ (P.h1 : ℤ) := by
   unfold roundErrRpVal
-  have : k.val < 2 * P.h1 := P.two_pow_shiftQP_eq_two_mul_h1 ▸ k.isLt; omega
+  have hk : k.val < 2 * P.h1 := P.two_pow_shiftQP_eq_two_mul_h1 ▸ k.isLt
+  omega
 
 /-- Exact signed `CompressToRt` rounding error `k - 2 ^ (shiftPT - 1)` on `Fin (2 ^ shiftPT)`. -/
-def roundErrRtVal (P : XiphosParams) (k : Fin (2 ^ P.shiftPT)) : ℤ :=
-  (k.val : ℤ) - (2 ^ (P.shiftPT - 1) : ℤ)
-
+def roundErrRtVal (P : XiphosParams) (k : Fin (2 ^ P.shiftPT)) : ℤ := (k.val : ℤ) - (2 ^ (P.shiftPT - 1) : ℤ)
 /-- `compressToRTErr P r` equals `roundErrRtVal P` on `(r + h₁).val % 2^shiftPT`. -/
 theorem compressToRTErr_eq_roundErrRtVal (P : XiphosParams) (r : ZMod P.p) :
     compressToRTErr P r = roundErrRtVal P
       ⟨(r + (P.h1 : ZMod P.p)).val % 2 ^ P.shiftPT, Nat.mod_lt _ (Nat.two_pow_pos P.shiftPT)⟩ := rfl
-
-private theorem two_pow_shiftPT_eq_two_mul (P : XiphosParams) :
-    2 ^ P.shiftPT = 2 * 2 ^ (P.shiftPT - 1) := by
-  have h : P.shiftPT = (P.shiftPT - 1) + 1 := by have := P.shiftPT_pos; omega
-  conv_lhs => rw [h]
-  rw [Nat.pow_succ, Nat.mul_comm]
-
 /-- Every `roundErrRtVal P k` lies in `[-2^(shiftPT - 1), 2^(shiftPT - 1))`. -/
 theorem roundErrRtVal_bounds (P : XiphosParams) (k : Fin (2 ^ P.shiftPT)) :
-    -(2 ^ (P.shiftPT - 1) : ℤ) ≤ roundErrRtVal P k ∧
-      roundErrRtVal P k < (2 ^ (P.shiftPT - 1) : ℤ) := by
+    -(2 ^ (P.shiftPT - 1) : ℤ) ≤ roundErrRtVal P k ∧ roundErrRtVal P k < (2 ^ (P.shiftPT - 1) : ℤ) := by
   unfold roundErrRtVal
   have : (k.val : ℤ) < 2 * (2 ^ (P.shiftPT - 1) : ℤ) := by
     exact_mod_cast (two_pow_shiftPT_eq_two_mul P ▸ k.isLt : k.val < 2 * 2 ^ (P.shiftPT - 1))
   omega
 
-private instance instNonemptyFinTwoPow (k : ℕ) : Nonempty (Fin (2 ^ k)) :=
-  ⟨⟨0, Nat.two_pow_pos k⟩⟩
-
 /-- Uniform index distribution over the `2 ^ shiftQP` residues of `CompressToR10`. -/
-noncomputable def roundErrRpIndexPMF (P : XiphosParams) : PMF (Fin (2 ^ P.shiftQP)) :=
-  uniform (Fin (2 ^ P.shiftQP))
+noncomputable def roundErrRpIndexPMF (P : XiphosParams) : PMF (Fin (2 ^ P.shiftQP)) := uniform _
 /-- Uniform `CompressToR10` rounding-error distribution over `ℤ`. -/
-noncomputable def roundErrRpPMF (P : XiphosParams) : PMF ℤ :=
-  (roundErrRpIndexPMF P).map (roundErrRpVal P)
+noncomputable def roundErrRpPMF (P : XiphosParams) : PMF ℤ := (roundErrRpIndexPMF P).map (roundErrRpVal P)
 /-- Uniform index distribution over the `2 ^ shiftPT` residues of `CompressToRt`. -/
-noncomputable def roundErrRtIndexPMF (P : XiphosParams) : PMF (Fin (2 ^ P.shiftPT)) :=
-  uniform (Fin (2 ^ P.shiftPT))
+noncomputable def roundErrRtIndexPMF (P : XiphosParams) : PMF (Fin (2 ^ P.shiftPT)) := uniform _
 /-- Uniform `CompressToRt` rounding-error distribution over `ℤ`. -/
-noncomputable def roundErrRtPMF (P : XiphosParams) : PMF ℤ :=
-  (roundErrRtIndexPMF P).map (roundErrRtVal P)
+noncomputable def roundErrRtPMF (P : XiphosParams) : PMF ℤ := (roundErrRtIndexPMF P).map (roundErrRtVal P)
 /-- Kopis-768 `CompressToRt` rounding-error PMF (uniform on `[-32, 31]`). -/
 noncomputable def roundErrRt768PMF : PMF ℤ := roundErrRtPMF xiphos768Params
 /-- Kopis-1024 `CompressToRt` rounding-error PMF (uniform on `[-8, 7]`). -/
@@ -428,26 +334,20 @@ noncomputable def roundErrRt1024PMF : PMF ℤ := roundErrRtPMF xiphos1024Params
 
 /-- Sample space for one independent `(E, S)` product term. -/
 abbrev ProdTermSample (P : XiphosParams) := Fin (2 ^ P.shiftQP) × Fin (P.μ + 1)
-
 /-- Integer value `E * S` of one product term in `pkeInnerNoiseQ`. -/
-def prodTermVal (P : XiphosParams) (p : ProdTermSample P) : ℤ :=
-  roundErrRpVal P p.1 * cbdVal P.μ p.2
-
+def prodTermVal (P : XiphosParams) (p : ProdTermSample P) : ℤ := roundErrRpVal P p.1 * cbdVal P.μ p.2
 /-- Independent joint distribution of one `(E, S)` pair. -/
 noncomputable def prodTermSamplePMF (P : XiphosParams) : PMF (ProdTermSample P) :=
   prodPMF (roundErrRpIndexPMF P) (cbdPMF P.μ)
 /-- Pushforward distribution on `ℤ` of one product term `E * S`. -/
-noncomputable def prodTermPMF (P : XiphosParams) : PMF ℤ :=
-  (prodTermSamplePMF P).map (prodTermVal P)
+noncomputable def prodTermPMF (P : XiphosParams) : PMF ℤ := (prodTermSamplePMF P).map (prodTermVal P)
 
 /-- Reversing the binomial index `k ↦ μ - k` negates `cbdVal μ k` for even `μ`. -/
-theorem cbdVal_rev {μ : ℕ} (hμ : 2 ∣ μ) (k : Fin (μ + 1)) :
-    cbdVal μ (Fin.rev k) = -cbdVal μ k := by
+theorem cbdVal_rev {μ : ℕ} (hμ : 2 ∣ μ) (k : Fin (μ + 1)) : cbdVal μ (Fin.rev k) = -cbdVal μ k := by
   obtain ⟨m, rfl⟩ := hμ
   have hrev : (Fin.rev k).val = 2 * m - k.val := by simp [Fin.rev]
   have hk : k.val ≤ 2 * m := Nat.lt_succ_iff.mp k.isLt
   unfold cbdVal; rw [hrev, Nat.mul_div_right m (by omega)]; omega
-
 /-- `CBD_μ` is symmetric under index reversal. -/
 theorem cbdPMF_rev (μ : ℕ) (k : Fin (μ + 1)) : cbdPMF μ (Fin.rev k) = cbdPMF μ k := by
   rw [cbdPMF_apply, cbdPMF_apply, show (Fin.rev k).val = μ - k.val by simp [Fin.rev],
@@ -457,45 +357,34 @@ theorem cbdPMF_rev (μ : ℕ) (k : Fin (μ + 1)) : cbdPMF μ (Fin.rev k) = cbdPM
 theorem prodTerm_mgf_neg (P : XiphosParams) (r : ℝ) :
     pmfExpect (prodTermSamplePMF P) (fun p => r ^ (-(prodTermVal P p))) =
       pmfExpect (prodTermSamplePMF P) (fun p => r ^ (prodTermVal P p)) := by
-  unfold pmfExpect prodTermSamplePMF
-  rw [Fintype.sum_prod_type, Fintype.sum_prod_type]
+  unfold pmfExpect prodTermSamplePMF; rw [Fintype.sum_prod_type, Fintype.sum_prod_type]
   refine Finset.sum_congr rfl fun e _ => Fintype.sum_equiv Fin.revPerm _ _ fun s => ?_
-  change (prodPMF (roundErrRpIndexPMF P) (cbdPMF P.μ) (e, s)).toReal *
-      r ^ (-(prodTermVal P (e, s))) =
-    (prodPMF (roundErrRpIndexPMF P) (cbdPMF P.μ) (e, Fin.rev s)).toReal *
-      r ^ (prodTermVal P (e, Fin.rev s))
-  rw [prodPMF_apply, prodPMF_apply, cbdPMF_rev]
-  congr 2; unfold prodTermVal; rw [cbdVal_rev P.hμ_even s, mul_neg]
+  change (prodPMF (roundErrRpIndexPMF P) (cbdPMF P.μ) (e, s)).toReal * r ^ (-(prodTermVal P (e, s))) =
+    (prodPMF (roundErrRpIndexPMF P) (cbdPMF P.μ) (e, Fin.rev s)).toReal * r ^ (prodTermVal P (e, Fin.rev s))
+  rw [prodPMF_apply, prodPMF_apply, cbdPMF_rev]; congr 2; unfold prodTermVal
+  rw [cbdVal_rev P.hμ_even s, mul_neg]
 
 /-- Number `2 * ℓ * n` of `E * S` product terms per coefficient (`1536` / `2048`). -/
 def kopisInnerTerms (P : XiphosParams) : ℕ := 2 * P.ℓ * P.n
-
 /-- Bridge equation: Kopis-768 has `1536` inner product terms per coefficient. -/
 theorem kopis768_innerTerms_eq : kopisInnerTerms xiphos768Params = 1536 := rfl
 /-- Bridge equation: Kopis-1024 has `2048` inner product terms per coefficient. -/
 theorem kopis1024_innerTerms_eq : kopisInnerTerms xiphos1024Params = 2048 := rfl
 
 /-- Sample space for one coefficient's modeled noise (`2 * ℓ * n` pairs plus `e_cm`). -/
-abbrev KopisCoeffSample (P : XiphosParams) :=
-  (Fin (kopisInnerTerms P) → ProdTermSample P) × Fin (2 ^ P.shiftPT)
-
+abbrev KopisCoeffSample (P : XiphosParams) := (Fin (kopisInnerTerms P) → ProdTermSample P) × Fin (2 ^ P.shiftPT)
 /-- Independent-uniform rounding-error distribution for one coefficient of `pkeNoiseQ`. -/
 noncomputable def kopisCoeffSamplePMF (P : XiphosParams) : PMF (KopisCoeffSample P) :=
   prodPMF (piPMF fun _ : Fin (kopisInnerTerms P) => prodTermSamplePMF P) (roundErrRtIndexPMF P)
-
 /-- Modeled `R_q`-scale single-coefficient noise matching `pkeNoiseQ`. -/
 def kopisCoeffNoiseQ (P : XiphosParams) (ω : KopisCoeffSample P) : ℤ :=
-  (∑ i : Fin (kopisInnerTerms P), prodTermVal P (ω.1 i)) +
-    ((2 ^ P.shiftQP : ℕ) : ℤ) * roundErrRtVal P ω.2
-
+  (∑ i : Fin (kopisInnerTerms P), prodTermVal P (ω.1 i)) + ((2 ^ P.shiftQP : ℕ) : ℤ) * roundErrRtVal P ω.2
 /-- Exact negation of the sharp decryption bound `[-q/4, q/4)`. -/
 def kopisNoiseQExceeds (P : XiphosParams) (z : ℤ) : Prop :=
   z < -((P.q / 4 : ℕ) : ℤ) ∨ ((P.q / 4 : ℕ) : ℤ) ≤ z
-
 /-- Computable `DecidablePred` instance for `kopisNoiseQExceeds P`. -/
-instance instDecidablePredKopisNoiseQExceeds (P : XiphosParams) :
-    DecidablePred (kopisNoiseQExceeds P) := fun z =>
-  inferInstanceAs (Decidable (z < -((P.q / 4 : ℕ) : ℤ) ∨ ((P.q / 4 : ℕ) : ℤ) ≤ z))
+instance instDecidablePredKopisNoiseQExceeds (P : XiphosParams) : DecidablePred (kopisNoiseQExceeds P) :=
+  fun z => inferInstanceAs (Decidable (z < -((P.q / 4 : ℕ) : ℤ) ∨ ((P.q / 4 : ℕ) : ℤ) ≤ z))
 
 /-- **Exact link to `Xiphos.Kopis.PKE`:** avoiding `kopisNoiseQExceeds` yields exact decryption. -/
 theorem pkeDecrypt_eq_of_not_kopisNoiseQExceeds (P : XiphosParams)
@@ -518,8 +407,7 @@ private theorem roundErrRtIndexPMF_toReal_eq (P : XiphosParams) (k : Fin (2 ^ P.
 
 /-- `E[(r : ℝ) ^ (E * S)] = prodTermRatMGF P r`. -/
 theorem pmfExpect_prodTerm_zpow_eq (P : XiphosParams) (r : ℚ) :
-    pmfExpect (prodTermSamplePMF P) (fun p => (r : ℝ) ^ (prodTermVal P p)) =
-      (prodTermRatMGF P r : ℝ) := by
+    pmfExpect (prodTermSamplePMF P) (fun p => (r : ℝ) ^ (prodTermVal P p)) = (prodTermRatMGF P r : ℝ) := by
   unfold pmfExpect prodTermSamplePMF prodTermRatMGF prodTermVal
   rw [Fintype.sum_prod_type]; push_cast
   refine Finset.sum_congr rfl fun e _ => Finset.sum_congr rfl fun s _ => ?_
@@ -529,27 +417,24 @@ theorem pmfExpect_prodTerm_zpow_eq (P : XiphosParams) (r : ℚ) :
     ENNReal.toReal_pow, ENNReal.toReal_ofNat, cbdWeight]
   push_cast; simp [one_div]
 
-private theorem uniform_shifted_geom_sum_le {a : ℝ} (ha : 1 < a) (L : ℕ) (hL : 0 < L) :
+private theorem uniform_shifted_geom_sum_le {a : ℝ} (ha : 1 < a) (L : ℕ) :
     ((2 * L : ℝ))⁻¹ * (∑ k : Fin (2 * L), a ^ ((k.val : ℤ) - (L : ℤ))) ≤
       a ^ L / ((2 * L : ℝ) * (a - 1)) := by
-  have ha0 : a ≠ 0 := (by linarith : 0 < a).ne'
-  have ha1 : 0 < a - 1 := by linarith
+  have ha0 : a ≠ 0 := by linarith
   have hfac : ∑ k : Fin (2 * L), a ^ ((k.val : ℤ) - (L : ℤ)) =
       a ^ (-(L : ℤ)) * ∑ k ∈ Finset.range (2 * L), a ^ k := by
     rw [← Fin.sum_univ_eq_sum_range (fun k => a ^ k) (2 * L), Finset.mul_sum]
-    exact Finset.sum_congr rfl fun k _ => by rw [sub_eq_add_neg, add_comm, zpow_add₀ ha0, zpow_natCast]
-  rw [hfac, eq_div_of_mul_eq ha1.ne' (geom_sum_mul a (2 * L))]
+    exact Finset.sum_congr rfl fun _ _ => by rw [sub_eq_add_neg, add_comm, zpow_add₀ ha0, zpow_natCast]
+  rw [hfac, eq_div_of_mul_eq (by linarith : a - 1 ≠ 0) (geom_sum_mul a (2 * L))]
   have hnum : a ^ (-(L : ℤ)) * (a ^ (2 * L) - 1) ≤ a ^ L := by
     have hmul : a ^ (-(L : ℤ)) * a ^ (2 * L) = a ^ L := by
       rw [← zpow_natCast a (2 * L), ← zpow_add₀ ha0,
         show -(L : ℤ) + ((2 * L : ℕ) : ℤ) = (L : ℤ) by push_cast; omega, zpow_natCast]
-    have hnn : 0 ≤ a ^ (-(L : ℤ)) := zpow_nonneg (by linarith) _
-    linarith
+    linarith [zpow_nonneg (by linarith : 0 ≤ a) (-(L : ℤ))]
   calc ((2 * L : ℝ))⁻¹ * (a ^ (-(L : ℤ)) * ((a ^ (2 * L) - 1) / (a - 1)))
       = (a ^ (-(L : ℤ)) * (a ^ (2 * L) - 1)) / ((2 * L : ℝ) * (a - 1)) := by
         rw [div_eq_mul_inv, div_eq_mul_inv, mul_inv (2 * L : ℝ) (a - 1)]; ring
-    _ ≤ a ^ L / ((2 * L : ℝ) * (a - 1)) :=
-        div_le_div_of_nonneg_right hnum (by positivity)
+    _ ≤ a ^ L / ((2 * L : ℝ) * (a - 1)) := div_le_div_of_nonneg_right hnum (by positivity)
 
 /-- **Geometric-series MGF upper bound for `2^shiftQP * e_cm` (upper tail).** -/
 theorem pmfExpect_roundErrRt_zpow_le (P : XiphosParams) {r : ℚ} (hr : 1 < r) :
@@ -557,18 +442,16 @@ theorem pmfExpect_roundErrRt_zpow_le (P : XiphosParams) {r : ℚ} (hr : 1 < r) :
         (fun k => (r : ℝ) ^ (((2 ^ P.shiftQP : ℕ) : ℤ) * roundErrRtVal P k)) ≤
       ((r ^ (2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1)) /
         ((2 ^ P.shiftPT : ℚ) * (r ^ (2 ^ P.shiftQP) - 1)) : ℚ) : ℝ) := by
-  set S : ℕ := 2 ^ P.shiftQP
-  set L : ℕ := 2 ^ (P.shiftPT - 1)
+  set S : ℕ := 2 ^ P.shiftQP; set L : ℕ := 2 ^ (P.shiftPT - 1)
   have h2L : 2 ^ P.shiftPT = 2 * L := two_pow_shiftPT_eq_two_mul P
   have h2LR : (2 ^ P.shiftPT : ℝ) = 2 * (L : ℝ) := by exact_mod_cast h2L
   have ha : (1 : ℝ) < (r : ℝ) ^ S := one_lt_pow₀ (by exact_mod_cast hr) (Nat.two_pow_pos _).ne'
   unfold pmfExpect; simp_rw [roundErrRtIndexPMF_toReal_eq, ← Finset.mul_sum]
   rw [show ∑ k : Fin (2 ^ P.shiftPT), (r : ℝ) ^ ((S : ℤ) * roundErrRtVal P k) =
       ∑ k : Fin (2 * L), ((r : ℝ) ^ S) ^ ((k.val : ℤ) - (L : ℤ)) from
-    Fintype.sum_equiv (finCongr h2L) _ _ fun k => by
+    Fintype.sum_equiv (finCongr h2L) _ _ fun _ => by
       simp only [roundErrRtVal, ← zpow_natCast (r : ℝ) S, ← zpow_mul]; rfl, h2LR]
-  refine (uniform_shifted_geom_sum_le ha L (Nat.two_pow_pos _)).trans_eq ?_
-  push_cast; rw [h2LR, ← pow_mul]
+  refine (uniform_shifted_geom_sum_le ha L).trans_eq ?_; push_cast; rw [h2LR, ← pow_mul]
 
 /-- **Geometric-series MGF upper bound for `-(2^shiftQP * e_cm)` (lower tail).** -/
 theorem pmfExpect_roundErrRt_neg_zpow_le (P : XiphosParams) {r : ℚ} (hr : 1 < r) :
@@ -577,29 +460,22 @@ theorem pmfExpect_roundErrRt_neg_zpow_le (P : XiphosParams) {r : ℚ} (hr : 1 < 
       ((r ^ (2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1) + 2 ^ P.shiftQP) /
         ((2 ^ P.shiftPT : ℚ) * (r ^ (2 ^ P.shiftQP) - 1)) : ℚ) : ℝ) := by
   set S : ℕ := 2 ^ P.shiftQP
-  set L : ℕ := 2 ^ (P.shiftPT - 1)
-  have h2L : 2 ^ P.shiftPT = 2 * L := two_pow_shiftPT_eq_two_mul P
   have hr0 : (r : ℝ) ≠ 0 := by exact_mod_cast (by linarith : (0 : ℚ) < r).ne'
-  have hshift :
-      pmfExpect (roundErrRtIndexPMF P) (fun k => (r : ℝ) ^ (-((S : ℤ) * roundErrRtVal P k))) =
-        (r : ℝ) ^ S *
-          pmfExpect (roundErrRtIndexPMF P) (fun k => (r : ℝ) ^ ((S : ℤ) * roundErrRtVal P k)) := by
+  have hshift : pmfExpect (roundErrRtIndexPMF P) (fun k => (r : ℝ) ^ (-((S : ℤ) * roundErrRtVal P k))) =
+      (r : ℝ) ^ S * pmfExpect (roundErrRtIndexPMF P) (fun k => (r : ℝ) ^ ((S : ℤ) * roundErrRtVal P k)) := by
     unfold pmfExpect; rw [Finset.mul_sum]
     refine Fintype.sum_equiv Fin.revPerm _ _ fun k => ?_
     change (roundErrRtIndexPMF P k).toReal * (r : ℝ) ^ (-((S : ℤ) * roundErrRtVal P k)) =
-      (r : ℝ) ^ S * ((roundErrRtIndexPMF P (Fin.rev k)).toReal *
-        (r : ℝ) ^ ((S : ℤ) * roundErrRtVal P (Fin.rev k)))
+      (r : ℝ) ^ S * ((roundErrRtIndexPMF P (Fin.rev k)).toReal * (r : ℝ) ^ ((S : ℤ) * roundErrRtVal P (Fin.rev k)))
     rw [roundErrRtIndexPMF_toReal_eq, roundErrRtIndexPMF_toReal_eq]
     have hrev_val : -(roundErrRtVal P k) = roundErrRtVal P (Fin.rev k) + 1 := by
       unfold roundErrRtVal
-      have hrev : (Fin.rev k).val = 2 ^ P.shiftPT - (k.val + 1) := by simp [Fin.rev]
       have hk := k.isLt
       have h2Lcast : ((2 ^ P.shiftPT : ℕ) : ℤ) = 2 * (2 ^ (P.shiftPT - 1) : ℤ) := by
-        exact_mod_cast h2L
-      rw [hrev]; omega
+        exact_mod_cast two_pow_shiftPT_eq_two_mul P
+      rw [show (Fin.rev k).val = 2 ^ P.shiftPT - (k.val + 1) by simp [Fin.rev]]; omega
     rw [show -((S : ℤ) * roundErrRtVal P k) = (S : ℤ) + (S : ℤ) * roundErrRtVal P (Fin.rev k) by
-        rw [← mul_neg, hrev_val]; ring, zpow_add₀ hr0, zpow_natCast]
-    ring
+        rw [← mul_neg, hrev_val]; ring, zpow_add₀ hr0, zpow_natCast]; ring
   rw [hshift]
   exact (mul_le_mul_of_nonneg_left (pmfExpect_roundErrRt_zpow_le P hr) (by positivity)).trans_eq
     (by push_cast; rw [pow_add]; ring)
@@ -608,23 +484,18 @@ theorem pmfExpect_roundErrRt_neg_zpow_le (P : XiphosParams) {r : ℚ} (hr : 1 < 
 theorem kopis_single_coeff_chernoff_prob_le (P : XiphosParams) {r M : ℚ}
     (hr : 1 < r) (hM : prodTermRatMGF P r ≤ M)
     (hmargin : 2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1) ≤ P.q / 4) :
-    pmfProb (kopisCoeffSamplePMF P)
-        (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) ≤
-      (((M ^ kopisInnerTerms P /
-          r ^ (P.q / 4 - 2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1))) *
-        ((1 + r ^ (2 ^ P.shiftQP - 1)) /
-          ((2 ^ P.shiftPT : ℚ) * (r ^ (2 ^ P.shiftQP) - 1))) : ℚ) : ℝ) := by
-  set N : ℕ := kopisInnerTerms P
-  set S : ℕ := 2 ^ P.shiftQP
-  set L : ℕ := 2 ^ (P.shiftPT - 1)
-  set Q : ℕ := P.q / 4
+    pmfProb (kopisCoeffSamplePMF P) (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) ≤
+      (((M ^ kopisInnerTerms P / r ^ (P.q / 4 - 2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1))) *
+        ((1 + r ^ (2 ^ P.shiftQP - 1)) / ((2 ^ P.shiftPT : ℚ) * (r ^ (2 ^ P.shiftQP) - 1))) : ℚ) : ℝ) := by
+  set N : ℕ := kopisInnerTerms P; set S : ℕ := 2 ^ P.shiftQP
+  set L : ℕ := 2 ^ (P.shiftPT - 1); set Q : ℕ := P.q / 4
   have hrR : (1 : ℝ) < (r : ℝ) := by exact_mod_cast hr
   have hrpos : (0 : ℝ) < (r : ℝ) := by linarith
   have hMnn : (0 : ℝ) ≤ (prodTermRatMGF P r : ℝ) := by
     rw [← pmfExpect_prodTerm_zpow_eq P r]
     exact Finset.sum_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg (zpow_nonneg hrpos.le _)
   have hMR : (prodTermRatMGF P r : ℝ) ≤ (M : ℝ) := by exact_mod_cast hM
-  have hMpow : (prodTermRatMGF P r : ℝ) ^ N ≤ (M : ℝ) ^ N := pow_le_pow_left₀ hMnn hMR N
+  have hMpow := pow_le_pow_left₀ hMnn hMR N
   have hch := chernoff_zpow_sum_add_asymm_prob_le
     (fun _ : Fin N => prodTermSamplePMF P) (roundErrRtIndexPMF P)
     (fun _ p => prodTermVal P p) (fun k => ((S : ℕ) : ℤ) * roundErrRtVal P k) hrR (Q : ℤ)
@@ -633,57 +504,40 @@ theorem kopis_single_coeff_chernoff_prob_le (P : XiphosParams) {r M : ℚ}
   have hcm_nn : ∀ f : Fin (2 ^ P.shiftPT) → ℤ,
       0 ≤ pmfExpect (roundErrRtIndexPMF P) (fun k => (r : ℝ) ^ (f k)) := fun _ =>
     Finset.sum_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg (zpow_nonneg hrpos.le _)
-  have hup : (r : ℝ) ^ (-(Q : ℤ)) * (prodTermRatMGF P r : ℝ) ^ N *
-      pmfExpect (roundErrRtIndexPMF P) (fun k => (r : ℝ) ^ (((S : ℕ) : ℤ) * roundErrRtVal P k)) ≤
-    (r : ℝ) ^ (-(Q : ℤ)) * (M : ℝ) ^ N *
-      ((r ^ (S * L) / ((2 ^ P.shiftPT : ℚ) * (r ^ S - 1)) : ℚ) : ℝ) :=
-    mul_le_mul (mul_le_mul_of_nonneg_left hMpow (zpow_nonneg hrpos.le _))
-      (pmfExpect_roundErrRt_zpow_le P hr) (hcm_nn _)
-      (mul_nonneg (zpow_nonneg hrpos.le _) (pow_nonneg (hMnn.trans hMR) N))
-  have hlo : (r : ℝ) ^ (-((Q : ℤ) + 1)) * (prodTermRatMGF P r : ℝ) ^ N *
-      pmfExpect (roundErrRtIndexPMF P) (fun k => (r : ℝ) ^ (-(((S : ℕ) : ℤ) * roundErrRtVal P k))) ≤
-    (r : ℝ) ^ (-((Q : ℤ) + 1)) * (M : ℝ) ^ N *
-      ((r ^ (S * L + S) / ((2 ^ P.shiftPT : ℚ) * (r ^ S - 1)) : ℚ) : ℝ) :=
-    mul_le_mul (mul_le_mul_of_nonneg_left hMpow (zpow_nonneg hrpos.le _))
-      (pmfExpect_roundErrRt_neg_zpow_le P hr) (hcm_nn _)
-      (mul_nonneg (zpow_nonneg hrpos.le _) (pow_nonneg (hMnn.trans hMR) N))
+  have hup := mul_le_mul (mul_le_mul_of_nonneg_left hMpow (zpow_nonneg hrpos.le (-(Q : ℤ))))
+    (pmfExpect_roundErrRt_zpow_le P hr) (hcm_nn _)
+    (mul_nonneg (zpow_nonneg hrpos.le (-(Q : ℤ))) (pow_nonneg (hMnn.trans hMR) N))
+  have hlo := mul_le_mul (mul_le_mul_of_nonneg_left hMpow (zpow_nonneg hrpos.le (-((Q : ℤ) + 1))))
+    (pmfExpect_roundErrRt_neg_zpow_le P hr) (hcm_nn _)
+    (mul_nonneg (zpow_nonneg hrpos.le (-((Q : ℤ) + 1))) (pow_nonneg (hMnn.trans hMR) N))
   refine hch.trans ((add_le_add hup hlo).trans_eq ?_)
   have hSpos : 1 ≤ S := Nat.two_pow_pos P.shiftQP
   have hc1 : (r : ℝ) ^ (-(Q : ℤ)) * (r : ℝ) ^ (S * L) = ((r : ℝ) ^ (Q - S * L))⁻¹ := by
-    rw [← zpow_natCast (r : ℝ) (S * L), ← zpow_add₀ hrpos.ne',
-      ← zpow_natCast (r : ℝ) (Q - S * L), ← zpow_neg]; congr 1; omega
+    rw [← zpow_natCast (r : ℝ) (S * L), ← zpow_add₀ hrpos.ne', ← zpow_natCast (r : ℝ) (Q - S * L), ← zpow_neg]
+    congr 1; omega
   have hc2 : (r : ℝ) ^ (-((Q : ℤ) + 1)) * (r : ℝ) ^ (S * L + S) =
       ((r : ℝ) ^ (Q - S * L))⁻¹ * (r : ℝ) ^ (S - 1) := by
-    rw [← zpow_natCast (r : ℝ) (S * L + S), ← zpow_add₀ hrpos.ne',
-      ← zpow_natCast (r : ℝ) (Q - S * L), ← zpow_neg,
-      ← zpow_natCast (r : ℝ) (S - 1), ← zpow_add₀ hrpos.ne']; congr 1; omega
+    rw [← zpow_natCast (r : ℝ) (S * L + S), ← zpow_add₀ hrpos.ne', ← zpow_natCast (r : ℝ) (Q - S * L),
+      ← zpow_neg, ← zpow_natCast (r : ℝ) (S - 1), ← zpow_add₀ hrpos.ne']
+    congr 1; omega
   push_cast
-  calc (r : ℝ) ^ (-(Q : ℤ)) * (M : ℝ) ^ N *
-          ((r : ℝ) ^ (S * L) / (2 ^ P.shiftPT * ((r : ℝ) ^ S - 1))) +
-        (r : ℝ) ^ (-((Q : ℤ) + 1)) * (M : ℝ) ^ N *
-          ((r : ℝ) ^ (S * L + S) / (2 ^ P.shiftPT * ((r : ℝ) ^ S - 1)))
+  calc (r : ℝ) ^ (-(Q : ℤ)) * (M : ℝ) ^ N * ((r : ℝ) ^ (S * L) / (2 ^ P.shiftPT * ((r : ℝ) ^ S - 1))) +
+        (r : ℝ) ^ (-((Q : ℤ) + 1)) * (M : ℝ) ^ N * ((r : ℝ) ^ (S * L + S) / (2 ^ P.shiftPT * ((r : ℝ) ^ S - 1)))
       = ((M : ℝ) ^ N / (2 ^ P.shiftPT * ((r : ℝ) ^ S - 1))) *
-          ((r : ℝ) ^ (-(Q : ℤ)) * (r : ℝ) ^ (S * L) +
-            (r : ℝ) ^ (-((Q : ℤ) + 1)) * (r : ℝ) ^ (S * L + S)) := by ring
+          ((r : ℝ) ^ (-(Q : ℤ)) * (r : ℝ) ^ (S * L) + (r : ℝ) ^ (-((Q : ℤ) + 1)) * (r : ℝ) ^ (S * L + S)) := by ring
     _ = (M : ℝ) ^ N / (r : ℝ) ^ (Q - S * L) *
-          ((1 + (r : ℝ) ^ (S - 1)) / (2 ^ P.shiftPT * ((r : ℝ) ^ S - 1))) := by
-        rw [hc1, hc2]; ring
+          ((1 + (r : ℝ) ^ (S - 1)) / (2 ^ P.shiftPT * ((r : ℝ) ^ S - 1))) := by rw [hc1, hc2]; ring
 
 /-! ## Dyadic squaring helper and exact rational MGF evaluations -/
 
-/-- One dyadic squaring step: `0 ≤ x ≤ a / 2^k` and `a^2 * 2^δ ≤ b` imply `x^2 ≤ b / 2^(2k+δ)`. -/
 private theorem dyadic_sq_le {x a b : ℚ} {k k' : ℕ} (δ : ℕ)
-    (hx0 : 0 ≤ x) (hx : x ≤ a / (2 ^ k : ℚ)) (hab : a ^ 2 * (2 ^ δ : ℚ) ≤ b)
-    (hk : 2 * k + δ = k') : x ^ 2 ≤ b / (2 ^ k' : ℚ) := by
-  subst hk
-  refine (pow_le_pow_left₀ hx0 hx 2).trans ?_
+    (hx0 : 0 ≤ x) (hx : x ≤ a / (2 ^ k : ℚ)) (hab : a ^ 2 * (2 ^ δ : ℚ) ≤ b) (hk : 2 * k + δ = k') :
+    x ^ 2 ≤ b / (2 ^ k' : ℚ) := by
+  subst hk; refine (pow_le_pow_left₀ hx0 hx 2).trans ?_
   rw [show (a / (2 ^ k : ℚ)) ^ 2 = (a ^ 2 * (2 ^ δ : ℚ)) / (2 ^ (2 * k + δ) : ℚ) by
-    have : (2 ^ δ : ℚ) ≠ 0 := by positivity
-    rw [div_pow, ← pow_mul, mul_comm k 2, pow_add, mul_div_mul_right _ _ this]]
+    rw [div_pow, ← pow_mul, mul_comm k 2, pow_add, mul_div_mul_right _ _ (by positivity)]]
   exact div_le_div_of_nonneg_right hab (by positivity)
 
-/-- Final dyadic combination step: `0 ≤ x ≤ a / 2^k`, `0 ≤ p ≤ p_hi`, and `a * p_hi * 2^δ ≤ 1`
-imply `x * p ≤ (2^(k+δ))⁻¹`. -/
 private theorem dyadic_mul_le_inv_two_pow {x p a p_hi : ℚ} {k m : ℕ} (δ : ℕ)
     (hx0 : 0 ≤ x) (hp0 : 0 ≤ p) (hx : x ≤ a / (2 ^ k : ℚ)) (hp : p ≤ p_hi)
     (hprod : a * p_hi * (2 ^ δ : ℚ) ≤ 1) (hm : k + δ = m) : x * p ≤ (2 ^ m : ℚ)⁻¹ := by
@@ -691,32 +545,22 @@ private theorem dyadic_mul_le_inv_two_pow {x p a p_hi : ℚ} {k m : ℕ} (δ : �
   have ha0 : 0 ≤ a := (div_nonneg_iff.mp (hx0.trans hx)).resolve_right
     (fun h => by linarith [h.2, show (0 : ℚ) < 2 ^ k by positivity]) |>.1
   refine (mul_le_mul hx hp hp0 (div_nonneg ha0 (by positivity))).trans ?_
-  rw [show (a / (2 ^ k : ℚ)) * p_hi = (a * p_hi * (2 ^ δ : ℚ)) / (2 ^ (k + δ) : ℚ) by
-    rw [pow_add]; field_simp, ← one_div]
+  rw [show (a / (2 ^ k : ℚ)) * p_hi = (a * p_hi * (2 ^ δ : ℚ)) / (2 ^ (k + δ) : ℚ) by rw [pow_add]; field_simp, ← one_div]
   exact div_le_div_of_nonneg_right hprod (by positivity)
 
-private theorem sq8_eq_pow256 (y : ℚ) :
-    (((((((y ^ 2) ^ 2) ^ 2) ^ 2) ^ 2) ^ 2) ^ 2) ^ 2 = y ^ 256 := by ring
-private theorem sq6_eq_pow64 (y : ℚ) :
-    (((((y ^ 2) ^ 2) ^ 2) ^ 2) ^ 2) ^ 2 = y ^ 64 := by ring
-private theorem div_pow_mul_eq (a b : ℚ) (p q k : ℕ) :
-    a ^ (p * k) / b ^ (q * k) = (a ^ p / b ^ q) ^ k := by rw [div_pow, ← pow_mul, ← pow_mul]
+private theorem div_pow_mul_eq (a b : ℚ) (p q k : ℕ) : a ^ (p * k) / b ^ (q * k) = (a ^ p / b ^ q) ^ k := by
+  rw [div_pow, ← pow_mul, ← pow_mul]
 
-private theorem cbd8_inner_mgf_eq (r : ℚ) (e : ℤ) :
-    (∑ s : Fin 9, (1 / 8 : ℚ) * cbdWeight 8 s * r ^ (e * cbdVal 8 s)) =
-      (70 + 56 * (r ^ e + r ^ (-e)) + 28 * (r ^ (2 * e) + r ^ (-(2 * e))) +
-        8 * (r ^ (3 * e) + r ^ (-(3 * e))) + (r ^ (4 * e) + r ^ (-(4 * e)))) / 2048 := by
-  have hr : (∑ s : Fin 9, (1 / 8 : ℚ) * cbdWeight 8 s * r ^ (e * cbdVal 8 s)) =
-      ∑ k ∈ Finset.range 9,
-        (1 / 8 : ℚ) * ((Nat.choose 8 k : ℚ) / (2 ^ 8 : ℚ)) * r ^ (e * ((k : ℤ) - 4)) := by
-    rw [← Fin.sum_univ_eq_sum_range]; rfl
-  rw [hr]; simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]
-  norm_num [Nat.choose]
-  simp_rw [mul_comm e (2 : ℤ), mul_comm e (3 : ℤ), mul_comm e (4 : ℤ)]
-  ring
-
-private theorem prodTermRatMGF_kopis768_le :
-    prodTermRatMGF xiphos768Params (31 / 28) ≤ 105987 / 100000 := by
+private theorem prodTermRatMGF_kopis768_le : prodTermRatMGF xiphos768Params (31 / 28) ≤ 105987 / 100000 := by
+  have hinner : ∀ (r : ℚ) (e : ℤ),
+      (∑ s : Fin 9, (1 / 8 : ℚ) * cbdWeight 8 s * r ^ (e * cbdVal 8 s)) =
+        (70 + 56 * (r ^ e + r ^ (-e)) + 28 * (r ^ (2 * e) + r ^ (-(2 * e))) +
+          8 * (r ^ (3 * e) + r ^ (-(3 * e))) + (r ^ (4 * e) + r ^ (-(4 * e)))) / 2048 := fun r e => by
+    rw [show (∑ s : Fin 9, (1 / 8 : ℚ) * cbdWeight 8 s * r ^ (e * cbdVal 8 s)) =
+      ∑ k ∈ Finset.range 9, (1 / 8 : ℚ) * ((Nat.choose 8 k : ℚ) / (2 ^ 8 : ℚ)) * r ^ (e * ((k : ℤ) - 4)) by
+        rw [← Fin.sum_univ_eq_sum_range]; rfl]
+    simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]; norm_num [Nat.choose]
+    simp_rw [mul_comm e (2 : ℤ), mul_comm e (3 : ℤ), mul_comm e (4 : ℤ)]; ring
   have hval : ∀ r : ℚ, prodTermRatMGF xiphos768Params r =
       (746 + 112 * (r ^ 1 + (r ^ 1)⁻¹) + 168 * (r ^ 2 + (r ^ 2)⁻¹) +
         128 * (r ^ 3 + (r ^ 3)⁻¹) + 114 * (r ^ 4 + (r ^ 4)⁻¹) +
@@ -724,64 +568,49 @@ private theorem prodTermRatMGF_kopis768_le :
         16 * (r ^ 9 + (r ^ 9)⁻¹) + 10 * (r ^ 12 + (r ^ 12)⁻¹) +
         (r ^ 16 + (r ^ 16)⁻¹)) / 2048 := fun r => by
     unfold prodTermRatMGF
-    have hrew : (∑ e : Fin (2 ^ xiphos768Params.shiftQP), ∑ s : Fin (xiphos768Params.μ + 1),
+    rw [show (∑ e : Fin (2 ^ xiphos768Params.shiftQP), ∑ s : Fin (xiphos768Params.μ + 1),
           (1 / (2 ^ xiphos768Params.shiftQP : ℚ)) * cbdWeight xiphos768Params.μ s *
             r ^ (roundErrRpVal xiphos768Params e * cbdVal xiphos768Params.μ s)) =
-        ∑ k ∈ Finset.range 8, ∑ s : Fin 9,
-          (1 / 8 : ℚ) * cbdWeight 8 s * r ^ (((4 : ℤ) - (k : ℤ)) * cbdVal 8 s) := by
-      have h8 : (2 ^ xiphos768Params.shiftQP : ℚ) = 8 := by
-        norm_num [xiphos768Params, XiphosParams.shiftQP]
-      rw [← Fin.sum_univ_eq_sum_range]
-      change ∑ e : Fin 8, ∑ s : Fin 9, _ = _
-      simp_rw [h8, roundErrRpVal, xiphos768Params_h1]; rfl
-    rw [hrew]; simp_rw [cbd8_inner_mgf_eq]
-    simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add,
+        ∑ k ∈ Finset.range 8, ∑ s : Fin 9, (1 / 8 : ℚ) * cbdWeight 8 s * r ^ (((4 : ℤ) - (k : ℤ)) * cbdVal 8 s) by
+      rw [← Fin.sum_univ_eq_sum_range]; change ∑ e : Fin 8, ∑ s : Fin 9, _ = _
+      simp_rw [show (2 ^ xiphos768Params.shiftQP : ℚ) = 8 by norm_num [xiphos768Params, XiphosParams.shiftQP],
+        roundErrRpVal, xiphos768Params_h1]; rfl]
+    simp_rw [hinner, Finset.sum_range_succ, Finset.sum_range_zero, zero_add,
       Nat.cast_zero, Nat.cast_one, Nat.cast_ofNat, Int.reduceSub, Int.reduceMul,
       zpow_neg, zpow_ofNat, inv_inv]; ring
   rw [hval (31 / 28)]; norm_num
 
-private theorem cbd6_inner_mgf_eq (r : ℚ) (e : ℤ) :
-    (∑ s : Fin 7, (1 / 8 : ℚ) * cbdWeight 6 s * r ^ (e * cbdVal 6 s)) =
-      (20 + 15 * (r ^ e + r ^ (-e)) + 6 * (r ^ (2 * e) + r ^ (-(2 * e))) +
-        (r ^ (3 * e) + r ^ (-(3 * e)))) / 512 := by
-  have hr : (∑ s : Fin 7, (1 / 8 : ℚ) * cbdWeight 6 s * r ^ (e * cbdVal 6 s)) =
-      ∑ k ∈ Finset.range 7,
-        (1 / 8 : ℚ) * ((Nat.choose 6 k : ℚ) / (2 ^ 6 : ℚ)) * r ^ (e * ((k : ℤ) - 3)) := by
-    rw [← Fin.sum_univ_eq_sum_range]; rfl
-  rw [hr]; simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]
-  norm_num [Nat.choose]
-  simp_rw [mul_comm e (2 : ℤ), mul_comm e (3 : ℤ)]
-  ring
-
-private theorem prodTermRatMGF_kopis1024_le :
-    prodTermRatMGF xiphos1024Params (9 / 8) ≤ 10601 / 10000 := by
+private theorem prodTermRatMGF_kopis1024_le : prodTermRatMGF xiphos1024Params (9 / 8) ≤ 10601 / 10000 := by
+  have hinner : ∀ (r : ℚ) (e : ℤ),
+      (∑ s : Fin 7, (1 / 8 : ℚ) * cbdWeight 6 s * r ^ (e * cbdVal 6 s)) =
+        (20 + 15 * (r ^ e + r ^ (-e)) + 6 * (r ^ (2 * e) + r ^ (-(2 * e))) +
+          (r ^ (3 * e) + r ^ (-(3 * e)))) / 512 := fun r e => by
+    rw [show (∑ s : Fin 7, (1 / 8 : ℚ) * cbdWeight 6 s * r ^ (e * cbdVal 6 s)) =
+      ∑ k ∈ Finset.range 7, (1 / 8 : ℚ) * ((Nat.choose 6 k : ℚ) / (2 ^ 6 : ℚ)) * r ^ (e * ((k : ℤ) - 3)) by
+        rw [← Fin.sum_univ_eq_sum_range]; rfl]
+    simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]; norm_num [Nat.choose]
+    simp_rw [mul_comm e (2 : ℤ), mul_comm e (3 : ℤ)]; ring
   have hval : ∀ r : ℚ, prodTermRatMGF xiphos1024Params r =
       (204 + 30 * (r ^ 1 + (r ^ 1)⁻¹) + 42 * (r ^ 2 + (r ^ 2)⁻¹) +
         32 * (r ^ 3 + (r ^ 3)⁻¹) + 27 * (r ^ 4 + (r ^ 4)⁻¹) +
         14 * (r ^ 6 + (r ^ 6)⁻¹) + 6 * (r ^ 8 + (r ^ 8)⁻¹) +
         2 * (r ^ 9 + (r ^ 9)⁻¹) + (r ^ 12 + (r ^ 12)⁻¹)) / 512 := fun r => by
     unfold prodTermRatMGF
-    have hrew : (∑ e : Fin (2 ^ xiphos1024Params.shiftQP), ∑ s : Fin (xiphos1024Params.μ + 1),
+    rw [show (∑ e : Fin (2 ^ xiphos1024Params.shiftQP), ∑ s : Fin (xiphos1024Params.μ + 1),
           (1 / (2 ^ xiphos1024Params.shiftQP : ℚ)) * cbdWeight xiphos1024Params.μ s *
             r ^ (roundErrRpVal xiphos1024Params e * cbdVal xiphos1024Params.μ s)) =
-        ∑ k ∈ Finset.range 8, ∑ s : Fin 7,
-          (1 / 8 : ℚ) * cbdWeight 6 s * r ^ (((4 : ℤ) - (k : ℤ)) * cbdVal 6 s) := by
-      have h8 : (2 ^ xiphos1024Params.shiftQP : ℚ) = 8 := by
-        norm_num [xiphos1024Params, XiphosParams.shiftQP]
-      rw [← Fin.sum_univ_eq_sum_range]
-      change ∑ e : Fin 8, ∑ s : Fin 7, _ = _
-      simp_rw [h8, roundErrRpVal, xiphos1024Params_h1]; rfl
-    rw [hrew]; simp_rw [cbd6_inner_mgf_eq]
-    simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add,
+        ∑ k ∈ Finset.range 8, ∑ s : Fin 7, (1 / 8 : ℚ) * cbdWeight 6 s * r ^ (((4 : ℤ) - (k : ℤ)) * cbdVal 6 s) by
+      rw [← Fin.sum_univ_eq_sum_range]; change ∑ e : Fin 8, ∑ s : Fin 7, _ = _
+      simp_rw [show (2 ^ xiphos1024Params.shiftQP : ℚ) = 8 by norm_num [xiphos1024Params, XiphosParams.shiftQP],
+        roundErrRpVal, xiphos1024Params_h1]; rfl]
+    simp_rw [hinner, Finset.sum_range_succ, Finset.sum_range_zero, zero_add,
       Nat.cast_zero, Nat.cast_one, Nat.cast_ofNat, Int.reduceSub, Int.reduceMul,
       zpow_neg, zpow_ofNat, inv_inv]; ring
   rw [hval (9 / 8)]; norm_num
 
 /-! ## Concrete Kopis-768 and Kopis-1024 DFR bounds -/
 
-/-- Generic 256-coefficient union-bound lifter from a single-coefficient DFR bound
-`2 ^ (-(k + 8))` to the full-polynomial bound `2 ^ (-k)`. -/
-private theorem kopis_cbd_dfr_of_single (P : XiphosParams) {k : ℕ} (_hn : P.n = 256)
+private theorem kopis_cbd_dfr_of_single (P : XiphosParams) {k : ℕ}
     (hsingle : pmfProb (kopisCoeffSamplePMF P)
       (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) ≤ (2 ^ (k + 8) : ℝ)⁻¹) :
     (256 : ℝ) * pmfProb (kopisCoeffSamplePMF P)
@@ -790,31 +619,21 @@ private theorem kopis_cbd_dfr_of_single (P : XiphosParams) {k : ℕ} (_hn : P.n 
       (∀ i : Fin 256, pmfProb ν (fun ω => kopisNoiseQExceeds P (noise ω i)) ≤
         pmfProb (kopisCoeffSamplePMF P) (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω))) →
       pmfProb ν (fun ω => ∃ i : Fin 256, kopisNoiseQExceeds P (noise ω i)) ≤ (2 ^ k : ℝ)⁻¹ ∧
-        ν.toOuterMeasure {ω | ∃ i : Fin 256, kopisNoiseQExceeds P (noise ω i)} ≤
-          ((2 : ℝ≥0∞) ^ k)⁻¹) := by
+        ν.toOuterMeasure {ω | ∃ i : Fin 256, kopisNoiseQExceeds P (noise ω i)} ≤ ((2 : ℝ≥0∞) ^ k)⁻¹) := by
   have h256 : (256 : ℝ) * pmfProb (kopisCoeffSamplePMF P)
       (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) ≤ (2 ^ k : ℝ)⁻¹ :=
-    (mul_le_mul_of_nonneg_left hsingle (by positivity)).trans_eq
-      (by rw [pow_add, mul_inv]; norm_num; ring)
+    (mul_le_mul_of_nonneg_left hsingle (by positivity)).trans_eq (by rw [pow_add, mul_inv]; norm_num; ring)
   refine ⟨h256, fun ν noise hmarg => ?_⟩
-  have hunion : pmfProb ν (fun ω => ∃ i : Fin 256, kopisNoiseQExceeds P (noise ω i)) ≤
-      (2 ^ k : ℝ)⁻¹ :=
-    ((pmfProb_exists_le_sum ν _).trans (Finset.sum_le_sum fun i _ => hmarg i)).trans
-      (by simpa [Finset.sum_const, nsmul_eq_mul] using h256)
+  have hunion := ((pmfProb_exists_le_sum ν _).trans (Finset.sum_le_sum fun i _ => hmarg i)).trans
+    (by simpa [Finset.sum_const, nsmul_eq_mul] using h256)
   exact ⟨hunion, ofReal_inv_two_pow k ▸ toOuterMeasure_le_of_pmfProb_le ν _ hunion⟩
 
-/-- Generic single-coefficient DFR lifter from a rational Chernoff bound `≤ (2 ^ k)⁻¹`. -/
 private theorem kopis_single_coeff_dfr_of_rat (P : XiphosParams) {r M : ℚ} {k : ℕ}
-    (hr : 1 < r) (hM : prodTermRatMGF P r ≤ M)
-    (hmargin : 2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1) ≤ P.q / 4)
-    (hrat : (((M ^ kopisInnerTerms P /
-          r ^ (P.q / 4 - 2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1))) *
-        ((1 + r ^ (2 ^ P.shiftQP - 1)) /
-          ((2 ^ P.shiftPT : ℚ) * (r ^ (2 ^ P.shiftQP) - 1))) : ℚ)) ≤ (2 ^ k : ℚ)⁻¹) :
-    pmfProb (kopisCoeffSamplePMF P)
-        (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) ≤ (2 ^ k : ℝ)⁻¹ ∧
-    (kopisCoeffSamplePMF P).toOuterMeasure
-        {ω | kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)} ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ := by
+    (hr : 1 < r) (hM : prodTermRatMGF P r ≤ M) (hmargin : 2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1) ≤ P.q / 4)
+    (hrat : (((M ^ kopisInnerTerms P / r ^ (P.q / 4 - 2 ^ P.shiftQP * 2 ^ (P.shiftPT - 1))) *
+      ((1 + r ^ (2 ^ P.shiftQP - 1)) / ((2 ^ P.shiftPT : ℚ) * (r ^ (2 ^ P.shiftQP) - 1))) : ℚ)) ≤ (2 ^ k : ℚ)⁻¹) :
+    pmfProb (kopisCoeffSamplePMF P) (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) ≤ (2 ^ k : ℝ)⁻¹ ∧
+    (kopisCoeffSamplePMF P).toOuterMeasure {ω | kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)} ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ := by
   have hreal := (kopis_single_coeff_chernoff_prob_le P hr hM hmargin).trans
     (by simpa only [Rat.cast_inv, Rat.cast_pow, Rat.cast_ofNat] using (Rat.cast_le (K := ℝ)).mpr hrat)
   exact ⟨hreal, ofReal_inv_two_pow k ▸ toOuterMeasure_le_of_pmfProb_le _ _ hreal⟩
@@ -822,25 +641,21 @@ private theorem kopis_single_coeff_dfr_of_rat (P : XiphosParams) {r M : ℚ} {k 
 /-- **Kopis-768 single-coefficient DFR bound (`≤ 2 ^ (-139)`).** -/
 theorem kopis768_single_coeff_dfr_error_bound :
     pmfProb (kopisCoeffSamplePMF xiphos768Params)
-        (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω)) ≤
-      (2 ^ 139 : ℝ)⁻¹ ∧
+        (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω)) ≤ (2 ^ 139 : ℝ)⁻¹ ∧
     (kopisCoeffSamplePMF xiphos768Params).toOuterMeasure
-        {ω | kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω)} ≤
-      ((2 : ℝ≥0∞) ^ 139)⁻¹ := by
+        {ω | kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω)} ≤ ((2 : ℝ≥0∞) ^ 139)⁻¹ := by
   refine kopis_single_coeff_dfr_of_rat xiphos768Params (r := 31 / 28) (M := 105987 / 100000)
     (by norm_num) prodTermRatMGF_kopis768_le (by decide) ?_
   rw [kopis768_innerTerms_eq,
-    show xiphos768Params.q / 4 - 2 ^ xiphos768Params.shiftQP * 2 ^ (xiphos768Params.shiftPT - 1) =
-      1792 from rfl,
+    show xiphos768Params.q / 4 - 2 ^ xiphos768Params.shiftQP * 2 ^ (xiphos768Params.shiftPT - 1) = 1792 from rfl,
     show 2 ^ xiphos768Params.shiftQP - 1 = 7 from rfl,
-    show (2 ^ xiphos768Params.shiftPT : ℚ) = 64 by
-      norm_num [xiphos768Params, XiphosParams.shiftPT],
+    show (2 ^ xiphos768Params.shiftPT : ℚ) = 64 by norm_num [xiphos768Params, XiphosParams.shiftPT],
     show 2 ^ xiphos768Params.shiftQP = 8 from rfl,
     show (1536 : ℕ) = 6 * 256 from rfl, show (1792 : ℕ) = 7 * 256 from rfl, div_pow_mul_eq]
   generalize hxdef : (105987 / 100000 : ℚ) ^ 6 / (31 / 28 : ℚ) ^ 7 = x
   have hx0 : 0 ≤ x := by rw [← hxdef]; positivity
-  have h0 : x ≤ (695169 / 1000000 : ℚ) / (2 ^ 0 : ℚ) := by rw [← hxdef]; norm_num
-  have h1 := dyadic_sq_le 1 hx0 h0 (b := 966520 / 1000000) (by norm_num) (k' := 1) rfl
+  have h1 := dyadic_sq_le 1 hx0 (by rw [← hxdef]; norm_num : x ≤ (695169 / 1000000 : ℚ) / (2 ^ 0 : ℚ))
+    (b := 966520 / 1000000) (by norm_num) (k' := 1) rfl
   have h2 := dyadic_sq_le 0 (sq_nonneg _) h1 (b := 934161 / 1000000) (by norm_num) (k' := 2) rfl
   have h3 := dyadic_sq_le 0 (sq_nonneg _) h2 (b := 872657 / 1000000) (by norm_num) (k' := 4) rfl
   have h4 := dyadic_sq_le 0 (sq_nonneg _) h3 (b := 761531 / 1000000) (by norm_num) (k' := 8) rfl
@@ -849,46 +664,39 @@ theorem kopis768_single_coeff_dfr_error_bound :
   have h7 := dyadic_sq_le 1 (sq_nonneg _) h6 (b := 904884 / 1000000) (by norm_num) (k' := 67) rfl
   have h8 := dyadic_sq_le 0 (sq_nonneg _) h7 (b := 818816 / 1000000) (by norm_num) (k' := 134) rfl
   exact dyadic_mul_le_inv_two_pow 5 (pow_nonneg hx0 256) (by norm_num)
-    (sq8_eq_pow256 x ▸ h8) (p_hi := 189 / 5000) (by norm_num) (by norm_num) rfl
+    ((by ring : (((((((x ^ 2) ^ 2) ^ 2) ^ 2) ^ 2) ^ 2) ^ 2) ^ 2 = x ^ 256) ▸ h8)
+    (p_hi := 189 / 5000) (by norm_num) (by norm_num) rfl
 
-/-- **Kopis-768 full-polynomial CBD DFR bound (`≤ 2 ^ (-131)` via 256-coordinate union bound).** -/
+/-- **Kopis-768 full-polynomial CBD DFR bound (`≤ 2 ^ (-131)`).** -/
 theorem kopis768_cbd_dfr_error_bound :
     (256 : ℝ) * pmfProb (kopisCoeffSamplePMF xiphos768Params)
-        (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω)) ≤
-      (2 ^ 131 : ℝ)⁻¹ ∧
+        (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω)) ≤ (2 ^ 131 : ℝ)⁻¹ ∧
     (∀ {Ω : Type*} [Fintype Ω] (ν : PMF Ω) (noise : Ω → Fin 256 → ℤ),
       (∀ k : Fin 256, pmfProb ν (fun ω => kopisNoiseQExceeds xiphos768Params (noise ω k)) ≤
         pmfProb (kopisCoeffSamplePMF xiphos768Params)
           (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω))) →
-      pmfProb ν (fun ω => ∃ k : Fin 256, kopisNoiseQExceeds xiphos768Params (noise ω k)) ≤
-          (2 ^ 131 : ℝ)⁻¹ ∧
-        ν.toOuterMeasure {ω | ∃ k : Fin 256, kopisNoiseQExceeds xiphos768Params (noise ω k)} ≤
-          ((2 : ℝ≥0∞) ^ 131)⁻¹) :=
-  kopis_cbd_dfr_of_single xiphos768Params rfl kopis768_single_coeff_dfr_error_bound.1
+      pmfProb ν (fun ω => ∃ k : Fin 256, kopisNoiseQExceeds xiphos768Params (noise ω k)) ≤ (2 ^ 131 : ℝ)⁻¹ ∧
+        ν.toOuterMeasure {ω | ∃ k : Fin 256, kopisNoiseQExceeds xiphos768Params (noise ω k)} ≤ ((2 : ℝ≥0∞) ^ 131)⁻¹) :=
+  kopis_cbd_dfr_of_single xiphos768Params kopis768_single_coeff_dfr_error_bound.1
 
 /-- **Kopis-1024 single-coefficient DFR bound (`≤ 2 ^ (-167)`).** -/
 theorem kopis1024_single_coeff_dfr_error_bound :
     pmfProb (kopisCoeffSamplePMF xiphos1024Params)
-        (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω)) ≤
-      (2 ^ 167 : ℝ)⁻¹ ∧
+        (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω)) ≤ (2 ^ 167 : ℝ)⁻¹ ∧
     (kopisCoeffSamplePMF xiphos1024Params).toOuterMeasure
-        {ω | kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω)} ≤
-      ((2 : ℝ≥0∞) ^ 167)⁻¹ := by
+        {ω | kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω)} ≤ ((2 : ℝ≥0∞) ^ 167)⁻¹ := by
   refine kopis_single_coeff_dfr_of_rat xiphos1024Params (r := 9 / 8) (M := 10601 / 10000)
     (by norm_num) prodTermRatMGF_kopis1024_le (by decide) ?_
   rw [kopis1024_innerTerms_eq,
-    show xiphos1024Params.q / 4 - 2 ^ xiphos1024Params.shiftQP * 2 ^ (xiphos1024Params.shiftPT - 1) =
-      1984 from rfl,
+    show xiphos1024Params.q / 4 - 2 ^ xiphos1024Params.shiftQP * 2 ^ (xiphos1024Params.shiftPT - 1) = 1984 from rfl,
     show 2 ^ xiphos1024Params.shiftQP - 1 = 7 from rfl,
-    show (2 ^ xiphos1024Params.shiftPT : ℚ) = 16 by
-      norm_num [xiphos1024Params, XiphosParams.shiftPT],
+    show (2 ^ xiphos1024Params.shiftPT : ℚ) = 16 by norm_num [xiphos1024Params, XiphosParams.shiftPT],
     show 2 ^ xiphos1024Params.shiftQP = 8 from rfl,
     show (2048 : ℕ) = 32 * 64 from rfl, show (1984 : ℕ) = 31 * 64 from rfl, div_pow_mul_eq]
   generalize hxdef : (10601 / 10000 : ℚ) ^ 32 / (9 / 8 : ℚ) ^ 31 = x
   have hx0 : 0 ≤ x := by rw [← hxdef]; positivity
   have h0 : x ≤ (6722 / 10000 : ℚ) / (2 ^ 2 : ℚ) := by
-    rw [← hxdef, show ∀ a b : ℚ, a ^ 32 / b ^ 31 = (a ^ 8 / b ^ 8) ^ 3 * (a ^ 8 / b ^ 7)
-      from fun _ _ => by ring]
+    rw [← hxdef, show ∀ a b : ℚ, a ^ 32 / b ^ 31 = (a ^ 8 / b ^ 8) ^ 3 * (a ^ 8 / b ^ 7) from fun _ _ => by ring]
     exact (mul_le_mul (pow_le_pow_left₀ (by positivity)
         (by norm_num : (10601 / 10000 : ℚ) ^ 8 / (9 / 8 : ℚ) ^ 8 ≤ 62167 / 100000) 3)
       (by norm_num : (10601 / 10000 : ℚ) ^ 8 / (9 / 8 : ℚ) ^ 7 ≤ 34969 / 50000)
@@ -900,61 +708,49 @@ theorem kopis1024_single_coeff_dfr_error_bound :
   have h5 := dyadic_sq_le 0 (sq_nonneg _) h4 (b := 7938 / 10000) (by norm_num) (k' := 82) rfl
   have h6 := dyadic_sq_le 0 (sq_nonneg _) h5 (b := 6302 / 10000) (by norm_num) (k' := 164) rfl
   exact dyadic_mul_le_inv_two_pow 3 (pow_nonneg hx0 64) (by norm_num)
-    (sq6_eq_pow64 x ▸ h6) (p_hi := 131 / 1000) (by norm_num) (by norm_num) rfl
+    ((by ring : (((((x ^ 2) ^ 2) ^ 2) ^ 2) ^ 2) ^ 2 = x ^ 64) ▸ h6)
+    (p_hi := 131 / 1000) (by norm_num) (by norm_num) rfl
 
-/-- **Kopis-1024 full-polynomial CBD DFR bound (`≤ 2 ^ (-159)` via 256-coordinate union bound).** -/
+/-- **Kopis-1024 full-polynomial CBD DFR bound (`≤ 2 ^ (-159)`).** -/
 theorem kopis1024_cbd_dfr_error_bound :
     (256 : ℝ) * pmfProb (kopisCoeffSamplePMF xiphos1024Params)
-        (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω)) ≤
-      (2 ^ 159 : ℝ)⁻¹ ∧
+        (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω)) ≤ (2 ^ 159 : ℝ)⁻¹ ∧
     (∀ {Ω : Type*} [Fintype Ω] (ν : PMF Ω) (noise : Ω → Fin 256 → ℤ),
       (∀ k : Fin 256, pmfProb ν (fun ω => kopisNoiseQExceeds xiphos1024Params (noise ω k)) ≤
         pmfProb (kopisCoeffSamplePMF xiphos1024Params)
           (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω))) →
-      pmfProb ν (fun ω => ∃ k : Fin 256, kopisNoiseQExceeds xiphos1024Params (noise ω k)) ≤
-          (2 ^ 159 : ℝ)⁻¹ ∧
-        ν.toOuterMeasure {ω | ∃ k : Fin 256, kopisNoiseQExceeds xiphos1024Params (noise ω k)} ≤
-          ((2 : ℝ≥0∞) ^ 159)⁻¹) :=
-  kopis_cbd_dfr_of_single xiphos1024Params rfl kopis1024_single_coeff_dfr_error_bound.1
+      pmfProb ν (fun ω => ∃ k : Fin 256, kopisNoiseQExceeds xiphos1024Params (noise ω k)) ≤ (2 ^ 159 : ℝ)⁻¹ ∧
+        ν.toOuterMeasure {ω | ∃ k : Fin 256, kopisNoiseQExceeds xiphos1024Params (noise ω k)} ≤ ((2 : ℝ≥0∞) ^ 159)⁻¹) :=
+  kopis_cbd_dfr_of_single xiphos1024Params kopis1024_single_coeff_dfr_error_bound.1
 
 /-! ## PKE decryption-failure and capstone bridges -/
 
-/-- **Generic PKE-to-DFR bridge.** If each coordinate exceeds `[-q/4, q/4)` with probability at
-most `ε_coeff`, then `pkeDecrypt` fails with probability at most `P.n * ε_coeff`. -/
+/-- **Generic PKE-to-DFR bridge.** -/
 theorem kopis_pke_decrypt_fail_prob_le_of_noise_model (P : XiphosParams)
     {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
-    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ)
-    (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
+    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ) (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
     (m : Poly2 P) {ε_coeff : ℝ}
-    (hmarg : ∀ k : Fin P.n,
-      pmfProb ν (fun ω =>
-        kopisNoiseQExceeds P ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff k)) ≤ ε_coeff) :
+    (hmarg : ∀ k : Fin P.n, pmfProb ν (fun ω =>
+      kopisNoiseQExceeds P ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff k)) ≤ ε_coeff) :
     ν.toOuterMeasure
         {ω | pkeDecrypt P (secS ω)
           (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
       ENNReal.ofReal ((P.n : ℝ) * ε_coeff) := by
-  have hsub :
-      {ω : Ω | pkeDecrypt P (secS ω)
-          (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA ω) (secS ω)) m (secS' ω)) ≠ m} ⊆
-      {ω : Ω | ∃ k : Fin P.n,
-          kopisNoiseQExceeds P ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff k)} := by
-    intro ω hfail; by_contra hno
-    exact hfail (pkeDecrypt_eq_of_not_kopisNoiseQExceeds P (matA ω) (secS ω) (secS' ω) m
-      fun k hk => hno ⟨k, hk⟩)
+  have hsub : {ω : Ω | pkeDecrypt P (secS ω)
+      (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA ω) (secS ω)) m (secS' ω)) ≠ m} ⊆
+    {ω : Ω | ∃ k : Fin P.n, kopisNoiseQExceeds P ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff k)} :=
+    fun ω hfail => by_contra fun hno => hfail (pkeDecrypt_eq_of_not_kopisNoiseQExceeds P _ _ _ m fun k hk => hno ⟨k, hk⟩)
   exact (ν.toOuterMeasure.mono hsub).trans (toOuterMeasure_le_of_pmfProb_le ν _ <|
     (pmfProb_exists_le_sum ν _).trans <|
       (Finset.sum_le_sum fun k _ => hmarg k).trans_eq (by simp [Finset.sum_const, nsmul_eq_mul]))
 
-/-- Generic Kopis PKE failure-probability lifter from single-coefficient DFR `2 ^ (-(k + 8))`. -/
 private theorem kopis_pke_fail_of_single (P : XiphosParams) {k : ℕ} (hn : P.n = 256)
     (hsingle : pmfProb (kopisCoeffSamplePMF P)
       (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) ≤ (2 ^ (k + 8) : ℝ)⁻¹)
     {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
-    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ)
-    (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P)
+    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ) (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P)
     (hmarg : ∀ j : Fin 256,
-      pmfProb ν (fun ω => kopisNoiseQExceeds P
-          ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff (finCongr hn.symm j))) ≤
+      pmfProb ν (fun ω => kopisNoiseQExceeds P ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff (finCongr hn.symm j))) ≤
       pmfProb (kopisCoeffSamplePMF P) (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω))) :
     ν.toOuterMeasure
         {ω | pkeDecrypt P (secS ω)
@@ -962,107 +758,78 @@ private theorem kopis_pke_fail_of_single (P : XiphosParams) {k : ℕ} (hn : P.n 
       ((2 : ℝ≥0∞) ^ k)⁻¹ := by
   have h := kopis_pke_decrypt_fail_prob_le_of_noise_model P ν matA secS secS' m
     (ε_coeff := (2 ^ (k + 8) : ℝ)⁻¹) fun j =>
-      (show pmfProb ν (fun ω => kopisNoiseQExceeds P
-          ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff j)) ≤
+      (show pmfProb ν (fun ω => kopisNoiseQExceeds P ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff j)) ≤
         pmfProb (kopisCoeffSamplePMF P) (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) by
-        simpa only [finCongr_apply, Fin.cast_cast, Fin.cast_eq_self] using
-          hmarg (finCongr hn j)).trans hsingle
-  rw [hn, show ((256 : ℕ) : ℝ) * (2 ^ (k + 8) : ℝ)⁻¹ = (2 ^ k : ℝ)⁻¹ by
-      rw [pow_add, mul_inv]; norm_num; ring, ofReal_inv_two_pow] at h
-  exact h
+        simpa only [finCongr_apply, Fin.cast_cast, Fin.cast_eq_self] using hmarg (finCongr hn j)).trans hsingle
+  rwa [hn, show ((256 : ℕ) : ℝ) * (2 ^ (k + 8) : ℝ)⁻¹ = (2 ^ k : ℝ)⁻¹ by
+    rw [pow_add, mul_inv]; norm_num; ring, ofReal_inv_two_pow] at h
 
 /-- **Kopis-768 PKE decryption-failure bridge (`≤ 2 ^ (-131)`).** -/
-theorem kopis768_pke_decrypt_fail_prob_le_of_noise_model
-    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+theorem kopis768_pke_decrypt_fail_prob_le_of_noise_model {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
     (matA : Ω → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
     (secS secS' : Ω → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
     (m : Poly2 xiphos768Params)
     (hmarg : ∀ k : Fin 256,
-      pmfProb ν (fun ω => kopisNoiseQExceeds xiphos768Params
-          ((pkeNoiseQ xiphos768Params (matA ω) (secS ω) (secS' ω) m).coeff k)) ≤
-      pmfProb (kopisCoeffSamplePMF xiphos768Params)
-        (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω))) :
+      pmfProb ν (fun ω => kopisNoiseQExceeds xiphos768Params ((pkeNoiseQ xiphos768Params (matA ω) (secS ω) (secS' ω) m).coeff k)) ≤
+      pmfProb (kopisCoeffSamplePMF xiphos768Params) (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω))) :
     ν.toOuterMeasure
         {ω | pkeDecrypt xiphos768Params (secS ω)
-          (pkeEncryptFromNonce xiphos768Params
-            (pkeKeyGenFromSamples xiphos768Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+          (pkeEncryptFromNonce xiphos768Params (pkeKeyGenFromSamples xiphos768Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
       ((2 : ℝ≥0∞) ^ 131)⁻¹ :=
-  kopis_pke_fail_of_single xiphos768Params rfl kopis768_single_coeff_dfr_error_bound.1
-    ν matA secS secS' m hmarg
+  kopis_pke_fail_of_single xiphos768Params rfl kopis768_single_coeff_dfr_error_bound.1 ν matA secS secS' m hmarg
 
 /-- **Kopis-1024 PKE decryption-failure bridge (`≤ 2 ^ (-159)`).** -/
-theorem kopis1024_pke_decrypt_fail_prob_le_of_noise_model
-    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+theorem kopis1024_pke_decrypt_fail_prob_le_of_noise_model {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
     (matA : Ω → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
     (secS secS' : Ω → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
     (m : Poly2 xiphos1024Params)
     (hmarg : ∀ k : Fin 256,
-      pmfProb ν (fun ω => kopisNoiseQExceeds xiphos1024Params
-          ((pkeNoiseQ xiphos1024Params (matA ω) (secS ω) (secS' ω) m).coeff k)) ≤
-      pmfProb (kopisCoeffSamplePMF xiphos1024Params)
-        (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω))) :
+      pmfProb ν (fun ω => kopisNoiseQExceeds xiphos1024Params ((pkeNoiseQ xiphos1024Params (matA ω) (secS ω) (secS' ω) m).coeff k)) ≤
+      pmfProb (kopisCoeffSamplePMF xiphos1024Params) (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω))) :
     ν.toOuterMeasure
         {ω | pkeDecrypt xiphos1024Params (secS ω)
-          (pkeEncryptFromNonce xiphos1024Params
-            (pkeKeyGenFromSamples xiphos1024Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+          (pkeEncryptFromNonce xiphos1024Params (pkeKeyGenFromSamples xiphos1024Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
       ((2 : ℝ≥0∞) ^ 159)⁻¹ :=
-  kopis_pke_fail_of_single xiphos1024Params rfl kopis1024_single_coeff_dfr_error_bound.1
-    ν matA secS secS' m hmarg
+  kopis_pke_fail_of_single xiphos1024Params rfl kopis1024_single_coeff_dfr_error_bound.1 ν matA secS secS' m hmarg
 
 private theorem ennreal_chernoff_rom_sum_le {qH num dfrExp outExp : ℕ}
-    (hdfr : 2 * qH * 2 ^ (outExp + 1) ≤ 2 ^ dfrExp)
-    (hrom : num * 2 ^ (outExp + 1) ≤ 2 ^ 256) :
-    2 * (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + (num : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
-      ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
-  have hdiv : ∀ {a m k : ℕ}, a * 2 ^ k ≤ 2 ^ m →
-      (a : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ m) ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ := fun {a m k} h => by
-    rw [ENNReal.div_le_iff_le_mul (Or.inl (by positivity))
-      (Or.inl (ENNReal.pow_ne_top (by norm_num)))]
-    have hk0 : ((2 : ℝ≥0∞) ^ k) ≠ 0 := by positivity
-    have hkT : ((2 : ℝ≥0∞) ^ k) ≠ ⊤ := ENNReal.pow_ne_top (by norm_num)
+    (hdfr : 2 * qH * 2 ^ (outExp + 1) ≤ 2 ^ dfrExp) (hrom : num * 2 ^ (outExp + 1) ≤ 2 ^ 256) :
+    2 * (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + (num : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
+  have hdiv : ∀ {a m k : ℕ}, a * 2 ^ k ≤ 2 ^ m → (a : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ m) ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ := fun {a m k} h => by
+    rw [ENNReal.div_le_iff_le_mul (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num)))]
     calc (a : ℝ≥0∞) = ((2 : ℝ≥0∞) ^ k)⁻¹ * ((a : ℝ≥0∞) * (2 : ℝ≥0∞) ^ k) := by
-          rw [mul_comm (a : ℝ≥0∞), ← mul_assoc, ENNReal.inv_mul_cancel hk0 hkT, one_mul]
+          rw [mul_comm (a : ℝ≥0∞), ← mul_assoc, ENNReal.inv_mul_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
       _ ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ * ((2 : ℝ≥0∞) ^ m) := by gcongr; exact_mod_cast h
   have ht1 : 2 * (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ ≤ ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ := by
     simpa only [div_eq_mul_inv, Nat.cast_mul, Nat.cast_ofNat] using hdiv hdfr
-  have hhalf : ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ + ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ =
-      ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
-    rw [pow_succ, ENNReal.mul_inv (Or.inl (by positivity))
-      (Or.inl (ENNReal.pow_ne_top (by norm_num))), ← mul_add, ENNReal.inv_two_add_inv_two, mul_one]
-  exact (add_le_add ht1 (hdiv hrom)).trans_eq hhalf
+  exact (add_le_add ht1 (hdiv hrom)).trans_eq <| by
+    rw [pow_succ, ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num))),
+      ← mul_add, ENNReal.inv_two_add_inv_two, mul_one]
 
 /-- **Kopis-768 classical-ROM capstone bridge using Chernoff DFR `2 ^ (-131)`** (`2 ^ (-81)` / `2 ^ (-65)`). -/
 theorem kopis768_chernoff_dfr_rom_bridge_error_bound :
     (2 * ((2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 131)⁻¹ +
-        ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
-          ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 81)⁻¹) ∧
+        ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 81)⁻¹) ∧
     (2 * ((2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 131)⁻¹ +
-        ((12 * 2 ^ 64 + 2 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
-          ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 65)⁻¹) :=
-  ⟨ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num),
-   ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num)⟩
+        ((12 * 2 ^ 64 + 2 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 65)⁻¹) :=
+  ⟨ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num), ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num)⟩
 
 /-- **Kopis-1024 classical-ROM capstone bridge using Chernoff DFR `2 ^ (-159)`** (`2 ^ (-109)` / `2 ^ (-93)`). -/
 theorem kopis1024_chernoff_dfr_rom_bridge_error_bound :
     (2 * ((2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 159)⁻¹ +
-        ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
-          ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 109)⁻¹) ∧
+        ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 109)⁻¹) ∧
     (2 * ((2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 159)⁻¹ +
-        ((12 * 2 ^ 64 + 2 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
-          ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 93)⁻¹) :=
-  ⟨ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num),
-   ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num)⟩
+        ((12 * 2 ^ 64 + 2 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 93)⁻¹) :=
+  ⟨ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num), ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num)⟩
 
 /-- **Kopis-768 naive-QROM HHK17 cliff using Chernoff DFR `2 ^ (-131)`** (`2 ^ (-32)` / `1`). -/
 theorem kopis768_chernoff_dfr_qrom_cliff_error_bound :
-    8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 131 : ℝ)⁻¹ = (2 ^ 32 : ℝ)⁻¹ ∧
-      8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 131 : ℝ)⁻¹ = 1 :=
+    8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 131 : ℝ)⁻¹ = (2 ^ 32 : ℝ)⁻¹ ∧ 8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 131 : ℝ)⁻¹ = 1 :=
   ⟨by norm_num, by norm_num⟩
 
 /-- **Kopis-1024 naive-QROM HHK17 cliff using Chernoff DFR `2 ^ (-159)`** (`2 ^ (-60)` / `2 ^ (-28)`). -/
 theorem kopis1024_chernoff_dfr_qrom_cliff_error_bound :
-    8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 159 : ℝ)⁻¹ = (2 ^ 60 : ℝ)⁻¹ ∧
-      8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 159 : ℝ)⁻¹ = (2 ^ 28 : ℝ)⁻¹ :=
+    8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 159 : ℝ)⁻¹ = (2 ^ 60 : ℝ)⁻¹ ∧ 8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 159 : ℝ)⁻¹ = (2 ^ 28 : ℝ)⁻¹ :=
   ⟨by norm_num, by norm_num⟩
 
 end Xiphos.Kopis

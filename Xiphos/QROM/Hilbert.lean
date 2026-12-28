@@ -135,10 +135,6 @@ theorem norm_sq_le (hP : IsProj P) (ψ : QState ι) : ‖P ψ‖ ^ 2 ≤ ‖ψ�
 theorem norm_le (hP : IsProj P) (ψ : QState ι) : ‖P ψ‖ ≤ ‖ψ‖ := by
   nlinarith [hP.norm_sq_le ψ, norm_nonneg (P ψ), norm_nonneg ψ]
 
-/-- Complementary projection contracts norm: `‖ψ - P ψ‖ ≤ ‖ψ‖`. -/
-theorem norm_compl_le (hP : IsProj P) (ψ : QState ι) : ‖ψ - P ψ‖ ≤ ‖ψ‖ := by
-  simpa [LinearMap.sub_apply] using hP.compl.norm_le ψ
-
 end IsProj
 
 /-! ## Coordinate projectors -/
@@ -184,13 +180,6 @@ theorem sum_norm_sq_coordProj_fiber {ι α : Type*} [Fintype ι] [Fintype α] [D
     (f : ι → α) (ψ : QState ι) :
     ∑ a : α, ‖coordProj {x : ι | f x = a} ψ‖ ^ 2 = ‖ψ‖ ^ 2 := by
   simp_rw [norm_sq_coordProj]
-  rw [Finset.sum_comm, QState.norm_sq_eq]
-  simp
-
-/-- Squared norms of singleton coordinate projections sum to `‖ψ‖ ^ 2`. -/
-theorem sum_norm_sq_coordProj_single {ι : Type*} [Fintype ι] [DecidableEq ι] (ψ : QState ι) :
-    ∑ x : ι, ‖coordProj ({x} : Set ι) ψ‖ ^ 2 = ‖ψ‖ ^ 2 := by
-  simp_rw [norm_sq_coordProj, Set.mem_singleton_iff]
   rw [Finset.sum_comm, QState.norm_sq_eq]
   simp
 

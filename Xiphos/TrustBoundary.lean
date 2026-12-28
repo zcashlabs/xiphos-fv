@@ -514,7 +514,7 @@ assert_computable Xiphos.Fixtures.RustVectors.nzSecS
 assert_computable Xiphos.Fixtures.RustVectors.nzSecSPrime
 assert_computable Xiphos.Fixtures.RustVectors.nzBridgeOracles
 
--- Interactive 7-Oracle QROM Lifting & Unified Capstones (Xiphos/QROM/{MultiOracle,InteractiveQROM}.lean)
+-- Interactive 7-Oracle QROM Lifting & Unlinkability (Xiphos/QROM/{MultiOracle,InteractiveQROM}.lean)
 assert_axioms Xiphos.QROM.multi_o2h_lift_prob_le
 assert_axioms Xiphos.QROM.multi_semiclassical_o2h_lift_prob_le
 assert_axioms Xiphos.QROM.multi_hidden_fiber_lift_prob_le
@@ -528,14 +528,7 @@ assert_axioms Xiphos.QROM.multi_round_hybrid_telescope_prob_le
 assert_axioms Xiphos.QROM.multi_round_disagree_prob_le
 assert_axioms Xiphos.QROM.multi_round_bad_event_prob_le
 assert_axioms Xiphos.QROM.multi_round_uniform_bound_prob_le
-assert_axioms Xiphos.QROM.interactive_hct_hpk_collision_prob_le
-assert_axioms Xiphos.QROM.interactive_fo_extract_disturbance_error_bound
-assert_axioms Xiphos.QROM.interactive_u12_multi_round_break_prob_le
-assert_axioms Xiphos.QROM.xiphos_interactive_qrom_u12_zero_s_leakage_prob_le
-assert_axioms Xiphos.QROM.xiphos_interactive_qrom_ind_cca2_u12_prob_le
 assert_axioms Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le
-assert_axioms Xiphos.QROM.xiphos768_interactive_qrom_capstone
-assert_axioms Xiphos.QROM.xiphos1024_interactive_qrom_capstone
 assert_axioms Xiphos.QROM.interactiveProb_nonneg
 assert_axioms Xiphos.QROM.interactiveProb_le_one
 assert_axioms Xiphos.QROM.measProb_purified_eq_interactiveProb
@@ -570,7 +563,6 @@ assert_computable Xiphos.QROM.InteractiveXiphosQAdv.qRO +choice
 assert_computable Xiphos.QROM.InteractiveXiphosQAdv.toInteractiveQAlg +choice
 assert_computable Xiphos.QROM.InteractiveXiphosEnv.viewOf +choice
 assert_computable Xiphos.QROM.InteractiveXiphosEnv.realDecapOracle +choice
-assert_computable Xiphos.QROM.InteractiveXiphosEnv.simDecapOracle +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkQAdv.toInteractiveQAlg +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkEnv.oracle1 +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkEnv.oracle01 +choice

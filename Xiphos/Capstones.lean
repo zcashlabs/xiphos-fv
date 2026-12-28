@@ -15,47 +15,11 @@ public import Xiphos.Security.QROMBounds
 /-!
 # Concrete security capstones for Xiphos-768 and Xiphos-1024
 
-This module specializes the abstract classical-ROM, Decision-MLWR, AEAD IND-CPA, and Berik U-12
-zero-`s` leakage reductions to the deployed literal parameters of **Xiphos-768** and
-**Xiphos-1024** at `M = 10^6` diversified public keys per secret key, 256-bit hashes and seeds
-(`2^256`), Kopis honest decryption failure rates `δ_768 = 2⁻¹³⁶` and `δ_1024 = 2⁻¹⁶⁵`, and
-deployed query budgets `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)`.
-
-## Bridge equations and capstones
-
-* **Bridge equations** (`xiphos768_param_literals`, `xiphos1024_param_literals`,
-  `xiphos768_seed_card_eq`, `xiphos1024_seed_card_eq`, `xiphos768_samples_eq`,
-  `xiphos1024_samples_eq`, `xiphos768_unlink_samples_eq`, `xiphos1024_unlink_samples_eq`): tie
-  abstract parameter definitions (`XiphosParams`, `mlwrScalarSamples`) to the deployed literals
-  in the capstone statements.
-* **Theorem 1 concrete capstones** (`xiphos768_u12_zero_s_leakage_capstone`,
-  `xiphos1024_u12_zero_s_leakage_capstone`): Berik U-12 zero-`s` leakage at `M = 10^6` and
-  `δ_DFR = 2⁻¹³⁶` / `2⁻¹⁶⁵` even when the adversary holds classical `ivk_c`.
-* **Unlinkability capstones** (`xiphos768_unlinkability_capstone`,
-  `xiphos1024_unlinkability_capstone`): `M = 10^6` diversified public-key unlinkability via two
-  one-shot `(10^6 + 1)`-block Decision-MLWR hops (zero factor-of-`M` loss; `768000768` /
-  `1024001024` scalar LWR samples) plus the `2 * q / 2^256` ROM `mat_seed`-hit bound.
-* **Concrete finite-security evaluations** (`xiphos768_finite_security`,
-  `xiphos1024_finite_security`, paired with `rom_dfr_hop_sum_eq`): numerical evaluation of the
-  per-hop classical-ROM + DFR baseline at `(qH = 2^48, qD = 2^32)` and `(qH = 2^64, qD = 2^40)`
-  alongside the algebraic QROM DFR evaluations from `Xiphos.Security.QROMBounds`. Single-adversary
-  end-to-end classical-ROM IND-CCA2 + U-12 capstones live in `Xiphos.Security.UnifiedROM`
-  (`xiphos768_unified_rom_capstone`, `xiphos1024_unified_rom_capstone`).
-
-## Proven vs. residual assumptions and unformalized boundary
-
-* **Proven in Lean (classical ROM):** Game 0 → 1 seed decoupling (`Game01`), Game 1 → 2
-  secret-free U-12 simulation (`Game12`), Games 2 → 3 → 4 ROM decoupling and one-shot tight
-  `M`-block + `1`-block MLWR / AEAD reductions (`MLWR`, `Game234`), two-hop one-shot MLWR
-  unlinkability (`Unlinkability`), and the algebraic QROM DFR crossover (`QROMBounds`).
-* **Residual assumptions (explicit hypotheses / advantage terms, not proved):** Multi-Sample
-  Decision-MLWR hardness (`mlwrAdvantage`), AEAD IND-CPA (`aeadIndCpaAdvantage`) and integrity
-  (`ε_aead`), Kopis honest DFR (`2⁻¹³⁶` / `2⁻¹⁶⁵`) and ciphertext spreadness (`γ`), and
-  `mat_seed` secrecy (never reusing a Xiphos secret key as a Kopis key, Finding F-01).
-* **Unformalized boundary:** full superposition QROM oracle semantics (O2H /
-  compressed-oracle reductions) remain outside the classical `MultiOracleComp` kernel — the QROM
-  terms cited in `xiphos768_finite_security` and `xiphos1024_finite_security` are algebraic
-  evaluations of the published QROM FO formulas.
+Specializes the classical-ROM, Decision-MLWR, AEAD IND-CPA, and Berik U-12 zero-`s` leakage
+reductions to deployed parameters at `M = 10^6`, 256-bit hashes/seeds (`2^256`), and Kopis DFRs
+`δ_768 = 2⁻¹³⁶`, `δ_1024 = 2⁻¹⁶⁵`. Residual assumptions (MLWR, AEAD, DFR, spreadness, `mat_seed`
+secrecy / Finding F-01) appear as explicit hypotheses or advantage terms; QROM figures are
+algebraic evaluations of published formulas from `QROMBounds`.
 -/
 
 namespace Xiphos.Capstones
@@ -123,17 +87,10 @@ blocks per secret key, exposing `768,000,768` scalar LWR samples per secret key.
 theorem xiphos768_unlink_samples_eq :
     mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6 + 1) = 768000768 := rfl
 
-/-- Bridge equation: the `M = 10^6` unlinkability game for Xiphos-1024 uses `10^6 + 1` MLWR
-blocks per secret key, exposing `1,024,001,024` scalar LWR samples per secret key. -/
+/-- Bridge equation: `M = 10^6` Xiphos-1024 unlinkability exposes `1,024,001,024` scalar LWR
+samples per secret key. -/
 theorem xiphos1024_unlink_samples_eq :
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6 + 1) = 1024001024 := rfl
-
-/-- Bridge equation: the 3-key draft unlinkability game (`M = 1`, `2` blocks per key) exposes
-`1,536` scalar LWR samples per secret key for Xiphos-768 and `2,048` for Xiphos-1024. -/
-theorem draft_unlink_samples_eq :
-    mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n 2 = 1536 ∧
-      mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n 2 = 2048 :=
-  ⟨rfl, rfl⟩
 
 /-! ## `ℝ≥0∞` arithmetic helpers for concrete capstones -/
 
@@ -147,21 +104,9 @@ theorem ennreal_div_le_inv_pow {a m k : ℕ} (h : a * 2 ^ k ≤ 2 ^ m) :
   have h2k_top : ((2 : ℝ≥0∞) ^ k) ≠ ⊤ := ENNReal.pow_ne_top (by norm_num)
   rw [ENNReal.div_le_iff_le_mul (Or.inl h2m_ne0) (Or.inl h2m_top)]
   have hcast : (a : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ k) ≤ (2 : ℝ≥0∞) ^ m := by exact_mod_cast h
-  have hmul : (a : ℝ≥0∞) ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ * ((2 : ℝ≥0∞) ^ m) := by
-    calc (a : ℝ≥0∞) = ((2 : ℝ≥0∞) ^ k)⁻¹ * ((a : ℝ≥0∞) * (2 : ℝ≥0∞) ^ k) := by
-          rw [mul_comm (a : ℝ≥0∞), ← mul_assoc, ENNReal.inv_mul_cancel h2k_ne0 h2k_top, one_mul]
-      _ ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ * ((2 : ℝ≥0∞) ^ m) := by gcongr
-  exact hmul
-
-/-- Exact power-of-two quotient in `ℝ≥0∞`: `(2 ^ a : ℝ≥0∞) * (2 ^ b : ℝ≥0∞)⁻¹ = (2 ^ (b - a))⁻¹`
-whenever `a ≤ b`. -/
-theorem ennreal_pow_mul_inv_pow {a b : ℕ} (hab : a ≤ b) :
-    ((2 : ℝ≥0∞) ^ a) * ((2 : ℝ≥0∞) ^ b)⁻¹ = ((2 : ℝ≥0∞) ^ (b - a))⁻¹ := by
-  have hne0 : ((2 : ℝ≥0∞) ^ a) ≠ 0 := by positivity
-  have htop : ((2 : ℝ≥0∞) ^ a) ≠ ⊤ := ENNReal.pow_ne_top (by norm_num)
-  have hba : b = a + (b - a) := (Nat.add_sub_of_le hab).symm
-  conv_lhs => rw [hba, pow_add, ENNReal.mul_inv (Or.inl hne0) (Or.inl htop), ← mul_assoc,
-    ENNReal.mul_inv_cancel hne0 htop, one_mul]
+  calc (a : ℝ≥0∞) = ((2 : ℝ≥0∞) ^ k)⁻¹ * ((a : ℝ≥0∞) * (2 : ℝ≥0∞) ^ k) := by
+        rw [mul_comm (a : ℝ≥0∞), ← mul_assoc, ENNReal.inv_mul_cancel h2k_ne0 h2k_top, one_mul]
+    _ ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ * ((2 : ℝ≥0∞) ^ m) := by gcongr
 
 /-- Natural-number monotonicity helper specializing `u12_zero_s_leakage_prob_le` to uniform
 per-oracle query cap `qH`, 256-bit oracle ranges, and literal DFR `δ_DFR`. -/
@@ -402,20 +347,9 @@ private theorem ennreal_rom_plus_dfr_le {qH qD M dfrExp outExp : ℕ}
   exact (add_le_add hterm1 hterm2).trans (le_of_eq hhalf)
 
 /-- **Xiphos-768 finite-security numerical bounds (`M = 10^6`, `δ_768 = 2⁻¹³⁶`, `2^256`).**
-Evaluates the per-hop classical-ROM + DFR baseline error terms (summed across both challenge bits
-`b = false, true`) at two deployed classical query profiles, together with the algebraic QROM DFR
-evaluations from `Xiphos.Security.QROMBounds`:
-
-1. At `(qH = 2^48, qD = 2^32, M = 10^6)`: classical-ROM + DFR total is at most `2⁻⁸⁶`
-   (dominated by `2 * qH * δ_768 = 2⁻⁸⁷`; pure ROM terms `< 2⁻¹⁷²`).
-2. At `(qH = 2^64, qD = 2^40, M = 10^6)`: classical-ROM + DFR total is at most `2⁻⁷⁰`
-   (dominated by `2 * qH * δ_768 = 2⁻⁷¹`; pure ROM terms `< 2⁻¹⁴⁸`).
-3. Published QROM DFR formula (`min (8 * qH^2 * δ) (8 * qH * √δ)`): evaluates algebraically to
-   `2⁻³⁷` at `qH = 2^48` and `2⁻⁵` at `qH = 2^64` (crossover `qH = 2^68`).
-
-**Scope:** Classical-ROM + DFR totals exclude the residual computational terms (Multi-Sample
-Decision-MLWR at `768,000,000` samples, AEAD IND-CPA/integrity, PKE spreadness). QROM figures are
-algebraic evaluations of published formulas; superposition QROM reductions are unformalized. -/
+Classical-ROM + DFR baseline is `≤ 2⁻⁸⁶` at `(2^48, 2^32)` and `≤ 2⁻⁷⁰` at `(2^64, 2^40)`
+(excluding residual MLWR/AEAD/spreadness terms); published QROM DFR formula evaluates to `2⁻³⁷`
+and `2⁻⁵` (superposition QROM reductions unformalized). -/
 theorem xiphos768_finite_security :
     (2 * ((2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
         ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
@@ -428,26 +362,16 @@ theorem xiphos768_finite_security :
     (min (8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹)
         (8 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 136 : ℝ)⁻¹)) = (2 ^ 37 : ℝ)⁻¹) ∧
     (min (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹)
-        (8 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 136 : ℝ)⁻¹)) = (2 ^ 5 : ℝ)⁻¹) := by
-  refine ⟨?_, ?_, xiphos768_qrom_dfr_q48_error_bound.2.2,
-    xiphos768_qrom_dfr_q64_error_bound.2.2⟩
-  · exact ennreal_rom_plus_dfr_le (by norm_num) (by norm_num)
-  · exact ennreal_rom_plus_dfr_le (by norm_num) (by norm_num)
+        (8 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 136 : ℝ)⁻¹)) = (2 ^ 5 : ℝ)⁻¹) :=
+  ⟨ennreal_rom_plus_dfr_le (by norm_num) (by norm_num),
+   ennreal_rom_plus_dfr_le (by norm_num) (by norm_num),
+   xiphos768_qrom_dfr_q48_error_bound.2.2,
+   xiphos768_qrom_dfr_q64_error_bound.2.2⟩
 
 /-- **Xiphos-1024 finite-security numerical bounds (`M = 10^6`, `δ_1024 = 2⁻¹⁶⁵`, `2^256`).**
-Evaluates the per-hop classical-ROM + DFR baseline error terms at two deployed classical query
-profiles, together with the algebraic QROM DFR evaluations from `Xiphos.Security.QROMBounds`:
-
-1. At `(qH = 2^48, qD = 2^32, M = 10^6)`: classical-ROM + DFR total is at most `2⁻¹¹⁵`
-   (dominated by `2 * qH * δ_1024 = 2⁻¹¹⁶`; pure ROM terms `< 2⁻¹⁷²`).
-2. At `(qH = 2^64, qD = 2^40, M = 10^6)`: classical-ROM + DFR total is at most `2⁻⁹⁹`
-   (dominated by `2 * qH * δ_1024 = 2⁻¹⁰⁰`; pure ROM terms `< 2⁻¹⁴⁸`).
-3. Published QROM DFR formula (`min (8 * qH^2 * δ) (8 * qH * √δ)`): evaluates algebraically to
-   `2⁻⁶⁶` at `qH = 2^48` and `2⁻³⁴` at `qH = 2^64` (crossover `qH = 2^82 * √2`).
-
-**Scope:** Classical-ROM + DFR totals exclude the residual computational terms (Multi-Sample
-Decision-MLWR at `1,024,000,000` samples, AEAD IND-CPA/integrity, PKE spreadness). QROM figures
-are algebraic evaluations of published formulas; superposition QROM reductions are unformalized. -/
+Classical-ROM + DFR baseline is `≤ 2⁻¹¹⁵` at `(2^48, 2^32)` and `≤ 2⁻⁹⁹` at `(2^64, 2^40)`
+(excluding residual MLWR/AEAD/spreadness terms); published QROM DFR formula evaluates to `2⁻⁶⁶`
+and `2⁻³⁴` (superposition QROM reductions unformalized). -/
 theorem xiphos1024_finite_security :
     (2 * ((2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
         ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
@@ -460,10 +384,10 @@ theorem xiphos1024_finite_security :
     (min (8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 165 : ℝ)⁻¹)
         (8 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 165 : ℝ)⁻¹)) = (2 ^ 66 : ℝ)⁻¹) ∧
     (min (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 165 : ℝ)⁻¹)
-        (8 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 165 : ℝ)⁻¹)) = (2 ^ 34 : ℝ)⁻¹) := by
-  refine ⟨?_, ?_, xiphos1024_qrom_dfr_q48_error_bound.2.2,
-    xiphos1024_qrom_dfr_q64_error_bound.2.2⟩
-  · exact ennreal_rom_plus_dfr_le (by norm_num) (by norm_num)
-  · exact ennreal_rom_plus_dfr_le (by norm_num) (by norm_num)
+        (8 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 165 : ℝ)⁻¹)) = (2 ^ 34 : ℝ)⁻¹) :=
+  ⟨ennreal_rom_plus_dfr_le (by norm_num) (by norm_num),
+   ennreal_rom_plus_dfr_le (by norm_num) (by norm_num),
+   xiphos1024_qrom_dfr_q48_error_bound.2.2,
+   xiphos1024_qrom_dfr_q64_error_bound.2.2⟩
 
 end Xiphos.Capstones

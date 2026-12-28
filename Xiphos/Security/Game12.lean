@@ -10,45 +10,18 @@ public import Xiphos.Security.Game01
 /-!
 # Game 1 → Game 2 and Theorem 1 (Berik U-12 Zero-`s` Leakage)
 
-This module formalizes the **Game 1 → Game 2** hop of the `M`-diversifier IND-CCA2 + U-12
-reduction for Xiphos (`docs/draft-str4d-xiphos.md` and
-`ref/xiphos-zcash-prototype/FINDINGS.md`, U-12).
+Formalizes the **Game 1 → Game 2** hop of the `M`-diversifier IND-CCA2 + U-12 reduction for
+Xiphos (`docs/draft-str4d-xiphos.md` and `ref/xiphos-zcash-prototype/FINDINGS.md`, U-12).
 
-In Game 1, `O_Dec^{U12}` uses the shared Xiphos secret vector `s` to run Kopis PKE decryption and
-re-encryption. In Game 2, `O_Dec^{U12}` is replaced by the **secret-free decryption simulator**
-`simDecapU12`, which uses only the published diversified keys `pubKeys`, the classical incoming
-viewing key `ivk_c`, and the adversary's random-oracle queries — with **zero access to `s`**.
-
-## Reduction form and what is proven
-
-We follow the breaks-as-computed-data discipline:
-
-* `simDecapU12` and `simDecapU12Oracle`: the computable secret-free decryption simulator (its
-  signature takes no `T.SecretVec`).
-* `Game12Break`: non-fabricable break data covering every possible discrepancy between real
-  `O_Dec^{U12}` and `simDecapU12`:
-  - `ctCollision` (`Collision O .H_ct queries`),
-  - `pkCollision` (`Collision O .H_pk queries`),
-  - `unpubBreak` (unpublished diversifier or unqueried `H_FO` hit passing Stage-1 AEAD and FO
-    re-encryption),
-  - `forgeBreak` (unqueried `H_KDF` or `H_ss` hit passing Stage-1 AEAD and FO re-encryption),
-  - `dfrWitness` (honest Kopis PKE decryption failure on an `H_FO` query in `queries`).
-* `game12Reduction` and `game12CcaReduction`: computable plain `def`s (pin-ready for
-  `assert_computable +choice`, with `Classical.choice` entering only via erased `XiphosTypes`
-  fields) extracting a `Game12Break` whenever real `O_Dec^{U12}` and `simDecapU12` disagree on a
-  single query or an adaptive `CcaAdversary` run.
-* `u12_sim_eq_real_of_no_break` and `u12_cca_sim_eq_real_of_no_break`: deterministic Berik U-12
-  simulation equivalence — conditioned on no `Game12Break`, `simDecapU12` reproduces all three
-  U-12 outcomes (`botStage1`, `botStage2`, `note`) identically with zero access to `s`, even when
-  the adversary holds `ivk_c`.
-* `runRandom_bind`, `runRandom_fst_bind_fresh_eq`, `runRandom_bind_const_fst_eq`, and
-  `runRandom_bind_diff_le`: eager/lazy sampling invariance and sequential coupling lemmas for
-  `MultiOracleComp.runRandom`.
+* `simDecapU12`, `simDecapU12Oracle`: computable secret-free decryption simulator (zero access
+  to `T.SecretVec`).
+* `Game12Break`, `game12Reduction`, `game12CcaReduction`: non-fabricable break data and
+  computable reductions extracting a break whenever real `O_Dec^{U12}` and `simDecapU12` disagree.
+* `u12_sim_eq_real_of_no_break`, `u12_cca_sim_eq_real_of_no_break`: deterministic Berik U-12
+  simulation equivalence conditioned on no `Game12Break`.
 * `game12_ctCollision_prob_le`, `game12_pkCollision_prob_le`, `game12_dfr_prob_le`,
-  `game12_hop_prob_le`, and **Theorem 1 (`u12_zero_s_leakage_prob_le`)**: ROM probability bounds
-  for Game 1 → Game 2 over fully adaptive `CcaAdversary` executions with budget `(qRO, qD)`,
-  proving that U-12's `botStage2` vs `note` distinction leaks zero additional information about
-  `s` beyond baseline Kopis honest DFR and negligible ROM/AEAD/spreadness terms.
+  `game12_hop_prob_le`, `u12_zero_s_leakage_prob_le`: ROM bounds for adaptive `CcaAdversary`
+  executions with budget `(qRO, qD)`.
 -/
 
 namespace Xiphos.Security
@@ -65,20 +38,15 @@ def findCollisionWith? {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
     (qs : List spec.Query) → Option { y : spec.domain i // x ≠ y ∧ O i x = O i y ∧ ⟨i, y⟩ ∈ qs }
   | [] => none
   | ⟨j, y⟩ :: rest =>
+    let tail := (findCollisionWith? O i x rest).map fun ⟨z, hne, heq, hmem⟩ =>
+      ⟨z, hne, heq, List.mem_cons_of_mem _ hmem⟩
     if hj : j = i then
       let y' : spec.domain i := hj ▸ y
       if hne : x ≠ y' then
-        if heq : O i x = O i y' then
-          some ⟨y', hne, heq, by subst hj; exact List.mem_cons_self⟩
-        else
-          (findCollisionWith? O i x rest).map fun ⟨z, hne', heq', hmem⟩ =>
-            ⟨z, hne', heq', List.mem_cons_of_mem _ hmem⟩
-      else
-        (findCollisionWith? O i x rest).map fun ⟨z, hne', heq', hmem⟩ =>
-          ⟨z, hne', heq', List.mem_cons_of_mem _ hmem⟩
-    else
-      (findCollisionWith? O i x rest).map fun ⟨z, hne', heq', hmem⟩ =>
-        ⟨z, hne', heq', List.mem_cons_of_mem _ hmem⟩
+        if heq : O i x = O i y' then some ⟨y', hne, heq, by subst hj; exact List.mem_cons_self⟩
+        else tail
+      else tail
+    else tail
 
 /-- Computably find a `Collision O i qs` inside a finite query list, if one exists. -/
 def findCollision? {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
@@ -86,23 +54,20 @@ def findCollision? {ι : Type*} {spec : OracleSpec ι} [DecidableEq ι]
     (O : spec.Tables) (i : ι) : (qs : List spec.Query) → Option (Collision O i qs)
   | [] => none
   | ⟨j, x⟩ :: rest =>
+    let tail := (findCollision? O i rest).map fun c =>
+      c.mono (List.subset_cons_of_subset _ (List.Subset.refl _))
     if hj : j = i then
       let x' : spec.domain i := hj ▸ x
       match findCollisionWith? O i x' rest with
       | some ⟨y, hne, heq, hmem⟩ =>
         some ⟨x', y, hne, heq, by subst hj; exact List.mem_cons_self, List.mem_cons_of_mem _ hmem⟩
-      | none =>
-        (findCollision? O i rest).map fun c =>
-          c.mono (List.subset_cons_of_subset _ (List.Subset.refl _))
-    else
-      (findCollision? O i rest).map fun c =>
-        c.mono (List.subset_cons_of_subset _ (List.Subset.refl _))
+      | none => tail
+    else tail
 
 /-! ## Secret-free decryption simulator (`simDecapU12`) -/
 
-/-- Check whether a specific published key `pubKeys j` and message `m` (whose `H_FO` point is in
-`queries`) satisfies both FO re-encryption to `q.ctX` and Stage-1 AEAD decryption recovering
-diversifier `(pubKeys j).1`. Takes zero access to `s`. -/
+/-- Check whether a published key `pubKeys j` and message `m` (whose `H_FO` point is in `queries`)
+satisfies both FO re-encryption to `q.ctX` and Stage-1 AEAD decryption recovering `(pubKeys j).1`. -/
 def matchSimKey? {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (ivkC : T.ClassicalIvk)
     (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T)
@@ -125,8 +90,42 @@ def matchSimKey? {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
       else matchSimKey? alg pubKeys ivkC O q m pkh rest
     else matchSimKey? alg pubKeys ivkC O q m pkh rest
 
-/-- Soundness of `matchSimKey?`: any returned `(j, pt)` witnesses matching `H_pk`, FO
-re-encryption, Stage-1 AEAD decryption, and diversifier equality. -/
+private abbrev SimStage1Ok {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
+    (pubKeys : Fin M → T.Div × T.Pk) (ivkC : T.ClassicalIvk)
+    (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T)
+    (m : T.Msg) (pkh : T.PkHash) (j : Fin M) (pt : T.Plaintext) : Prop :=
+  O .H_pk (pubKeys j).2 = pkh ∧
+  alg.pkeEncrypt (O .H_FO (m, pkh)) (pubKeys j).2 m = q.ctX ∧
+  alg.aeadDecrypt (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (m, O .H_ct q.ctX))) q.aeadCt = some pt ∧
+  alg.extractDiv pt = (pubKeys j).1
+
+private theorem matchSimKey_cons {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
+    {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
+    {O : (xiphosOracleSpec T).Tables} {q : DecapQuery T}
+    {m : T.Msg} {pkh : T.PkHash} (j₀ : Fin M) (rest : List (Fin M)) :
+    (∃ pt, matchSimKey? alg pubKeys ivkC O q m pkh (j₀ :: rest) = some (j₀, pt) ∧
+      SimStage1Ok alg pubKeys ivkC O q m pkh j₀ pt) ∨
+    ((∀ pt, ¬ SimStage1Ok alg pubKeys ivkC O q m pkh j₀ pt) ∧
+      matchSimKey? alg pubKeys ivkC O q m pkh (j₀ :: rest) =
+        matchSimKey? alg pubKeys ivkC O q m pkh rest) := by
+  simp only [matchSimKey?]
+  by_cases h1 : O .H_pk (pubKeys j₀).2 = pkh
+  · rw [ite_eq_left h1]
+    by_cases h2 : alg.pkeEncrypt (O .H_FO (m, pkh)) (pubKeys j₀).2 m = q.ctX
+    · rw [ite_eq_left h2]
+      rcases Option.eq_none_or_eq_some (alg.aeadDecrypt
+          (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (m, O .H_ct q.ctX))) q.aeadCt) with
+          h3 | ⟨pt₀, h3⟩
+      · rw [h3]; exact Or.inr ⟨fun _ ok => (by have := ok.2.2.1; rw [h3] at this; cases this), rfl⟩
+      · rw [h3]; dsimp only
+        by_cases h4 : alg.extractDiv pt₀ = (pubKeys j₀).1
+        · rw [ite_eq_left h4]; exact Or.inl ⟨pt₀, rfl, h1, h2, h3, h4⟩
+        · rw [ite_eq_right h4]; exact Or.inr ⟨fun _ ok => h4 (by
+            have := Option.some.inj (h3.symm.trans ok.2.2.1); rw [this]; exact ok.2.2.2), rfl⟩
+    · rw [ite_eq_right h2]; exact Or.inr ⟨fun _ ok => h2 ok.2.1, rfl⟩
+  · rw [ite_eq_right h1]; exact Or.inr ⟨fun _ ok => h1 ok.1, rfl⟩
+
+/-- Soundness of `matchSimKey?`: any returned `(j, pt)` satisfies all four Stage-1 equations. -/
 theorem matchSimKey_some {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
     {O : (xiphosOracleSpec T).Tables} {q : DecapQuery T}
@@ -141,29 +140,12 @@ theorem matchSimKey_some {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
   induction js with
   | nil => simp [matchSimKey?] at h
   | cons j₀ rest ih =>
-    simp only [matchSimKey?] at h
-    by_cases hpkh : O .H_pk (pubKeys j₀).2 = pkh
-    · rw [ite_eq_left hpkh] at h
-      by_cases hct : alg.pkeEncrypt (O .H_FO (m, pkh)) (pubKeys j₀).2 m = q.ctX
-      · rw [ite_eq_left hct] at h
-        rcases Option.eq_none_or_eq_some (alg.aeadDecrypt
-            (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (m, O .H_ct q.ctX))) q.aeadCt) with
-            ha | ⟨pt₀, ha⟩
-        · rw [ha] at h; obtain ⟨hm, h1, h2, h3, h4⟩ := ih h
-          exact ⟨List.mem_cons_of_mem _ hm, h1, h2, h3, h4⟩
-        · rw [ha] at h; dsimp only at h
-          by_cases hdiv : alg.extractDiv pt₀ = (pubKeys j₀).1
-          · rw [ite_eq_left hdiv] at h; cases h
-            exact ⟨List.mem_cons_self, hpkh, hct, ha, hdiv⟩
-          · rw [ite_eq_right hdiv] at h; obtain ⟨hm, h1, h2, h3, h4⟩ := ih h
-            exact ⟨List.mem_cons_of_mem _ hm, h1, h2, h3, h4⟩
-      · rw [ite_eq_right hct] at h; obtain ⟨hm, h1, h2, h3, h4⟩ := ih h
-        exact ⟨List.mem_cons_of_mem _ hm, h1, h2, h3, h4⟩
-    · rw [ite_eq_right hpkh] at h; obtain ⟨hm, h1, h2, h3, h4⟩ := ih h
-      exact ⟨List.mem_cons_of_mem _ hm, h1, h2, h3, h4⟩
+    rcases matchSimKey_cons (alg := alg) (pubKeys := pubKeys) (ivkC := ivkC) (O := O)
+        (q := q) (m := m) (pkh := pkh) j₀ rest with ⟨pt₀, hs, ok⟩ | ⟨-, heq⟩
+    · rw [hs] at h; cases h; exact ⟨List.mem_cons_self, ok⟩
+    · rw [heq] at h; exact let ⟨hm, ok⟩ := ih h; ⟨.tail _ hm, ok⟩
 
-/-- Completeness of `matchSimKey?`: if `matchSimKey?` returns `none`, no `j ∈ js` satisfies the
-four Stage-1 matching equations. -/
+/-- Completeness of `matchSimKey?`: if `none`, no `j ∈ js` satisfies the Stage-1 equations. -/
 theorem matchSimKey_none {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
     {O : (xiphosOracleSpec T).Tables} {q : DecapQuery T}
@@ -179,26 +161,14 @@ theorem matchSimKey_none {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
   | nil => intro j hj; cases hj
   | cons j₀ rest ih =>
     intro j hj pt hpkh hct haead hdiv
-    simp only [matchSimKey?] at h
-    rcases List.mem_cons.mp hj with rfl | hj'
-    · simp [hpkh, hct, haead, hdiv] at h
-    · by_cases h1 : O .H_pk (pubKeys j₀).2 = pkh
-      · rw [ite_eq_left h1] at h
-        by_cases h2 : alg.pkeEncrypt (O .H_FO (m, pkh)) (pubKeys j₀).2 m = q.ctX
-        · rw [ite_eq_left h2] at h
-          cases ha : alg.aeadDecrypt
-              (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (m, O .H_ct q.ctX))) q.aeadCt with
-          | none => rw [ha] at h; exact ih h j hj' pt hpkh hct haead hdiv
-          | some pt₀ =>
-            rw [ha] at h; dsimp only at h
-            by_cases h3 : alg.extractDiv pt₀ = (pubKeys j₀).1
-            · rw [ite_eq_left h3] at h; cases h
-            · rw [ite_eq_right h3] at h; exact ih h j hj' pt hpkh hct haead hdiv
-        · rw [ite_eq_right h2] at h; exact ih h j hj' pt hpkh hct haead hdiv
-      · rw [ite_eq_right h1] at h; exact ih h j hj' pt hpkh hct haead hdiv
+    rcases matchSimKey_cons (alg := alg) (pubKeys := pubKeys) (ivkC := ivkC) (O := O)
+        (q := q) (m := m) (pkh := pkh) j₀ rest with ⟨_, hs, -⟩ | ⟨hno, heq⟩
+    · rw [hs] at h; cases h
+    · rcases List.mem_cons.mp hj with rfl | hj'
+      · exact hno pt ⟨hpkh, hct, haead, hdiv⟩
+      · exact ih (heq.symm.trans h) j hj' pt hpkh hct haead hdiv
 
-/-- Scan `queries` for an `H_FO` entry matching a published key `pubKeys j` and Stage-1 decryption
-of `q`. Takes zero access to `s`. -/
+/-- Scan `queries` for an `H_FO` entry matching a published key `pubKeys j` on Stage 1. -/
 def findSimCandidate? {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (ivkC : T.ClassicalIvk)
     (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T) :
@@ -210,8 +180,8 @@ def findSimCandidate? {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     | none => findSimCandidate? alg pubKeys ivkC O q rest
   | _ :: rest => findSimCandidate? alg pubKeys ivkC O q rest
 
-/-- Soundness of `findSimCandidate?`: any returned `(j, m, pt)` comes from an explicit `H_FO` query
-in `queries` and satisfies all Stage-1 acceptance conditions. -/
+/-- Soundness of `findSimCandidate?`: any returned `(j, m, pt)` comes from an `H_FO` query in
+`queries` and satisfies all Stage-1 acceptance conditions. -/
 theorem findSimCandidate_some {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
     {O : (xiphosOracleSpec T).Tables} {q : DecapQuery T}
@@ -225,31 +195,22 @@ theorem findSimCandidate_some {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
   induction queries with
   | nil => simp [findSimCandidate?] at h
   | cons entry rest ih =>
-    obtain ⟨i, t⟩ := entry
+    rcases entry with ⟨i, t⟩
     cases i with
     | H_FO =>
       obtain ⟨m₀, pkh₀⟩ := t
       simp only [findSimCandidate?] at h
       cases hm : matchSimKey? alg pubKeys ivkC O q m₀ pkh₀ (List.finRange M) with
       | some jp =>
-        rw [hm] at h
-        obtain ⟨j₀, pt₀⟩ := jp
-        cases h
+        rw [hm] at h; cases h
         obtain ⟨-, hpkh, hct, haead, hdiv⟩ := matchSimKey_some hm
-        refine ⟨?_, ?_, haead, hdiv⟩
-        · rw [hpkh]; exact List.mem_cons_self
-        · rwa [hpkh]
-      | none =>
-        rw [hm] at h
-        obtain ⟨hmem, hct, haead, hdiv⟩ := ih h
-        exact ⟨List.mem_cons_of_mem _ hmem, hct, haead, hdiv⟩
+        exact ⟨by rw [hpkh]; exact List.mem_cons_self, by rwa [hpkh], haead, hdiv⟩
+      | none => rw [hm] at h; exact let ⟨hm', r⟩ := ih h; ⟨.tail _ hm', r⟩
     | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF =>
-      simp only [findSimCandidate?] at h
-      obtain ⟨hmem, hct, haead, hdiv⟩ := ih h
-      exact ⟨List.mem_cons_of_mem _ hmem, hct, haead, hdiv⟩
+      simp only [findSimCandidate?] at h; exact let ⟨hm', r⟩ := ih h; ⟨.tail _ hm', r⟩
 
-/-- Completeness of `findSimCandidate?`: when `findSimCandidate?` returns `none`, no `H_FO` query
-in `queries` matches any published key `pubKeys j` on Stage 1. -/
+/-- Completeness of `findSimCandidate?`: when `none`, no `H_FO` query in `queries` matches any
+published key on Stage 1. -/
 theorem findSimCandidate_none {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
     {O : (xiphosOracleSpec T).Tables} {q : DecapQuery T}
@@ -262,31 +223,27 @@ theorem findSimCandidate_none {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
         (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (m, O .H_ct q.ctX))) q.aeadCt = some pt →
       alg.extractDiv pt = (pubKeys j).1 → False := by
   induction queries with
-  | nil => intro _ _ _ hmem; cases hmem
+  | nil => intro _ _ _ hm; cases hm
   | cons entry rest ih =>
-    intro j m pt hmem hct haead hdiv
-    obtain ⟨i, t⟩ := entry
+    intro j m pt hm hct haead hdiv
+    rcases entry with ⟨i, t⟩
     cases i with
     | H_FO =>
       obtain ⟨m₀, pkh₀⟩ := t
       simp only [findSimCandidate?] at h
-      cases hm : matchSimKey? alg pubKeys ivkC O q m₀ pkh₀ (List.finRange M) with
-      | some jp => rw [hm] at h; cases h
+      cases hm₀ : matchSimKey? alg pubKeys ivkC O q m₀ pkh₀ (List.finRange M) with
+      | some _ => simp [hm₀] at h
       | none =>
-        rw [hm] at h
-        rcases List.mem_cons.mp hmem with heq | hmem'
-        · cases heq
-          exact matchSimKey_none hm j (List.mem_finRange j) pt rfl hct haead hdiv
-        · exact ih h j m pt hmem' hct haead hdiv
+        rw [hm₀] at h
+        rcases List.mem_cons.mp hm with heq | hm'
+        · cases heq; exact matchSimKey_none hm₀ j (List.mem_finRange j) pt rfl hct haead hdiv
+        · exact ih h j m pt hm' hct haead hdiv
     | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF =>
       simp only [findSimCandidate?] at h
-      rcases List.mem_cons.mp hmem with heq | hmem'
-      · cases heq
-      · exact ih h j m pt hmem' hct haead hdiv
+      exact (List.mem_cons.mp hm).elim (fun e => by cases e) fun hm' => ih h j m pt hm' hct haead hdiv
 
 /-- **Secret-free decryption simulator `simDecapU12` (Game 2).** Simulates all three U-12 outcomes
-(`botStage1`, `botStage2`, `note`) using ONLY `pubKeys`, classical `ivk_c`, and oracle tables on
-`queries` — with **zero access to the Xiphos secret vector `s`**. -/
+using only `pubKeys`, `ivk_c`, and oracle tables on `queries` — zero access to `s`. -/
 def simDecapU12 {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (ivkC : T.ClassicalIvk)
     (O : (xiphosOracleSpec T).Tables) (queries : List (xiphosOracleSpec T).Query)
@@ -308,8 +265,7 @@ def simDecapU12Oracle {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
 /-! ## Non-fabricable `Game12Break` and computable reductions -/
 
 /-- Explicit non-fabricable break data certifying a discrepancy between real `O_Dec^{U12}` and the
-secret-free simulator `simDecapU12`. Every constructor carries either query-list membership or
-concrete Stage-1 acceptance / PKE failure witnesses that cannot be fabricated standalone. -/
+secret-free simulator `simDecapU12`. -/
 inductive Game12Break {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (rhoIndep : T.Div → T.Seed) (pubKeys : Fin M → T.Div × T.Pk)
     (ivkC : T.ClassicalIvk) (O : (xiphosOracleSpec T).Tables)
@@ -318,9 +274,7 @@ inductive Game12Break {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
   | ctCollision (c : Collision O .H_ct queries)
   /-- Explicit collision of `H_pk` among `queries`. -/
   | pkCollision (c : Collision O .H_pk queries)
-  /-- Unpublished diversified key encapsulation or unqueried `H_FO` hit: Stage-1 AEAD and FO
-  re-encryption succeed on `q`, yet either the recovered diversifier `d` was never published among
-  `pubKeys` or `(m, pkh_d)` was never queried to `H_FO`. -/
+  /-- Unpublished diversifier or unqueried `H_FO` hit passing Stage-1 AEAD and FO re-encryption. -/
   | unpubBreak (d : T.Div) (m : T.Msg) (pt : T.Plaintext)
       (hm : m = alg.pkeDecrypt s q.ctX)
       (haead : alg.aeadDecrypt
@@ -331,8 +285,7 @@ inductive Game12Break {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
         (alg.derivePk s (rhoIndep d)) m = q.ctX)
       (hreason : (∀ j : Fin M, (pubKeys j).1 ≠ d) ∨
         ⟨.H_FO, (m, O .H_pk (alg.derivePk s (rhoIndep d)))⟩ ∉ queries)
-  /-- Stage-1 AEAD forgery or unqueried `H_KDF` / `H_ss` hit: Stage-1 AEAD and FO re-encryption
-  succeed on `q` even though the derived `H_KDF` or `H_ss` point was not queried in `queries`. -/
+  /-- Unqueried `H_KDF` or `H_ss` hit passing Stage-1 AEAD and FO re-encryption. -/
   | forgeBreak (d : T.Div) (m : T.Msg) (pt : T.Plaintext)
       (hm : m = alg.pkeDecrypt s q.ctX)
       (haead : alg.aeadDecrypt
@@ -344,8 +297,7 @@ inductive Game12Break {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
       (hunqueried :
         ⟨.H_KDF, (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (m, O .H_ct q.ctX))⟩ ∉ queries ∨
         ⟨.H_ss, (m, O .H_ct q.ctX)⟩ ∉ queries)
-  /-- Honest Kopis PKE decryption failure witness: an `H_FO` query in `queries` for published key
-  `pubKeys j` encrypts `m` to `q.ctX`, yet `pkeDecrypt s` fails to recover `m`. -/
+  /-- Honest Kopis PKE decryption failure witness on an `H_FO` query in `queries`. -/
   | dfrWitness (j : Fin M) (m : T.Msg)
       (mem_fo : ⟨.H_FO, (m, O .H_pk (pubKeys j).2)⟩ ∈ queries)
       (hct : alg.pkeEncrypt (O .H_FO (m, O .H_pk (pubKeys j).2)) (pubKeys j).2 m = q.ctX)
@@ -367,19 +319,13 @@ theorem findPublishedDiv_none {T : XiphosTypes} {M : ℕ} {pubKeys : Fin M → T
   induction js with
   | nil => intro j hj; cases hj
   | cons j₀ rest ih =>
-    intro j hj
     simp only [findPublishedDiv?] at h
-    by_cases heq : (pubKeys j₀).1 = d
-    · rw [dite_eq_left heq] at h; cases h
-    · rw [dite_eq_right heq] at h
-      rcases List.mem_cons.mp hj with rfl | hj'
-      · exact heq
-      · exact ih h j hj'
+    split at h
+    · cases h
+    · intro j hj; rcases List.mem_cons.mp hj with rfl | hj' <;> [assumption; exact ih h j hj']
 
-/-- **Game 1 → Game 2 computable reduction.** Whenever real `O_Dec^{U12}` disagrees with the
-secret-free simulator `simDecapU12` on a query `q`, computably extracts a concrete `Game12Break`
-(pin-ready for `assert_computable +choice`, with choice entering only via erased `XiphosTypes`
-fields). -/
+/-- **Game 1 → Game 2 computable reduction.** Extracts a concrete `Game12Break` whenever real
+`O_Dec^{U12}` disagrees with secret-free `simDecapU12` on `q`. -/
 def game12Reduction {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (rhoIndep : T.Div → T.Seed)
     (pubKeys : Fin M → T.Div × T.Pk)
@@ -397,29 +343,15 @@ def game12Reduction {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     | none =>
       match hcand : findSimCandidate? alg pubKeys ivkC O q queries with
       | some (j, mSim, ptSim) =>
-        -- Case 1: simulator found a matching candidate `(j, mSim)`; if `pkeDecrypt s q.ctX = mSim`,
-        -- real and simulated outcomes would coincide, so this is a concrete Kopis DFR witness.
         let hinfo := findSimCandidate_some hcand
-        let hmem : ⟨.H_FO, (mSim, O .H_pk (pubKeys j).2)⟩ ∈ queries := hinfo.1
-        let hct : alg.pkeEncrypt (O .H_FO (mSim, O .H_pk (pubKeys j).2)) (pubKeys j).2 mSim = q.ctX :=
-          hinfo.2.1
-        let haead := hinfo.2.2.1
-        let hdiv := hinfo.2.2.2
-        have hfail : alg.pkeDecrypt s
-            (alg.pkeEncrypt (O .H_FO (mSim, O .H_pk (pubKeys j).2)) (pubKeys j).2 mSim) ≠ mSim := by
-          intro hrec
-          apply hne
-          have hm : alg.pkeDecrypt s q.ctX = mSim := by rw [← hct]; exact hrec
+        .dfrWitness j mSim hinfo.1 hinfo.2.1 fun hrec => hne <| by
+          have hm : alg.pkeDecrypt s q.ctX = mSim := by rw [← hinfo.2.1]; exact hrec
           have hpk : alg.derivePk s (rhoIndep (alg.extractDiv ptSim)) = (pubKeys j).2 := by
-            rw [hdiv, ← hpub j]
+            rw [hinfo.2.2.2, ← hpub j]
           dsimp only [decapU12With, simDecapU12]
-          rw [hcand, hm, haead]
-          dsimp only
-          rw [hpk, hct]
-          exact ite_eq_left rfl
-        .dfrWitness j mSim hmem hct hfail
+          rw [hcand, hm, hinfo.2.2.1]; dsimp only
+          rw [hpk, hinfo.2.1, ite_eq_left rfl]; rfl
       | none =>
-        -- Case 2: simulator returned `botStage1`, so real `O_Dec^{U12}` must have passed Stage 1.
         let mReal := alg.pkeDecrypt s q.ctX
         let cth := O .H_ct q.ctX
         let ssReal := O .H_ss (mReal, cth)
@@ -435,18 +367,13 @@ def game12Reduction {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
           let pkhReal := O .H_pk pkReal
           have hreenc : alg.pkeEncrypt (O .H_FO (mReal, pkhReal)) pkReal mReal = q.ctX := by
             by_contra hctne
-            apply hne
-            have hne' : q.ctX ≠ alg.pkeEncrypt (O .H_FO (mReal, pkhReal)) pkReal mReal :=
-              Ne.symm hctne
-            simp [decapU12With, simDecapU12, hcand, mReal, cth, ssReal, ecdhSS, kReal, haead,
-              dReal, pkReal, pkhReal, hne']
+            exact hne (by simp [decapU12With, simDecapU12, hcand, mReal, cth, ssReal, ecdhSS,
+              kReal, haead, dReal, pkReal, pkhReal, Ne.symm hctne])
           if hKdfMem : (⟨.H_KDF, (ecdhSS, q.epk, ssReal)⟩ : (xiphosOracleSpec T).Query) ∈ queries then
             if hSsMem : (⟨.H_ss, (mReal, cth)⟩ : (xiphosOracleSpec T).Query) ∈ queries then
               if hFoMem : (⟨.H_FO, (mReal, pkhReal)⟩ : (xiphosOracleSpec T).Query) ∈ queries then
                 match hpubDiv : findPublishedDiv? pubKeys dReal (List.finRange M) with
                 | some ⟨j, hj⟩ =>
-                  -- Contradiction: `(j, mReal, ptReal)` satisfies every condition of
-                  -- `findSimCandidate?`, refuting `hcand = none`.
                   False.elim <| by
                     have hpkj : (pubKeys j).2 = pkReal := by rw [hpub j, hj]
                     exact findSimCandidate_none hcand j mReal ptReal
@@ -454,17 +381,12 @@ def game12Reduction {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
                 | none =>
                   .unpubBreak dReal mReal ptReal rfl haead rfl hreenc
                     (Or.inl fun j => findPublishedDiv_none hpubDiv j (List.mem_finRange j))
-              else
-                .unpubBreak dReal mReal ptReal rfl haead rfl hreenc (Or.inr hFoMem)
-            else
-              .forgeBreak dReal mReal ptReal rfl haead rfl hreenc (Or.inr hSsMem)
-          else
-            .forgeBreak dReal mReal ptReal rfl haead rfl hreenc (Or.inl hKdfMem)
+              else .unpubBreak dReal mReal ptReal rfl haead rfl hreenc (Or.inr hFoMem)
+            else .forgeBreak dReal mReal ptReal rfl haead rfl hreenc (Or.inr hSsMem)
+          else .forgeBreak dReal mReal ptReal rfl haead rfl hreenc (Or.inl hKdfMem)
 
 /-- **Deterministic Berik U-12 simulation equivalence.** Conditioned on no `Game12Break`, real
-`O_Dec^{U12}` and the secret-free simulator `simDecapU12` produce identical 3-outcome U-12
-observables (`botStage1`, `botStage2`, and `note`) on `q`, even though `simDecapU12` has zero
-access to `s` and the adversary holds `ivk_c`. -/
+`O_Dec^{U12}` and secret-free `simDecapU12` agree identically on all three U-12 outcomes. -/
 theorem u12_sim_eq_real_of_no_break {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (rhoIndep : T.Div → T.Seed)
     (pubKeys : Fin M → T.Div × T.Pk)
@@ -478,20 +400,18 @@ theorem u12_sim_eq_real_of_no_break {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg
 
 /-! ## Adaptive CCA2 fixed-table execution and computable reduction -/
 
-/-- Run an adaptive `CcaAdversary` against fixed oracle tables `O` and the real `O_Dec^{U12}`
-decryption oracle. -/
+/-- Run an adaptive `CcaAdversary` against fixed oracle tables `O` and real `O_Dec^{U12}`. -/
 def runCcaRealTables {T : XiphosTypes} {α : Type} (alg : XiphosAlg T)
     (s : T.SecretVec) (rhoIndep : T.Div → T.Seed) (ivkC : T.ClassicalIvk)
     (challenge : DecapQuery T) (O : (xiphosOracleSpec T).Tables) : CcaAdversary T α → α
   | .pure a => a
   | .roQuery i t k => runCcaRealTables alg s rhoIndep ivkC challenge O (k (O i t))
   | .decQuery dq k =>
-    let out := decapU12Oracle alg s rhoIndep ivkC challenge O dq
-    runCcaRealTables alg s rhoIndep ivkC challenge O (k out)
+    runCcaRealTables alg s rhoIndep ivkC challenge O
+      (k (decapU12Oracle alg s rhoIndep ivkC challenge O dq))
 
-/-- Run an adaptive `CcaAdversary` against fixed oracle tables `O` and the secret-free simulator
-`simDecapU12Oracle`, tracking the adversary's direct RO query list `advQueries` (zero access to
-`s`). -/
+/-- Run an adaptive `CcaAdversary` against fixed oracle tables `O` and secret-free
+`simDecapU12Oracle`, tracking the adversary's direct RO query list `advQueries`. -/
 def runCcaSimTables {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (ivkC : T.ClassicalIvk)
     (challenge : DecapQuery T) (O : (xiphosOracleSpec T).Tables) :
@@ -500,14 +420,11 @@ def runCcaSimTables {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
   | .roQuery i t k, advQueries =>
     runCcaSimTables alg pubKeys ivkC challenge O (k (O i t)) (⟨i, t⟩ :: advQueries)
   | .decQuery dq k, advQueries =>
-    let out := simDecapU12Oracle alg pubKeys ivkC challenge O advQueries dq
-    runCcaSimTables alg pubKeys ivkC challenge O (k out) advQueries
+    runCcaSimTables alg pubKeys ivkC challenge O
+      (k (simDecapU12Oracle alg pubKeys ivkC challenge O advQueries dq)) advQueries
 
-/-- **Adaptive Game 1 → Game 2 computable reduction.** Whenever an adaptive `CcaAdversary`
-distinguishes the real `O_Dec^{U12}` oracle from the secret-free simulator `simDecapU12Oracle` on
-fixed oracle tables `O`, computably extracts the first decryption query `q`, the adversary's query
-prefix `qs`, and a concrete `Game12Break` at `(q, qs)` (pin-ready for `assert_computable +choice`,
-with choice entering only via erased `XiphosTypes` fields). -/
+/-- **Adaptive Game 1 → Game 2 computable reduction.** Extracts the first decryption query `q`,
+query prefix `qs`, and `Game12Break` witnessing any real-vs-simulator discrepancy. -/
 def game12CcaReduction {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
     (s : T.SecretVec) (rhoIndep : T.Div → T.Seed)
     (pubKeys : Fin M → T.Div × T.Pk)
@@ -525,27 +442,19 @@ def game12CcaReduction {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg 
       (⟨i, t⟩ :: advQueries) hne
   | .decQuery dq k, hne =>
     if hch : dq = challenge then
-      have hne' : runCcaRealTables alg s rhoIndep ivkC challenge O (k .botStage1) ≠
-          runCcaSimTables alg pubKeys ivkC challenge O (k .botStage1) advQueries := by
-        simpa [runCcaRealTables, runCcaSimTables, decapU12Oracle, simDecapU12Oracle, hch] using hne
-      game12CcaReduction alg s rhoIndep pubKeys hpub ivkC challenge O (k .botStage1)
-        advQueries hne'
+      game12CcaReduction alg s rhoIndep pubKeys hpub ivkC challenge O (k .botStage1) advQueries
+        (by simpa [runCcaRealTables, runCcaSimTables, decapU12Oracle, simDecapU12Oracle, hch] using hne)
     else
       let outReal := decapU12With alg s rhoIndep ivkC O dq
-      let outSim := simDecapU12 alg pubKeys ivkC O advQueries dq
-      if hout : outReal = outSim then
-        have hne' : runCcaRealTables alg s rhoIndep ivkC challenge O (k outReal) ≠
-            runCcaSimTables alg pubKeys ivkC challenge O (k outReal) advQueries := by
-          simpa [runCcaRealTables, runCcaSimTables, decapU12Oracle, simDecapU12Oracle, hch,
-            outReal, outSim, hout] using hne
-        game12CcaReduction alg s rhoIndep pubKeys hpub ivkC challenge O (k outReal)
-          advQueries hne'
+      if hout : outReal = simDecapU12 alg pubKeys ivkC O advQueries dq then
+        game12CcaReduction alg s rhoIndep pubKeys hpub ivkC challenge O (k outReal) advQueries
+          (by simpa [runCcaRealTables, runCcaSimTables, decapU12Oracle, simDecapU12Oracle, hch,
+                outReal, hout] using hne)
       else
         ⟨dq, advQueries, game12Reduction alg s rhoIndep pubKeys hpub ivkC O advQueries dq hout⟩
 
-/-- Contrapositive of `game12CcaReduction`: if no decryption query and adversary query prefix admits
-a `Game12Break`, then an adaptive `CcaAdversary` gets identical outputs from real `O_Dec^{U12}` and
-secret-free `simDecapU12Oracle`. -/
+/-- Contrapositive of `game12CcaReduction`: absent any `Game12Break`, an adaptive `CcaAdversary`
+gets identical outputs from real `O_Dec^{U12}` and secret-free `simDecapU12Oracle`. -/
 theorem u12_cca_sim_eq_real_of_no_break {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
     (s : T.SecretVec) (rhoIndep : T.Div → T.Seed)
     (pubKeys : Fin M → T.Div × T.Pk)
@@ -558,13 +467,6 @@ theorem u12_cca_sim_eq_real_of_no_break {T : XiphosTypes} {M : ℕ} {α : Type} 
   by_contra hne
   obtain ⟨q, qs, b⟩ := game12CcaReduction alg s rhoIndep pubKeys hpub ivkC challenge O A [] hne
   exact (hno q qs).false b
-
-/-! ## Reusable `runRandom` helpers -/
-
--- All `runRandom` invariance and coupling lemmas (`runRandom_bind`, `runRandom_fst_congr`,
--- `runRandom_fst_bind_fresh_eq`, `runRandom_bind_const_fst_eq`, `runRandom_bind_diff_le`,
--- `dlookup_cons_ne'`, `dlookup_of_mem_nodup`, `ncard_log_proj_le`, `uniform_bind_split_le`,
--- `runRandom_query_some`, `runRandom_query_none`) are imported from `Xiphos.Security.Model`.
 
 /-! ## Component ROM bounds for `Game12Break` -/
 
@@ -593,14 +495,33 @@ def HasDfrHit {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T) (s : T.SecretVec)
     ⟨⟨.H_FO, (m, pubPkh j)⟩, r⟩ ∈ log ∧
     alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m
 
-/-- Predicate asserting that `log` contains an `H_div` query carrying the unpublished seed
-`unpubSeed`. -/
+/-- Predicate asserting that `log` contains an `H_div` query carrying `unpubSeed`. -/
 def HasDivHit {T : XiphosTypes} (unpubSeed : T.Seed) (log : (xiphosOracleSpec T).Log) : Prop :=
   ∃ d : T.Div, ⟨.H_div, (unpubSeed, d)⟩ ∈ log.keys
 
-/-- **Honest Kopis PKE DFR bound in the ROM.** When the `M` published public-key hashes `pubPkh`
-are distinct (`Function.Injective pubPkh`) and each published key has honest PKE decryption failure
-rate at most `δ_DFR`, a run with budget `q` hits a DFR witness with probability at most
+private theorem dfr_bad_prob_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
+    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
+    (hinj : Function.Injective pubPkh) {δ_DFR : ℝ≥0∞}
+    (hDFR : ∀ (j : Fin M) (m : T.Msg),
+      (uniform T.FoRand).toOuterMeasure
+        {r | alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤ δ_DFR)
+    (m : T.Msg) (pkh : T.PkHash) :
+    (uniform T.FoRand).toOuterMeasure
+      {r | ∃ j : Fin M, pubPkh j = pkh ∧
+        alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤ δ_DFR := by
+  by_cases hex : ∃ j : Fin M, pubPkh j = pkh
+  · obtain ⟨j₀, hj₀⟩ := hex
+    refine ((uniform T.FoRand).toOuterMeasure.mono ?_).trans (hDFR j₀ m)
+    rintro r ⟨j, hj, hfail⟩
+    rwa [← hinj (hj.trans hj₀.symm)]
+  · have hemp : {r : T.FoRand | ∃ j : Fin M, pubPkh j = pkh ∧
+        alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} = ∅ := by
+      ext r; simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]
+      rintro ⟨j, hj, -⟩; exact hex ⟨j, hj⟩
+    rw [hemp]; simp
+
+/-- **Honest Kopis PKE DFR bound in the ROM.** With distinct published key hashes `pubPkh` and
+per-key DFR at most `δ_DFR`, a run with budget `q` hits a DFR witness with probability at most
 `q .H_FO * δ_DFR` (zero factor-of-`M` loss). -/
 theorem game12_dfr_prob_le {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
@@ -618,77 +539,51 @@ theorem game12_dfr_prob_le {T : XiphosTypes} {M : ℕ} {α : Type} (alg : Xiphos
     | ⟨.H_FO, (m, pkh)⟩ =>
       {r | ∃ j : Fin M, pubPkh j = pkh ∧
         alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m}
-    | ⟨.H_div, _⟩ | ⟨.H_ct, _⟩ | ⟨.H_ss, _⟩ | ⟨.H_fb, _⟩ | ⟨.H_pk, _⟩ | ⟨.H_KDF, _⟩ => ∅
+    | _ => ∅
   let ε : XiphosOracleId → ℕ → ℝ≥0∞ := fun i _ => if i = .H_FO then δ_DFR else 0
   have hbad (log : (xiphosOracleSpec T).Log) (x : (xiphosOracleSpec T).Query) :
-      (uniform ((xiphosOracleSpec T).range x.1)).toOuterMeasure (bad log x) ≤
-        ε x.1 (log.count x.1) := by
-    obtain ⟨i, t⟩ := x
+      (uniform ((xiphosOracleSpec T).range x.1)).toOuterMeasure (bad log x) ≤ ε x.1 (log.count x.1) := by
+    rcases x with ⟨i, t⟩
     cases i with
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [bad, ε, ↓reduceIte]
-      by_cases hex : ∃ j : Fin M, pubPkh j = pkh
-      · obtain ⟨j₀, hj₀⟩ := hex
-        have hsub : {r : T.FoRand | ∃ j : Fin M, pubPkh j = pkh ∧
-            alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ⊆
-            {r : T.FoRand | alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j₀).2 m) ≠ m} := by
-          rintro r ⟨j, hj, hfail⟩
-          have hjeq : j = j₀ := hinj (hj.trans hj₀.symm)
-          rwa [← hjeq]
-        exact ((uniform T.FoRand).toOuterMeasure.mono hsub).trans (hDFR j₀ m)
-      · have hemp : {r : T.FoRand | ∃ j : Fin M, pubPkh j = pkh ∧
-            alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} = ∅ := by
-          ext r; simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]
-          rintro ⟨j, hj, -⟩; exact hex ⟨j, hj⟩
-        rw [hemp]
-        simp
-    | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF =>
-      simp [bad, ε]
-  have hhits (log : (xiphosOracleSpec T).Log) (h : HasDfrHit alg s pubKeys pubPkh log) :
-      log.Hits bad := by
+    | H_FO => exact dfr_bad_prob_le alg s pubKeys pubPkh hinj hDFR t.1 t.2
+    | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF => simp [bad, ε]
+  have hhits (log : (xiphosOracleSpec T).Log) (h : HasDfrHit alg s pubKeys pubPkh log) : log.Hits bad := by
     induction log with
-    | nil => obtain ⟨_, _, _, hmem, _⟩ := h; cases hmem
+    | nil => obtain ⟨_, _, _, hm, _⟩ := h; cases hm
     | cons e log ih =>
-      obtain ⟨j, m, r, hmem, hfail⟩ := h
-      rcases List.mem_cons.mp hmem with rfl | hmem'
-      · exact Or.inl ⟨j, rfl, hfail⟩
-      · exact Or.inr (ih ⟨j, m, r, hmem', hfail⟩)
+      obtain ⟨j, m, r, hm, hf⟩ := h
+      exact (List.mem_cons.mp hm).elim (fun e' => by subst e'; exact Or.inl ⟨j, rfl, hf⟩)
+        fun hm' => Or.inr (ih ⟨j, m, r, hm', hf⟩)
   calc (A.runRandom []).toOuterMeasure {y | HasDfrHit alg s pubKeys pubPkh y.2}
       ≤ (A.runRandom []).toOuterMeasure {y | y.2.Hits bad} :=
         (A.runRandom []).toOuterMeasure.mono fun y hy => hhits y.2 hy
     _ ≤ ∑ i, ∑ n ∈ range (q i), ε i (OracleSpec.Log.count ([] : (xiphosOracleSpec T).Log) i + n) :=
         MultiOracleComp.hits_prob_le hbad hq (log := []) id
-    _ = q .H_FO * δ_DFR := by
-        simp [ε, sum_ite_irrel]
+    _ = q .H_FO * δ_DFR := by simp [ε, sum_ite_irrel]
 
-/-- Cardinality of `Seed` values whose derived public key `alg.derivePk s rho` appears in an `H_pk`
-query of `log` is at most `log.count .H_pk`, by `alg.pkSeed_derivePk`. -/
+/-- Cardinality of `Seed` values with `alg.derivePk s rho` in `H_pk` queries of `log`. -/
 theorem ncard_pkSeeds_le {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     (log : (xiphosOracleSpec T).Log) :
     ({rho : T.Seed | ⟨.H_pk, alg.derivePk s rho⟩ ∈ log.keys}).ncard ≤ log.count .H_pk := by
   refine (Set.ncard_le_ncard ?_).trans (ncard_log_proj_le log .H_pk alg.pkSeed)
   intro rho hm; exact ⟨alg.derivePk s rho, hm, alg.pkSeed_derivePk s rho⟩
 
-/-- Cardinality of `PkHash` values appearing in `H_FO` queries of `log` is at most `log.count .H_FO`. -/
+/-- Cardinality of `PkHash` values appearing in `H_FO` queries of `log`. -/
 theorem ncard_foPkhs_le {T : XiphosTypes} (log : (xiphosOracleSpec T).Log) :
     ({pkh : T.PkHash | ∃ m, ⟨.H_FO, (m, pkh)⟩ ∈ log.keys}).ncard ≤ log.count .H_FO := by
   refine (Set.ncard_le_ncard ?_).trans (ncard_log_proj_le log .H_FO Prod.snd)
   rintro pkh ⟨m, hm⟩; exact ⟨(m, pkh), hm, rfl⟩
 
-/-- Cardinality of `SharedSecret` values appearing in `H_KDF` queries of `log` is at most
-`log.count .H_KDF`. -/
+/-- Cardinality of `SharedSecret` values appearing in `H_KDF` queries of `log`. -/
 theorem ncard_kdfSecrets_le {T : XiphosTypes} (log : (xiphosOracleSpec T).Log) :
     ({ss : T.SharedSecret | ∃ ecdh epk, ⟨.H_KDF, (ecdh, epk, ss)⟩ ∈ log.keys}).ncard ≤
       log.count .H_KDF := by
-  refine (Set.ncard_le_ncard ?_).trans (ncard_log_proj_le log .H_KDF (fun x => x.2.2))
+  refine (Set.ncard_le_ncard ?_).trans (ncard_log_proj_le log .H_KDF fun x => x.2.2)
   rintro ss ⟨e, p, hm⟩; exact ⟨(e, p, ss), hm, rfl⟩
 
 /-! ## Game 1 vs Game 2 adaptive `MultiOracleComp` compilers -/
 
-/-- Stage-1 FO re-encryption suffix of Game 1 `O_Dec^{U12}` after AEAD recovers plaintext `pt`:
-for published diversifiers `d = (pubKeys j).1` it uses `(pubKeys j).2`; for unpublished `d` it
-derives `rho_d ← H_div(unpubSeed, d)` and `pk_d = derivePk s rho_d`. -/
+/-- Stage-1 FO re-encryption suffix of Game 1 `O_Dec^{U12}` after AEAD recovers plaintext `pt`. -/
 def decapU12Game1Suffix {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
     (ivkC : T.ClassicalIvk) (q : DecapQuery T) (m : T.Msg) (pt : T.Plaintext) :
@@ -703,8 +598,7 @@ def decapU12Game1Suffix {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
       match alg.checkNote ivkC q.epk pt with
       | none => .pure .botStage2
       | some n => .pure (.note n)
-    else
-      .pure .botStage1
+    else .pure .botStage1
   | none =>
     .query .H_div (unpubSeed, d) fun rhoD =>
     let pkD := alg.derivePk s rhoD
@@ -714,12 +608,9 @@ def decapU12Game1Suffix {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
       match alg.checkNote ivkC q.epk pt with
       | none => .pure .botStage2
       | some n => .pure (.note n)
-    else
-      .pure .botStage1
+    else .pure .botStage1
 
-/-- Game 1 `O_Dec^{U12}` decryption computation as a `MultiOracleComp`: published diversifiers use
-`pubKeys` (derived from independent Game 1 seeds `rho_j`), and unpublished diversifiers query
-`H_div(unpubSeed, d)` on the secret `unpubSeed`. -/
+/-- Game 1 `O_Dec^{U12}` decryption computation as a `MultiOracleComp`. -/
 def decapU12Game1Comp {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
     (ivkC : T.ClassicalIvk) (q : DecapQuery T) :
@@ -748,8 +639,7 @@ def compileCcaGame1 {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
       (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq) >>= fun out =>
         compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)
 
-/-- Find an `H_FO` entry `(m, pubPkh j, r)` in `advFoLog` whose PKE encryption under `(pubKeys j).2`
-equals `ctX`. Takes zero access to `s`. -/
+/-- Find an `H_FO` entry `(m, pubPkh j, r)` in `advFoLog` encrypting to `ctX` under `pubKeys j`. -/
 def findRecordedFo? {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash) (ctX : T.Ct) :
     List (T.Msg × T.PkHash × T.FoRand) → Option (Fin M × T.Msg)
@@ -760,8 +650,7 @@ def findRecordedFo? {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     | some j => some (j, m)
     | none => findRecordedFo? alg pubKeys pubPkh ctX rest
 
-/-- Check whether `advFoLog` contains `(m, pubPkh j, r)` matching `d = (pubKeys j).1` and
-`alg.pkeEncrypt r (pubKeys j).2 m = ctX`. Takes zero access to `s`. -/
+/-- Check whether `advFoLog` contains `(m, pubPkh j, r)` matching `d = (pubKeys j).1` and `ctX`. -/
 def hasRecordedMatch {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
     (ctX : T.Ct) (m : T.Msg) (d : T.Div) :
@@ -774,9 +663,7 @@ def hasRecordedMatch {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
       else hasRecordedMatch alg pubKeys pubPkh ctX m d rest
     | none => false
 
-/-- Secret-free Game 2 `O_Dec^{U12}` computation as a `MultiOracleComp` (zero access to `s` or
-`unpubSeed`): uses only `pubKeys`, `pubPkh`, `ivk_c`, and the adversary's recorded `H_FO` log
-`advFoLog`. -/
+/-- Secret-free Game 2 `O_Dec^{U12}` computation (zero access to `s` or `unpubSeed`). -/
 def simDecapU12Comp {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
     (ivkC : T.ClassicalIvk) (advFoLog : List (T.Msg × T.PkHash × T.FoRand))
@@ -795,11 +682,9 @@ def simDecapU12Comp {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
         match alg.checkNote ivkC q.epk pt with
         | none => .pure .botStage2
         | some n => .pure (.note n)
-      else
-        .pure .botStage1
+      else .pure .botStage1
 
-/-- Compile an adaptive `CcaAdversary` against Game 2's secret-free simulator `simDecapU12Comp`
-(takes **zero** access to `s` and **zero** access to `unpubSeed`). -/
+/-- Compile an adaptive `CcaAdversary` against secret-free `simDecapU12Comp`. -/
 def compileCcaGame2 {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
     (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) :
@@ -821,10 +706,7 @@ def compileCcaGame2 {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
 
 /-! ## Helper invariants for `advFoLog` and single-query bad-event bounds -/
 
-/-- Consistency invariant between the adversary's recorded `H_FO` list `advFoLog` and the random
-oracle log `log`: every entry `(m, pkh, r) ∈ advFoLog` is present in `log`, and every `H_FO`
-entry in `log` is also present in `advFoLog` (because `compileCcaGame2` never queries `H_FO`
-outside adversary `.roQuery` steps). -/
+/-- Consistency invariant between `advFoLog` and the `H_FO` entries of `log`. -/
 def FoLogSynced {T : XiphosTypes} (advFoLog : List (T.Msg × T.PkHash × T.FoRand))
     (log : (xiphosOracleSpec T).Log) : Prop :=
   (∀ m pkh r, (m, pkh, r) ∈ advFoLog → ⟨⟨.H_FO, (m, pkh)⟩, r⟩ ∈ log) ∧
@@ -835,8 +717,7 @@ def PubPkhSynced {T : XiphosTypes} {M : ℕ} (pubKeys : Fin M → T.Div × T.Pk)
     (pubPkh : Fin M → T.PkHash) (log : (xiphosOracleSpec T).Log) : Prop :=
   ∀ j : Fin M, log.dlookup ⟨.H_pk, (pubKeys j).2⟩ = some (pubPkh j)
 
-/-- Soundness of `findRecordedFo?`: any returned `(j, m)` comes from an entry in `advFoLog` with
-`pkh = pubPkh j` and matching PKE ciphertext. -/
+/-- Soundness of `findRecordedFo?`: any returned `(j, m)` witnesses an entry in `advFoLog`. -/
 theorem findRecordedFo_some {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {pubKeys : Fin M → T.Div × T.Pk} {pubPkh : Fin M → T.PkHash} {ctX : T.Ct}
     {advFoLog : List (T.Msg × T.PkHash × T.FoRand)} {j : Fin M} {m : T.Msg}
@@ -844,24 +725,20 @@ theorem findRecordedFo_some {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     ∃ r : T.FoRand, (m, pubPkh j, r) ∈ advFoLog ∧ alg.pkeEncrypt r (pubKeys j).2 m = ctX := by
   induction advFoLog with
   | nil => simp [findRecordedFo?] at h
-  | cons entry rest ih =>
-    obtain ⟨m₀, pkh₀, r₀⟩ := entry
+  | cons e rest ih =>
+    obtain ⟨m₀, pkh₀, r₀⟩ := e
     simp only [findRecordedFo?] at h
     cases hf : (List.finRange M).find?
         (fun j => decide (pubPkh j = pkh₀ ∧ alg.pkeEncrypt r₀ (pubKeys j).2 m₀ = ctX)) with
     | some j₀ =>
-      rw [hf] at h
-      cases h
-      have hpred := List.find?_some hf
-      simp only [decide_eq_true_eq] at hpred
-      exact ⟨r₀, by rw [hpred.1]; exact List.mem_cons_self, hpred.2⟩
+      rw [hf] at h; cases h
+      have hp := by simpa [decide_eq_true_eq] using List.find?_some hf
+      exact ⟨r₀, by rw [hp.1]; exact List.mem_cons_self, hp.2⟩
     | none =>
       rw [hf] at h
-      obtain ⟨r, hmem, hct⟩ := ih h
-      exact ⟨r, List.mem_cons_of_mem _ hmem, hct⟩
+      obtain ⟨r, hm, hct⟩ := ih h; exact ⟨r, .tail _ hm, hct⟩
 
-/-- Completeness of `findRecordedFo?`: if `findRecordedFo?` returns `none`, no entry in `advFoLog`
-encrypts under any published key to `ctX`. -/
+/-- Completeness of `findRecordedFo?`: when `none`, no entry in `advFoLog` encrypts to `ctX`. -/
 theorem findRecordedFo_none {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {pubKeys : Fin M → T.Div × T.Pk} {pubPkh : Fin M → T.PkHash} {ctX : T.Ct}
     {advFoLog : List (T.Msg × T.PkHash × T.FoRand)}
@@ -869,25 +746,23 @@ theorem findRecordedFo_none {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     ∀ (j : Fin M) (m : T.Msg) (r : T.FoRand),
       (m, pubPkh j, r) ∈ advFoLog → alg.pkeEncrypt r (pubKeys j).2 m ≠ ctX := by
   induction advFoLog with
-  | nil => intro _ _ _ hmem; cases hmem
-  | cons entry rest ih =>
-    intro j m r hmem hct
-    obtain ⟨m₀, pkh₀, r₀⟩ := entry
-    simp only [findRecordedFo?] at h
+  | nil => intro _ _ _ hm; cases hm
+  | cons e rest ih =>
+    intro j m r hm hct
+    obtain ⟨m₀, pkh₀, r₀⟩ := e
+    dsimp only [findRecordedFo?] at h
     cases hf : (List.finRange M).find?
         (fun j => decide (pubPkh j = pkh₀ ∧ alg.pkeEncrypt r₀ (pubKeys j).2 m₀ = ctX)) with
-    | some j₀ => rw [hf] at h; cases h
+    | some _ => rw [hf] at h; cases h
     | none =>
       rw [hf] at h
-      rcases List.mem_cons.mp hmem with heq | hmem'
+      rcases List.mem_cons.mp hm with heq | hm'
       · cases heq
-        have hnone := List.find?_eq_none.mp hf j (List.mem_finRange j)
-        simp only [decide_eq_true_eq, not_and] at hnone
-        exact hnone trivial hct
-      · exact ih h j m r hmem' hct
+        have hn := List.find?_eq_none.mp hf j (List.mem_finRange j)
+        simp [hct] at hn
+      · exact ih h j m r hm' hct
 
-/-- Soundness of `hasRecordedMatch`: when `true`, `findPublishedDiv?` finds `j` and `advFoLog`
-contains `(m, pubPkh j, r)` with `pkeEncrypt r (pubKeys j).2 m = ctX`. -/
+/-- Soundness of `hasRecordedMatch`: when `true`, `findPublishedDiv?` and `advFoLog` agree. -/
 theorem hasRecordedMatch_true {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {pubKeys : Fin M → T.Div × T.Pk} {pubPkh : Fin M → T.PkHash}
     {ctX : T.Ct} {m : T.Msg} {d : T.Div} {advFoLog : List (T.Msg × T.PkHash × T.FoRand)}
@@ -898,23 +773,21 @@ theorem hasRecordedMatch_true {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
       alg.pkeEncrypt r (pubKeys j).2 m = ctX := by
   induction advFoLog with
   | nil => simp [hasRecordedMatch] at h
-  | cons entry rest ih =>
-    obtain ⟨m', pkh', r'⟩ := entry
+  | cons e rest ih =>
+    obtain ⟨m', pkh', r'⟩ := e
     simp only [hasRecordedMatch] at h
     rcases Option.eq_none_or_eq_some (findPublishedDiv? pubKeys d (List.finRange M)) with
       hf | ⟨⟨j, hj⟩, hf⟩
     · rw [hf] at h; simp at h
-    · rw [hf] at h
-      dsimp only at h
-      by_cases hcond : m' = m ∧ pkh' = pubPkh j ∧ alg.pkeEncrypt r' (pubKeys j).2 m = ctX
-      · obtain ⟨rfl, rfl, hct⟩ := hcond
+    · rw [hf] at h; dsimp only at h
+      by_cases hc : m' = m ∧ pkh' = pubPkh j ∧ alg.pkeEncrypt r' (pubKeys j).2 m = ctX
+      · obtain ⟨rfl, rfl, hct⟩ := hc
         exact ⟨j, hj, r', hf, List.mem_cons_self, hct⟩
-      · rw [ite_eq_right hcond] at h
-        obtain ⟨j₁, hj₁, r₁, hf₁, hmem, hct⟩ := ih h
-        exact ⟨j₁, hj₁, r₁, hf₁, List.mem_cons_of_mem _ hmem, hct⟩
+      · rw [ite_eq_right hc] at h
+        obtain ⟨j₁, hj₁, r₁, hf₁, hm, hct⟩ := ih h
+        exact ⟨j₁, hj₁, r₁, hf₁, .tail _ hm, hct⟩
 
-/-- Completeness of `hasRecordedMatch`: when `false` and `findPublishedDiv?` finds `⟨j, hj⟩`,
-no `(m, pubPkh j, r)` in `advFoLog` encrypts to `ctX`. -/
+/-- Completeness of `hasRecordedMatch`: when `false`, no matching entry lies in `advFoLog`. -/
 theorem hasRecordedMatch_false {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {pubKeys : Fin M → T.Div × T.Pk} {pubPkh : Fin M → T.PkHash}
     {ctX : T.Ct} {m : T.Msg} {d : T.Div} {advFoLog : List (T.Msg × T.PkHash × T.FoRand)}
@@ -923,42 +796,38 @@ theorem hasRecordedMatch_false {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     (hf : findPublishedDiv? pubKeys d (List.finRange M) = some ⟨j, hj⟩) :
     ∀ r : T.FoRand, (m, pubPkh j, r) ∈ advFoLog → alg.pkeEncrypt r (pubKeys j).2 m ≠ ctX := by
   induction advFoLog with
-  | nil => intro _ hmem; cases hmem
-  | cons entry rest ih =>
-    intro r hmem hct
-    obtain ⟨m', pkh', r'⟩ := entry
+  | nil => intro _ hm; cases hm
+  | cons e rest ih =>
+    intro r hm hct
+    obtain ⟨m', pkh', r'⟩ := e
     simp only [hasRecordedMatch, hf] at h
-    by_cases hcond : m' = m ∧ pkh' = pubPkh j ∧ alg.pkeEncrypt r' (pubKeys j).2 m = ctX
-    · rw [ite_eq_left hcond] at h; cases h
-    · rw [ite_eq_right hcond] at h
-      rcases List.mem_cons.mp hmem with heq | hmem'
-      · cases heq; exact hcond ⟨rfl, rfl, hct⟩
-      · exact ih h r hmem' hct
+    by_cases hc : m' = m ∧ pkh' = pubPkh j ∧ alg.pkeEncrypt r' (pubKeys j).2 m = ctX
+    · rw [ite_eq_left hc] at h; cases h
+    · rw [ite_eq_right hc] at h
+      rcases List.mem_cons.mp hm with heq | hm'
+      · cases heq; exact hc ⟨rfl, rfl, hct⟩
+      · exact ih h r hm' hct
 
-private abbrev pmf_le_one {β : Type*} (p : PMF β) (s : Set β) : p.toOuterMeasure s ≤ 1 :=
-  pmf_toOuterMeasure_le_one p s
+private abbrev NotBot {T : XiphosTypes} : Set (U12Outcome T.Note × (xiphosOracleSpec T).Log) :=
+  {y | y.1 ≠ .botStage1}
 
 private theorem pmf_pure_not_bot_zero {T : XiphosTypes} (log : (xiphosOracleSpec T).Log) :
     ((MultiOracleComp.pure (U12Outcome.botStage1 : U12Outcome T.Note)).runRandom log).toOuterMeasure
-      {y | y.1 ≠ .botStage1} = 0 := by
-  simp [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply]
+      NotBot = 0 := by
+  simp [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply, NotBot]
 
-private theorem rq_some {T : XiphosTypes} {α : Type} {i : XiphosOracleId}
+private abbrev rq_some {T : XiphosTypes} {α : Type} {i : XiphosOracleId}
     {t : (xiphosOracleSpec T).domain i}
     {k : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) α}
     {log : (xiphosOracleSpec T).Log} {r : (xiphosOracleSpec T).range i}
-    (h : log.dlookup ⟨i, t⟩ = some r) :
-    (MultiOracleComp.query i t k).runRandom log = (k r).runRandom log :=
-  Xiphos.Security.runRandom_query_some (spec := xiphosOracleSpec T) h
+    (h : log.dlookup ⟨i, t⟩ = some r) :=
+  Xiphos.Security.runRandom_query_some (spec := xiphosOracleSpec T) (k := k) h
 
-private theorem rq_none {T : XiphosTypes} {α : Type} {i : XiphosOracleId}
+private abbrev rq_none {T : XiphosTypes} {α : Type} {i : XiphosOracleId}
     {t : (xiphosOracleSpec T).domain i}
     {k : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) α}
-    {log : (xiphosOracleSpec T).Log} (h : log.dlookup ⟨i, t⟩ = none) :
-    (MultiOracleComp.query i t k).runRandom log =
-      (uniform ((xiphosOracleSpec T).range i)).bind fun r =>
-        (k r).runRandom (⟨⟨i, t⟩, r⟩ :: log) :=
-  Xiphos.Security.runRandom_query_none (spec := xiphosOracleSpec T) h
+    {log : (xiphosOracleSpec T).Log} (h : log.dlookup ⟨i, t⟩ = none) :=
+  Xiphos.Security.runRandom_query_none (spec := xiphosOracleSpec T) (k := k) h
 
 private structure Game12Inv {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
@@ -970,6 +839,7 @@ private structure Game12Inv {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
   noDfr : ¬ HasDfrHit alg s pubKeys pubPkh log
   noDiv : ¬ HasDivHit unpubSeed log
 
+/-- If `log` has `dlookup ⟨i, t⟩ = none`, any `Game12Inv` extends across a non-`H_FO`, non-`H_div(unpubSeed, _)` entry. -/
 private theorem Game12Inv.cons_other {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
     {s : T.SecretVec} {pubKeys : Fin M → T.Div × T.Pk} {pubPkh : Fin M → T.PkHash}
     {unpubSeed : T.Seed} {advFoLog : List (T.Msg × T.PkHash × T.FoRand)}
@@ -981,23 +851,59 @@ private theorem Game12Inv.cons_other {T : XiphosTypes} {M : ℕ} {alg : XiphosAl
     Game12Inv alg s pubKeys pubPkh unpubSeed advFoLog (⟨⟨i, t⟩, r⟩ :: log) where
   nodup := List.nodupKeys_cons.mpr ⟨List.dlookup_eq_none.mp hlook, h.nodup⟩
   syncFo :=
-    ⟨fun m' pkh' r' hm => List.mem_cons_of_mem _ (h.syncFo.1 m' pkh' r' hm),
-     fun m' pkh' r' hl => h.syncFo.2 m' pkh' r' (by
-       have hne : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-         intro heq; cases heq; exact hfo rfl
-       rwa [dlookup_cons_ne' hne] at hl)⟩
+    ⟨fun m' pkh' r' hm => .tail _ (h.syncFo.1 m' pkh' r' hm),
+     fun m' pkh' r' hl => h.syncFo.2 m' pkh' r' <| by
+       have hne : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ :=
+         fun e => by cases e; exact hfo rfl
+       rwa [dlookup_cons_ne' hne] at hl⟩
   syncPk := fun j => by
     by_cases hpk : (⟨.H_pk, (pubKeys j).2⟩ : (xiphosOracleSpec T).Query) = ⟨i, t⟩
     · have h1 := h.syncPk j; cases hpk; rw [hlook] at h1; cases h1
     · rw [dlookup_cons_ne' hpk]; exact h.syncPk j
-  noDfr := fun ⟨j, m', r', hmem, hfail⟩ => by
-    rcases List.mem_cons.mp hmem with heq | hmem'
-    · cases heq; exact hfo rfl
-    · exact h.noDfr ⟨j, m', r', hmem', hfail⟩
-  noDiv := fun ⟨d, hd⟩ => by
-    rcases List.mem_cons.mp hd with heq | hd'
-    · cases heq; exact hdiv d rfl
-    · exact h.noDiv ⟨d, hd'⟩
+  noDfr := fun ⟨j, m', r', hm, hf⟩ => (List.mem_cons.mp hm).elim (fun e => by cases e; exact hfo rfl)
+    (fun hm' => h.noDfr ⟨j, m', r', hm', hf⟩)
+  noDiv := fun ⟨d, hd⟩ => (List.mem_cons.mp hd).elim (fun e => by cases e; exact hdiv d rfl)
+    (fun hd' => h.noDiv ⟨d, hd'⟩)
+
+private theorem Game12Inv.cons_fo_none {T : XiphosTypes} {M : ℕ} {alg : XiphosAlg T}
+    {s : T.SecretVec} {pubKeys : Fin M → T.Div × T.Pk} {pubPkh : Fin M → T.PkHash}
+    {unpubSeed : T.Seed} {advFoLog : List (T.Msg × T.PkHash × T.FoRand)}
+    {log : (xiphosOracleSpec T).Log}
+    (h : Game12Inv alg s pubKeys pubPkh unpubSeed advFoLog log)
+    {m : T.Msg} {pkh : T.PkHash} {r : T.FoRand}
+    (hlook : log.dlookup ⟨.H_FO, (m, pkh)⟩ = none)
+    (hr : r ∉ {r | ∃ j : Fin M, pubPkh j = pkh ∧
+      alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m}) :
+    Game12Inv alg s pubKeys pubPkh unpubSeed ((m, pkh, r) :: advFoLog)
+      (⟨⟨.H_FO, (m, pkh)⟩, r⟩ :: log) where
+  nodup := List.nodupKeys_cons.mpr ⟨List.dlookup_eq_none.mp hlook, h.nodup⟩
+  syncFo :=
+    ⟨fun m' pkh' r' hm => (List.mem_cons.mp hm).elim (fun e => by cases e; exact List.mem_cons_self)
+      (fun hm' => .tail _ (h.syncFo.1 m' pkh' r' hm')),
+     fun m' pkh' r' hl => by
+      by_cases e : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) = ⟨.H_FO, (m, pkh)⟩
+      · cases e; rw [List.dlookup_cons_eq] at hl; cases hl; exact List.mem_cons_self
+      · rw [dlookup_cons_ne' e] at hl; exact .tail _ (h.syncFo.2 m' pkh' r' hl)⟩
+  syncPk := fun j => by simpa [List.dlookup] using h.syncPk j
+  noDfr := fun ⟨j, m', r', hm, hf⟩ => (List.mem_cons.mp hm).elim
+    (fun e => by cases e; exact hr ⟨j, rfl, hf⟩) (fun hm' => h.noDfr ⟨j, m', r', hm', hf⟩)
+  noDiv := fun ⟨d, hd⟩ => (List.mem_cons.mp hd).elim (fun e => by cases e) (fun hd' => h.noDiv ⟨d, hd'⟩)
+
+private theorem query_support_step {T : XiphosTypes} {α : Type}
+    {i : XiphosOracleId} {t : (xiphosOracleSpec T).domain i}
+    {k : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) α}
+    {l l' : (xiphosOracleSpec T).Log} {out : α}
+    (h : (out, l') ∈ ((MultiOracleComp.query i t k).runRandom l).support) :
+    (∃ r, l.dlookup ⟨i, t⟩ = some r ∧ (out, l') ∈ ((k r).runRandom l).support) ∨
+    (∃ r, l.dlookup ⟨i, t⟩ = none ∧
+      (out, l') ∈ ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: l)).support) := by
+  simp only [MultiOracleComp.runRandom] at h
+  cases hlook : l.dlookup ⟨i, t⟩ with
+  | some r => rw [hlook] at h; exact Or.inl ⟨r, rfl, h⟩
+  | none =>
+    rw [hlook] at h
+    obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
+    exact Or.inr ⟨r, rfl, hr⟩
 
 private theorem spread_step_le {T : XiphosTypes} (alg : XiphosAlg T)
     (ivkC : T.ClassicalIvk) (q : DecapQuery T) (pk : T.Pk) (pkh : T.PkHash)
@@ -1011,7 +917,7 @@ private theorem spread_step_le {T : XiphosTypes} (alg : XiphosAlg T)
         | some n => MultiOracleComp.pure (U12Outcome.note n)
       else MultiOracleComp.pure U12Outcome.botStage1).runRandom
         (⟨⟨.H_FO, (m, pkh)⟩, rPrime⟩ :: log)).toOuterMeasure {y | y.1 ≠ .botStage1} ≤ γ := by
-  have h := uniform_bind_split_le (α := T.FoRand) (ε_good := 0)
+  simpa only [add_zero] using uniform_bind_split_le (α := T.FoRand) (ε_good := 0)
     (f := fun rPrime =>
       (if q.ctX = alg.pkeEncrypt rPrime pk m then
         match alg.checkNote ivkC q.epk pt with
@@ -1022,11 +928,10 @@ private theorem spread_step_le {T : XiphosTypes} (alg : XiphosAlg T)
     {y | y.1 ≠ .botStage1} {rPrime | alg.pkeEncrypt rPrime pk m = q.ctX}
     (hSpread pk m q.ctX) fun rPrime hne => by
       rw [ite_eq_right (Ne.symm hne), pmf_pure_not_bot_zero]
-  simpa only [add_zero] using h
 
-/-- **Single-query suffix bound.** Assuming `hasRecordedMatch = false`, `¬ HasDivHit unpubSeed log`,
-and synced `log`, the Game 1 FO re-encryption suffix accepts (returns non-`botStage1`) with
-probability at most `log.count .H_pk / |Seed| + log.count .H_FO / |PkHash| + γ`. -/
+/-- **Single-query suffix bound.** Assuming `hasRecordedMatch = false`, `¬ HasDivHit`, and synced
+`log`, the Game 1 FO re-encryption suffix accepts with probability at most
+`log.count .H_pk / |Seed| + log.count .H_FO / |PkHash| + γ`. -/
 theorem decapU12Game1Suffix_prob_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
     (unpubSeed : T.Seed) (ivkC : T.ClassicalIvk) (q : DecapQuery T)
@@ -1056,38 +961,30 @@ theorem decapU12Game1Suffix_prob_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg
     | none =>
       exact (spread_step_le alg ivkC q (pubKeys j).2 (pubPkh j) m pt log hSpread).trans le_add_self
   | none =>
-    rw [rq_none (List.dlookup_eq_none.mpr fun hmem => hnoDiv ⟨alg.extractDiv pt, hmem⟩)]
+    rw [rq_none (List.dlookup_eq_none.mpr fun hm => hnoDiv ⟨alg.extractDiv pt, hm⟩), add_assoc]
     dsimp only [xiphosOracleSpec]
     have hbadSeed : (uniform T.Seed).toOuterMeasure
         {rhoD : T.Seed | ⟨.H_pk, alg.derivePk s rhoD⟩ ∈ log.keys} ≤
         (log.count .H_pk : ℝ≥0∞) / Fintype.card T.Seed := by
       rw [uniform_apply_set]; gcongr; exact_mod_cast ncard_pkSeeds_le alg s log
-    rw [add_assoc]
-    refine uniform_bind_split_le _
-      {y : U12Outcome T.Note × (xiphosOracleSpec T).Log | y.1 ≠ .botStage1}
-      {rhoD : T.Seed | ⟨.H_pk, alg.derivePk s rhoD⟩ ∈ log.keys}
-      hbadSeed fun rhoD hrho => ?_
+    refine uniform_bind_split_le _ NotBot _ hbadSeed fun rhoD hrho => ?_
     set log1 := (⟨⟨.H_div, (unpubSeed, alg.extractDiv pt)⟩, rhoD⟩ :: log)
-    rw [rq_none (List.dlookup_eq_none.mpr fun hmem => by
-      rcases List.mem_cons.mp hmem with h | h <;> [cases h; exact hrho h])]
+    rw [rq_none (List.dlookup_eq_none.mpr fun hm => by
+      rcases List.mem_cons.mp hm with h | h <;> [cases h; exact hrho h])]
     dsimp only [xiphosOracleSpec]
     have hbadPkh : (uniform T.PkHash).toOuterMeasure
         {pkhD : T.PkHash | ∃ m', ⟨.H_FO, (m', pkhD)⟩ ∈ log.keys} ≤
         (log.count .H_FO : ℝ≥0∞) / Fintype.card T.PkHash := by
       rw [uniform_apply_set]; gcongr; exact_mod_cast ncard_foPkhs_le log
-    refine uniform_bind_split_le _
-      {y : U12Outcome T.Note × (xiphosOracleSpec T).Log | y.1 ≠ .botStage1}
-      {pkhD : T.PkHash | ∃ m', ⟨.H_FO, (m', pkhD)⟩ ∈ log.keys}
-      hbadPkh fun pkhD hpkh => ?_
+    refine uniform_bind_split_le _ NotBot _ hbadPkh fun pkhD hpkh => ?_
     set log2 := (⟨⟨.H_pk, alg.derivePk s rhoD⟩, pkhD⟩ :: log1)
-    rw [rq_none (List.dlookup_eq_none.mpr fun hmem => by
-      rcases List.mem_cons.mp hmem with h | h1
+    rw [rq_none (List.dlookup_eq_none.mpr fun hm => by
+      rcases List.mem_cons.mp hm with h | h1
       · cases h
       · rcases List.mem_cons.mp h1 with h | h2 <;> [cases h; exact hpkh ⟨m, h2⟩])]
     exact spread_step_le alg ivkC q (alg.derivePk s rhoD) pkhD m pt log2 hSpread
 
-/-- **Single-query unmatched decryption bound.** When `findRecordedFo?` finds no matching `H_FO`
-entry in `advFoLog` (so `simDecapU12Comp` immediately returns `botStage1`), Game 1's
+/-- **Single-query unmatched decryption bound.** When `findRecordedFo?` returns `none`, Game 1's
 `decapU12Game1Comp` returns non-`botStage1` with probability at most
 `ε_aead + log.count .H_KDF / |SharedSecret| + log.count .H_pk / |Seed| + log.count .H_FO / |PkHash| + γ`. -/
 theorem decapU12Game1Comp_unmatched_prob_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
@@ -1107,147 +1004,89 @@ theorem decapU12Game1Comp_unmatched_prob_le {T : XiphosTypes} {M : ℕ} (alg : X
     ε_aead + (log.count .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret +
       (log.count .H_pk : ℝ≥0∞) / Fintype.card T.Seed +
       (log.count .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ := by
-  let m := alg.pkeDecrypt s q.ctX
-  let ecdhSS := alg.kaAgree ivkC q.epk
-  let B : ℝ≥0∞ :=
-    ε_aead + (log.count .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret +
-      (log.count .H_pk : ℝ≥0∞) / Fintype.card T.Seed +
-      (log.count .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ
-  -- Inner helper after `cth` is determined on a log `log1` that differs from `log` at most by one
-  -- `.H_ct` entry (preserving `.H_KDF`, `.H_pk`, `.H_FO`, `.H_div` counts and lookups).
-  have hafterCt (cth : T.CtHash) (log1 : (xiphosOracleSpec T).Log)
-      (hfo1 : FoLogSynced advFoLog log1) (hpk1 : PubPkhSynced pubKeys pubPkh log1)
-      (hdiv1 : ¬ HasDivHit unpubSeed log1)
-      (hcKdf : log1.count .H_KDF = log.count .H_KDF)
-      (hcPk : log1.count .H_pk = log.count .H_pk)
-      (hcFo : log1.count .H_FO = log.count .H_FO) :
+  let m := alg.pkeDecrypt s q.ctX; let ecdhSS := alg.kaAgree ivkC q.epk
+  let B : ℝ≥0∞ := ε_aead + (log.count .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret +
+    (log.count .H_pk : ℝ≥0∞) / Fintype.card T.Seed + (log.count .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ
+  have hfreshKdf (ssX : T.SharedSecret) (l2 : (xiphosOracleSpec T).Log)
+      (hk : l2.dlookup ⟨.H_KDF, (ecdhSS, q.epk, ssX)⟩ = none) :
+      ((MultiOracleComp.query .H_KDF (ecdhSS, q.epk, ssX) fun kEnc =>
+        match alg.aeadDecrypt kEnc q.aeadCt with
+        | none => .pure .botStage1
+        | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC q m pt).runRandom l2).toOuterMeasure
+          NotBot ≤ ε_aead := by
+    rw [rq_none hk]
+    simpa only [add_zero] using uniform_bind_split_le (α := T.AeadKey) (ε_good := 0) _
+      NotBot {kEnc | (alg.aeadDecrypt kEnc q.aeadCt).isSome} (hAead q.aeadCt) fun kEnc hn => by
+        rw [show alg.aeadDecrypt kEnc q.aeadCt = none by cases hd : alg.aeadDecrypt kEnc q.aeadCt <;> simp_all]
+        exact (pmf_pure_not_bot_zero _).le
+  have hafterCt (cth : T.CtHash) (l1 : (xiphosOracleSpec T).Log)
+      (hfo1 : FoLogSynced advFoLog l1) (hpk1 : PubPkhSynced pubKeys pubPkh l1)
+      (hdiv1 : ¬ HasDivHit unpubSeed l1) (hcKdf : l1.count .H_KDF = log.count .H_KDF)
+      (hcPk : l1.count .H_pk = log.count .H_pk) (hcFo : l1.count .H_FO = log.count .H_FO) :
       ((MultiOracleComp.query .H_ss (m, cth) fun ssX =>
         MultiOracleComp.query .H_KDF (ecdhSS, q.epk, ssX) fun kEnc =>
         match alg.aeadDecrypt kEnc q.aeadCt with
         | none => .pure .botStage1
-        | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC q m pt).runRandom log1).toOuterMeasure
-          {y | y.1 ≠ .botStage1} ≤ B := by
-    -- Helper when `kEnc` is unqueried in `log2`: fresh uniform `kEnc` satisfies `aeadDecrypt` with prob `≤ ε_aead`.
-    have hfreshKdf (ssX : T.SharedSecret) (log2 : (xiphosOracleSpec T).Log)
-        (hkNone : log2.dlookup ⟨.H_KDF, (ecdhSS, q.epk, ssX)⟩ = none) :
-        ((MultiOracleComp.query .H_KDF (ecdhSS, q.epk, ssX) fun kEnc =>
-          match alg.aeadDecrypt kEnc q.aeadCt with
-          | none => .pure .botStage1
-          | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC q m pt).runRandom log2).toOuterMeasure
-            {y | y.1 ≠ .botStage1} ≤ ε_aead := by
-      simp only [MultiOracleComp.runRandom, hkNone]
-      have h := uniform_bind_split_le (α := T.AeadKey) (ε_good := 0)
-        (f := fun kEnc =>
-          (match alg.aeadDecrypt kEnc q.aeadCt with
-          | none => MultiOracleComp.pure U12Outcome.botStage1
-          | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC q m pt).runRandom
-            (⟨⟨.H_KDF, (ecdhSS, q.epk, ssX)⟩, kEnc⟩ :: log2))
-        {y | y.1 ≠ .botStage1}
-        {kEnc | (alg.aeadDecrypt kEnc q.aeadCt).isSome}
-        (hAead q.aeadCt)
-        (fun kEnc hnone => by
-          have hdec : alg.aeadDecrypt kEnc q.aeadCt = none := by
-            cases h : alg.aeadDecrypt kEnc q.aeadCt with
-            | none => rfl
-            | some _ => exfalso; exact hnone (by simp [h])
-          simp [hdec, MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply])
-      simpa only [add_zero] using h
-    cases hss : log1.dlookup ⟨.H_ss, (m, cth)⟩ with
+        | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC q m pt).runRandom l1).toOuterMeasure
+          NotBot ≤ B := by
+    cases hss : l1.dlookup ⟨.H_ss, (m, cth)⟩ with
     | none =>
       rw [rq_none hss]
       have hbadSs : (uniform T.SharedSecret).toOuterMeasure
-          {ssX : T.SharedSecret | ∃ e p, ⟨.H_KDF, (e, p, ssX)⟩ ∈ log1.keys} ≤
+          {ssX : T.SharedSecret | ∃ e p, ⟨.H_KDF, (e, p, ssX)⟩ ∈ l1.keys} ≤
           (log.count .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
-        rw [uniform_apply_set, ← hcKdf]
-        gcongr
-        exact_mod_cast ncard_kdfSecrets_le log1
-      have hstep := uniform_bind_split_le (α := T.SharedSecret) (ε_good := ε_aead)
-        (f := fun ssX =>
-          (MultiOracleComp.query .H_KDF (ecdhSS, q.epk, ssX) fun kEnc =>
-            match alg.aeadDecrypt kEnc q.aeadCt with
-            | none => .pure .botStage1
-            | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC q m pt).runRandom
-            (⟨⟨.H_ss, (m, cth)⟩, ssX⟩ :: log1))
-        {y | y.1 ≠ .botStage1}
-        {ssX : T.SharedSecret | ∃ e p, ⟨.H_KDF, (e, p, ssX)⟩ ∈ log1.keys}
-        hbadSs
-        (fun ssX hgood => by
-          refine hfreshKdf ssX (⟨⟨.H_ss, (m, cth)⟩, ssX⟩ :: log1) ?_
-          rw [List.dlookup_eq_none]
-          intro hmem
-          rcases List.mem_cons.mp hmem with heq | hmem'
-          · cases heq
-          · exact hgood ⟨ecdhSS, q.epk, hmem'⟩)
-      refine hstep.trans ?_
-      dsimp only [B]
-      rw [add_comm ((log.count .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret) ε_aead]
+        rw [uniform_apply_set, ← hcKdf]; gcongr; exact_mod_cast ncard_kdfSecrets_le l1
+      refine (uniform_bind_split_le _ NotBot _ hbadSs fun ssX hgood =>
+        hfreshKdf ssX _ (List.dlookup_eq_none.mpr fun hm => by
+          rcases List.mem_cons.mp hm with e | hm' <;> [cases e; exact hgood ⟨ecdhSS, q.epk, hm'⟩])).trans ?_
+      dsimp only [B]; rw [add_comm ((log.count .H_KDF : ℝ≥0∞) / _) ε_aead]
       exact le_add_right (le_add_right (le_add_right le_rfl))
     | some ssX =>
       rw [rq_some hss]
-      cases hk : log1.dlookup ⟨.H_KDF, (ecdhSS, q.epk, ssX)⟩ with
+      cases hk : l1.dlookup ⟨.H_KDF, (ecdhSS, q.epk, ssX)⟩ with
       | none =>
-        refine (hfreshKdf ssX log1 hk).trans ?_
-        dsimp only [B]
-        exact le_add_right (le_add_right (le_add_right (le_add_right le_rfl)))
+        refine (hfreshKdf ssX l1 hk).trans ?_
+        dsimp only [B]; exact le_add_right (le_add_right (le_add_right (le_add_right le_rfl)))
       | some kEnc =>
         rw [rq_some hk]
         cases hdec : alg.aeadDecrypt kEnc q.aeadCt with
-        | none =>
-          simp only [MultiOracleComp.runRandom, PMF.toOuterMeasure_pure_apply,
-            ite_eq_right (show (U12Outcome.botStage1, log1) ∉ {y : U12Outcome T.Note × (xiphosOracleSpec T).Log | y.1 ≠ .botStage1} from fun h => h rfl)]
-          exact zero_le
+        | none => rw [pmf_pure_not_bot_zero]; exact zero_le
         | some pt =>
           have hnoMatch : hasRecordedMatch alg pubKeys pubPkh q.ctX m (alg.extractDiv pt) advFoLog = false := by
-            by_contra htrue
-            have htrue' : hasRecordedMatch alg pubKeys pubPkh q.ctX m (alg.extractDiv pt) advFoLog = true := by
-              cases hb : hasRecordedMatch alg pubKeys pubPkh q.ctX m (alg.extractDiv pt) advFoLog <;>
-                simp_all
-            obtain ⟨j, _, r, _, hmem, hct⟩ := hasRecordedMatch_true htrue'
-            exact findRecordedFo_none hnoFo j m r hmem hct
+            cases hb : hasRecordedMatch alg pubKeys pubPkh q.ctX m (alg.extractDiv pt) advFoLog
+            · rfl
+            · obtain ⟨j, _, r, _, hm, hct⟩ := hasRecordedMatch_true hb
+              exact absurd hct (findRecordedFo_none hnoFo j m r hm)
           have hsuf := decapU12Game1Suffix_prob_le alg s pubKeys pubPkh unpubSeed ivkC q m pt
             hSpread hfo1 hpk1 hdiv1 hnoMatch
           rw [hcPk, hcFo] at hsuf
-          refine hsuf.trans ?_
-          dsimp only [B]
-          rw [add_assoc (ε_aead + _), add_assoc (ε_aead + _)]
-          exact le_add_self
+          exact hsuf.trans (by dsimp only [B]; rw [add_assoc (ε_aead + _), add_assoc (ε_aead + _)]; exact le_add_self)
+  dsimp only [decapU12Game1Comp]
   cases hct : log.dlookup ⟨.H_ct, q.ctX⟩ with
-  | some cth =>
-    dsimp only [decapU12Game1Comp]
-    rw [rq_some hct]
-    exact hafterCt cth log hsyncFo hsyncPk hnoDiv rfl rfl rfl
+  | some cth => rw [rq_some hct]; exact hafterCt cth log hsyncFo hsyncPk hnoDiv rfl rfl rfl
   | none =>
-    dsimp only [decapU12Game1Comp]
-    rw [rq_none hct]
-    rw [PMF.toOuterMeasure_bind_apply]
-    calc ∑' cth, (uniform T.CtHash) cth *
-          ((MultiOracleComp.query .H_ss (m, cth) fun ssX =>
-            MultiOracleComp.query .H_KDF (ecdhSS, q.epk, ssX) fun kEnc =>
-            match alg.aeadDecrypt kEnc q.aeadCt with
-            | none => .pure .botStage1
-            | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC q m pt).runRandom
-              (⟨⟨.H_ct, q.ctX⟩, cth⟩ :: log)).toOuterMeasure {y | y.1 ≠ .botStage1}
-        ≤ ∑' cth, (uniform T.CtHash) cth * B := by
-          refine ENNReal.tsum_le_tsum fun cth => ?_
-          have h1 := hafterCt cth (⟨⟨.H_ct, q.ctX⟩, cth⟩ :: log)
-            ⟨fun m' pkh' r' hm => List.mem_cons_of_mem _ (hsyncFo.1 m' pkh' r' hm),
+    rw [rq_none hct, PMF.toOuterMeasure_bind_apply]
+    calc ∑' cth, (uniform T.CtHash) cth * _
+        ≤ ∑' cth, (uniform T.CtHash) cth * B := ENNReal.tsum_le_tsum fun cth =>
+          mul_le_mul_right (hafterCt cth (⟨⟨.H_ct, q.ctX⟩, cth⟩ :: log)
+            ⟨fun m' pkh' r' hm => .tail _ (hsyncFo.1 m' pkh' r' hm),
              fun m' pkh' r' hl => hsyncFo.2 m' pkh' r' (by simpa [List.dlookup] using hl)⟩
             (fun j => by simpa [List.dlookup] using hsyncPk j)
-            (fun ⟨d, hd⟩ => by
-              rcases List.mem_cons.mp hd with heq | hd'
-              · cases heq
-              · exact hnoDiv ⟨d, hd'⟩)
-            (by simp [OracleSpec.Log.count])
-            (by simp [OracleSpec.Log.count])
-            (by simp [OracleSpec.Log.count])
-          gcongr
-      _ = B := by rw [ENNReal.tsum_mul_right, (uniform T.CtHash).tsum_coe, one_mul]
+            (fun ⟨d, hd⟩ => by rcases List.mem_cons.mp hd with e | hd' <;> [cases e; exact hnoDiv ⟨d, hd'⟩])
+            (by simp [OracleSpec.Log.count]) (by simp [OracleSpec.Log.count])
+            (by simp [OracleSpec.Log.count])) _
+      _ = B := pmf_tsum_mul_const _ _
 
 /-! ## Inductive Game 1 → Game 2 coupling over adaptive `CcaAdversary` -/
 
-/-- `compileCcaGame2` never queries `H_div` inside `simDecapU12Comp`, so every outcome of
-`(compileCcaGame2 ... A advFoLog).runRandom log` increases `log.count .H_div` by at most
-`qRO .H_div`. -/
+private theorem count_cons_eq {T : XiphosTypes} (i j : XiphosOracleId)
+    (t : (xiphosOracleSpec T).domain i) (r : (xiphosOracleSpec T).range i)
+    (log : (xiphosOracleSpec T).Log) :
+    OracleSpec.Log.count (⟨⟨i, t⟩, r⟩ :: log) j = log.count j + if i = j then 1 else 0 := by
+  simp [OracleSpec.Log.count, List.countP_cons]
+
+/-- `compileCcaGame2` never queries `H_div` inside `simDecapU12Comp`, so every outcome increases
+`log.count .H_div` by at most `qRO .H_div`. -/
 theorem compileCcaGame2_div_count_le {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
     (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
     (ivkC : T.ClassicalIvk) (challenge : DecapQuery T)
@@ -1256,286 +1095,364 @@ theorem compileCcaGame2_div_count_le {T : XiphosTypes} {M : ℕ} {α : Type} (al
     {advFoLog : List (T.Msg × T.PkHash × T.FoRand)} {log log' : (xiphosOracleSpec T).Log} {a : α}
     (h : (a, log') ∈ ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge A advFoLog).runRandom log).support) :
     log'.count .H_div ≤ log.count .H_div + qRO .H_div := by
-  -- Helper: `simDecapU12Comp` never queries `H_div`, so it leaves `log.count .H_div` unchanged.
+  have hstepDiv {β : Type} (i : XiphosOracleId) (hi : i ≠ .H_div)
+      (t : (xiphosOracleSpec T).domain i)
+      (k : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) β)
+      (l0 l1 : (xiphosOracleSpec T).Log) (b : β)
+      (h0 : (b, l1) ∈ ((MultiOracleComp.query i t k).runRandom l0).support) :
+      ∃ r lMid, (b, l1) ∈ ((k r).runRandom lMid).support ∧ lMid.count .H_div = l0.count .H_div := by
+    rcases query_support_step h0 with ⟨r, -, hr⟩ | ⟨r, -, hr⟩ <;>
+      exact ⟨r, _, hr, by simp [OracleSpec.Log.count, hi]⟩
   have hsimDiv (dq : DecapQuery T) (fl : List (T.Msg × T.PkHash × T.FoRand))
       (l l' : (xiphosOracleSpec T).Log) (out : U12Outcome T.Note)
-      (hsup : (out, l') ∈ ((simDecapU12Comp alg pubKeys pubPkh ivkC fl dq).runRandom l).support) :
+      (hs : (out, l') ∈ ((simDecapU12Comp alg pubKeys pubPkh ivkC fl dq).runRandom l).support) :
       l'.count .H_div = l.count .H_div := by
-    simp only [simDecapU12Comp] at hsup
+    simp only [simDecapU12Comp] at hs
     cases hf : findRecordedFo? alg pubKeys pubPkh dq.ctX fl with
     | none =>
-      rw [hf] at hsup; dsimp only at hsup
-      simp only [MultiOracleComp.runRandom] at hsup
-      obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hsup)
-      rfl
+      rw [hf] at hs; simp only [MultiOracleComp.runRandom] at hs
+      exact congrArg (OracleSpec.Log.count · .H_div) (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hs)).2
     | some p =>
-      rw [hf] at hsup; dsimp only at hsup
-      have hstep (i : XiphosOracleId) (hi : i ≠ .H_div) (t : (xiphosOracleSpec T).domain i)
-          (k : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note))
-          (l0 : (xiphosOracleSpec T).Log) (h0 : (out, l') ∈ ((MultiOracleComp.query i t k).runRandom l0).support) :
-          ∃ r l1, (out, l') ∈ ((k r).runRandom l1).support ∧ l1.count .H_div = l0.count .H_div := by
-        simp only [MultiOracleComp.runRandom] at h0
-        cases hlook : l0.dlookup ⟨i, t⟩ with
-        | some r =>
-          rw [hlook] at h0; dsimp only at h0
-          exact ⟨r, l0, h0, rfl⟩
-        | none =>
-          rw [hlook] at h0; dsimp only at h0
-          obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h0
-          refine ⟨r, ⟨⟨i, t⟩, r⟩ :: l0, hr, ?_⟩
-          simp [OracleSpec.Log.count, hi]
-      obtain ⟨_, l1, h1, hc1⟩ := hstep .H_ct (by decide) _ _ l hsup
-      obtain ⟨_, l2, h2, hc2⟩ := hstep .H_ss (by decide) _ _ l1 h1
-      obtain ⟨kEnc, l3, h3, hc3⟩ := hstep .H_KDF (by decide) _ _ l2 h2
-      have hpure : l' = l3 := by
-        cases hdec : alg.aeadDecrypt kEnc dq.aeadCt with
-        | none =>
-          rw [hdec] at h3; dsimp only at h3
-          simp only [MultiOracleComp.runRandom] at h3
-          exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-        | some pt =>
-          rw [hdec] at h3; dsimp only at h3
-          by_cases hm : hasRecordedMatch alg pubKeys pubPkh dq.ctX p.2 (alg.extractDiv pt) fl = true
-          · rw [ite_eq_left hm] at h3
-            cases hn : alg.checkNote ivkC dq.epk pt with
-            | none =>
-              rw [hn] at h3; dsimp only at h3
-              simp only [MultiOracleComp.runRandom] at h3
-              exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-            | some n =>
-              rw [hn] at h3; dsimp only at h3
-              simp only [MultiOracleComp.runRandom] at h3
-              exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-          · rw [ite_eq_right hm] at h3
-            simp only [MultiOracleComp.runRandom] at h3
-            exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
-      rw [hpure, hc3, hc2, hc1]
+      rw [hf] at hs; dsimp only at hs
+      obtain ⟨_, l1, h1, hc1⟩ := hstepDiv .H_ct (by decide) _ _ l l' out hs
+      obtain ⟨_, l2, h2, hc2⟩ := hstepDiv .H_ss (by decide) _ _ l1 l' out h1
+      obtain ⟨kEnc, l3, h3, hc3⟩ := hstepDiv .H_KDF (by decide) _ _ l2 l' out h2
+      have hp : l' = l3 := by
+        cases hdec : alg.aeadDecrypt kEnc dq.aeadCt <;>
+          simp only [hdec, MultiOracleComp.runRandom, PMF.mem_support_pure_iff] at h3
+        · exact (Prod.mk.inj h3).2
+        · split at h3
+          · cases hn : alg.checkNote ivkC dq.epk _ <;>
+              (rw [hn] at h3; exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2)
+          · exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)).2
+      rw [hp, hc3, hc2, hc1]
   induction hq generalizing advFoLog log with
   | pure b _ _ =>
-    simp only [compileCcaGame2, MultiOracleComp.runRandom] at h
-    obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)
-    exact Nat.le_add_right _ _
+    rw [(Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h)).2]; exact Nat.le_add_right _ _
   | @roQuery i t k qRO qD _ ih =>
-    cases i with
-    | H_div =>
-      simp only [compileCcaGame2, MultiOracleComp.runRandom] at h
-      cases hlook : log.dlookup ⟨.H_div, t⟩ with
-      | some r =>
-        rw [hlook] at h; dsimp only at h
-        have hle := ih r h; rw [Function.update_self]; omega
-      | none =>
-        rw [hlook] at h; dsimp only at h
-        obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-        have hle := ih r hr
-        rw [show OracleSpec.Log.count (⟨⟨XiphosOracleId.H_div, t⟩, r⟩ :: log) .H_div =
-          log.count .H_div + 1 by simp [OracleSpec.Log.count]] at hle
-        rw [Function.update_self]; omega
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [compileCcaGame2, MultiOracleComp.runRandom] at h
-      cases hlook : log.dlookup ⟨.H_FO, (m, pkh)⟩ with
-      | some r =>
-        rw [hlook] at h; dsimp only at h
-        have hle := ih r h; rwa [Function.update_of_ne (by decide)]
-      | none =>
-        rw [hlook] at h; dsimp only at h
-        obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-        have hle := ih r hr
-        rw [show OracleSpec.Log.count (⟨⟨XiphosOracleId.H_FO, (m, pkh)⟩, r⟩ :: log) .H_div =
-          log.count .H_div by simp [OracleSpec.Log.count]] at hle
-        rwa [Function.update_of_ne (by decide)]
-    | H_ct | H_ss | H_fb | H_pk | H_KDF =>
-      all_goals
-        simp only [compileCcaGame2, MultiOracleComp.runRandom] at h
-        cases hlook : log.dlookup ⟨_, t⟩ with
-        | some r =>
-          rw [hlook] at h; dsimp only at h
-          have hle := ih r h; rwa [Function.update_of_ne (by decide)]
-        | none =>
-          rw [hlook] at h; dsimp only at h
-          obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-          have hle := ih r hr
-          rw [show OracleSpec.Log.count (⟨⟨_, t⟩, r⟩ :: log) .H_div = log.count .H_div by
-            simp [OracleSpec.Log.count]] at hle
-          rwa [Function.update_of_ne (by decide)]
+    by_cases hi : i = .H_div
+    · subst hi
+      rcases query_support_step (i := .H_div) (t := t) h with ⟨r, -, hr⟩ | ⟨r, -, hr⟩
+      · have hle := ih r hr; rw [Function.update_self]; omega
+      · have hle := ih r hr; simp only [count_cons_eq, ↓reduceIte] at hle; rw [Function.update_self]; omega
+    · cases i with
+      | H_div => exact absurd rfl hi
+      | H_FO =>
+        obtain ⟨m, pkh⟩ := t
+        obtain ⟨r, _, hr, hc⟩ := hstepDiv .H_FO hi (m, pkh) _ log log' a h
+        have hle := ih r hr; rw [hc] at hle; rwa [Function.update_of_ne (Ne.symm hi)]
+      | H_ct | H_ss | H_fb | H_pk | H_KDF =>
+        obtain ⟨r, _, hr, hc⟩ := hstepDiv _ hi t _ log log' a h
+        have hle := ih r hr; rw [hc] at hle; rwa [Function.update_of_ne (Ne.symm hi)]
   | @decQuery dq k qRO qD _ ih =>
     simp only [compileCcaGame2] at h
     by_cases hch : dq = challenge
-    · rw [ite_eq_left hch] at h
-      exact ih .botStage1 h
-    · rw [ite_eq_right hch] at h
-      rw [runRandom_bind (simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq)] at h
+    · rw [ite_eq_left hch] at h; exact ih .botStage1 h
+    · rw [ite_eq_right hch, runRandom_bind (simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq)] at h
       obtain ⟨⟨out, l1⟩, h1, h2⟩ := (PMF.mem_support_bind_iff _ _ _).mp h
-      have hc := hsimDiv dq advFoLog log l1 out h1
-      have hle := ih out h2
-      rw [← hc]
-      exact hle
+      rw [← hsimDiv dq advFoLog log l1 out h1]; exact ih out h2
 
-/-- Helper lifting a pointwise two-sided bound through a `PMF.bind`. -/
+private abbrev TwoSided {β : Type*} (p q h : PMF β) (E H : Set β) (c : ℝ≥0∞) : Prop :=
+  p.toOuterMeasure E ≤ q.toOuterMeasure E + h.toOuterMeasure H + c ∧
+  q.toOuterMeasure E ≤ p.toOuterMeasure E + h.toOuterMeasure H + c
+
+private theorem TwoSided.mono_c {β : Type*} {p q h : PMF β} {E H : Set β} {c₁ c₂ : ℝ≥0∞}
+    (h1 : TwoSided p q h E H c₁) (hc : c₁ ≤ c₂) : TwoSided p q h E H c₂ :=
+  ⟨h1.1.trans (by gcongr), h1.2.trans (by gcongr)⟩
+
 private theorem both_dirs_bind_le {α β : Type*} (P : PMF α) (f g h : α → PMF β)
-    (Ef Eg Eh : Set β) (c : ℝ≥0∞)
-    (hstep : ∀ a ∈ P.support,
-      (f a).toOuterMeasure Ef ≤ (g a).toOuterMeasure Eg + (h a).toOuterMeasure Eh + c ∧
-      (g a).toOuterMeasure Eg ≤ (f a).toOuterMeasure Ef + (h a).toOuterMeasure Eh + c) :
-    (P.bind f).toOuterMeasure Ef ≤ (P.bind g).toOuterMeasure Eg + (P.bind h).toOuterMeasure Eh + c ∧
-    (P.bind g).toOuterMeasure Eg ≤ (P.bind f).toOuterMeasure Ef + (P.bind h).toOuterMeasure Eh + c := by
-  have hdir (p q : α → PMF β) (Ep Eq : Set β)
-      (hpq : ∀ a ∈ P.support, (p a).toOuterMeasure Ep ≤ (q a).toOuterMeasure Eq + (h a).toOuterMeasure Eh + c) :
-      (P.bind p).toOuterMeasure Ep ≤ (P.bind q).toOuterMeasure Eq + (P.bind h).toOuterMeasure Eh + c := by
+    (E H : Set β) (c : ℝ≥0∞) (hstep : ∀ a ∈ P.support, TwoSided (f a) (g a) (h a) E H c) :
+    TwoSided (P.bind f) (P.bind g) (P.bind h) E H c := by
+  have hdir (p q : α → PMF β)
+      (hpq : ∀ a ∈ P.support, (p a).toOuterMeasure E ≤ (q a).toOuterMeasure E + (h a).toOuterMeasure H + c) :
+      (P.bind p).toOuterMeasure E ≤ (P.bind q).toOuterMeasure E + (P.bind h).toOuterMeasure H + c := by
     rw [PMF.toOuterMeasure_bind_apply]
-    calc ∑' a, P a * (p a).toOuterMeasure Ep
-        ≤ ∑' a, P a * ((q a).toOuterMeasure Eq + (h a).toOuterMeasure Eh + c) :=
-          ENNReal.tsum_le_tsum fun a => by
-            by_cases ha : a ∈ P.support
-            · exact mul_le_mul_right (hpq a ha) _
-            · have hz : P a = 0 := by by_contra hne; exact ha (by rwa [PMF.mem_support_iff])
-              simp [hz]
-      _ = _ := by
-          simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
-  exact ⟨hdir f g Ef Eg fun a ha => (hstep a ha).1, hdir g f Eg Ef fun a ha => (hstep a ha).2⟩
+    refine (ENNReal.tsum_le_tsum (g := fun a => P a * ((q a).toOuterMeasure E + (h a).toOuterMeasure H + c)) fun a => ?_).trans_eq ?_
+    · by_cases ha : a ∈ P.support
+      · exact mul_le_mul_right (hpq a ha) _
+      · rw [show P a = 0 by simpa [PMF.mem_support_iff] using ha, zero_mul, zero_mul]
+    · simp only [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
+  exact ⟨hdir f g fun a ha => (hstep a ha).1, hdir g f fun a ha => (hstep a ha).2⟩
 
 private theorem both_dirs_uniform_split_le {α β : Type*} [Fintype α] [Nonempty α]
-    (f g h : α → PMF β)
-    (Ef Eg Eh : Set β) (B : Set α) {δ c : ℝ≥0∞}
+    (f g h : α → PMF β) (E H : Set β) (B : Set α) {δ c : ℝ≥0∞}
     (hB : (uniform α).toOuterMeasure B ≤ δ)
-    (hgood : ∀ a, a ∉ B →
-      (f a).toOuterMeasure Ef ≤ (g a).toOuterMeasure Eg + (h a).toOuterMeasure Eh + c ∧
-      (g a).toOuterMeasure Eg ≤ (f a).toOuterMeasure Ef + (h a).toOuterMeasure Eh + c) :
-    ((uniform α).bind f).toOuterMeasure Ef ≤ ((uniform α).bind g).toOuterMeasure Eg +
-      ((uniform α).bind h).toOuterMeasure Eh + (δ + c) ∧
-    ((uniform α).bind g).toOuterMeasure Eg ≤ ((uniform α).bind f).toOuterMeasure Ef +
-      ((uniform α).bind h).toOuterMeasure Eh + (δ + c) := by
-  have hdir (p q : α → PMF β) (Ep Eq : Set β)
-      (hpq : ∀ a, a ∉ B → (p a).toOuterMeasure Ep ≤ (q a).toOuterMeasure Eq + (h a).toOuterMeasure Eh + c) :
-      ((uniform α).bind p).toOuterMeasure Ep ≤ ((uniform α).bind q).toOuterMeasure Eq +
-        ((uniform α).bind h).toOuterMeasure Eh + (δ + c) := by
+    (hgood : ∀ a, a ∉ B → TwoSided (f a) (g a) (h a) E H c) :
+    TwoSided ((uniform α).bind f) ((uniform α).bind g) ((uniform α).bind h) E H (δ + c) := by
+  have hdir (p q : α → PMF β)
+      (hpq : ∀ a, a ∉ B → (p a).toOuterMeasure E ≤ (q a).toOuterMeasure E + (h a).toOuterMeasure H + c) :
+      ((uniform α).bind p).toOuterMeasure E ≤ ((uniform α).bind q).toOuterMeasure E +
+        ((uniform α).bind h).toOuterMeasure H + (δ + c) := by
     rw [PMF.toOuterMeasure_bind_apply]
-    calc ∑' a, (uniform α) a * (p a).toOuterMeasure Ep
+    calc ∑' a, (uniform α) a * (p a).toOuterMeasure E
         ≤ ∑' a, (B.indicator (uniform α) a +
-            (uniform α) a * ((q a).toOuterMeasure Eq + (h a).toOuterMeasure Eh + c)) := by
-          refine ENNReal.tsum_le_tsum fun a => ?_
-          by_cases ha : a ∈ B
-          · rw [Set.indicator_of_mem ha]
-            exact le_add_right ((mul_le_mul_right (pmf_le_one (p a) Ep) _).trans_eq (mul_one _))
-          · rw [Set.indicator_of_notMem ha, zero_add]
-            exact mul_le_mul_right (hpq a ha) _
-      _ = (uniform α).toOuterMeasure B + (((uniform α).bind q).toOuterMeasure Eq +
-            ((uniform α).bind h).toOuterMeasure Eh + c) := by
+            (uniform α) a * ((q a).toOuterMeasure E + (h a).toOuterMeasure H + c)) :=
+          ENNReal.tsum_le_tsum fun a => by
+            by_cases ha : a ∈ B
+            · rw [Set.indicator_of_mem ha]
+              exact le_add_right ((mul_le_mul_right (pmf_toOuterMeasure_le_one (p a) E) _).trans_eq (mul_one _))
+            · rw [Set.indicator_of_notMem ha, zero_add]; exact mul_le_mul_right (hpq a ha) _
+      _ = (uniform α).toOuterMeasure B + (((uniform α).bind q).toOuterMeasure E +
+            ((uniform α).bind h).toOuterMeasure H + c) := by
           simp_rw [ENNReal.tsum_add, mul_add, ENNReal.tsum_add, ← PMF.toOuterMeasure_apply,
             pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
       _ ≤ _ := (add_le_add_left hB _).trans_eq (by ac_rfl)
-  exact ⟨hdir f g Ef Eg fun a ha => (hgood a ha).1, hdir g f Eg Ef fun a ha => (hgood a ha).2⟩
+  exact ⟨hdir f g fun a ha => (hgood a ha).1, hdir g f fun a ha => (hgood a ha).2⟩
 
 private theorem both_dirs_bind_diff_le {T : XiphosTypes} {α β : Type}
     (pref : MultiOracleComp (xiphosOracleSpec T) β) (b0 : β)
     (cont : β → MultiOracleComp (xiphosOracleSpec T) α)
     (comp2 : MultiOracleComp (xiphosOracleSpec T) α)
-    (log : (xiphosOracleSpec T).Log) (E : Set α) (unpubSeed : T.Seed)
-    {ε c : ℝ≥0∞}
+    (log : (xiphosOracleSpec T).Log) (E : Set α) (unpubSeed : T.Seed) {ε c : ℝ≥0∞}
     (hbad : (pref.runRandom log).toOuterMeasure {y | y.1 ≠ b0} ≤ ε)
-    (hih :
-      ((cont b0).runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-        (comp2.runRandom log).toOuterMeasure {y | y.1 ∈ E} +
-        (comp2.runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} + c ∧
-      (comp2.runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-        ((cont b0).runRandom log).toOuterMeasure {y | y.1 ∈ E} +
-        (comp2.runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} + c) :
-    ((pref >>= cont).runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-      (comp2.runRandom log).toOuterMeasure {y | y.1 ∈ E} +
-      (comp2.runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} + (c + ε) ∧
-    (comp2.runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-      ((pref >>= cont).runRandom log).toOuterMeasure {y | y.1 ∈ E} +
-      (comp2.runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} + (c + ε) := by
+    (hih : TwoSided ((cont b0).runRandom log) (comp2.runRandom log) (comp2.runRandom log)
+      {y | y.1 ∈ E} {y | HasDivHit unpubSeed y.2} c) :
+    TwoSided ((pref >>= cont).runRandom log) (comp2.runRandom log) (comp2.runRandom log)
+      {y | y.1 ∈ E} {y | HasDivHit unpubSeed y.2} (c + ε) := by
   have hdiff := runRandom_bind_diff_le pref b0 cont log E
-  refine ⟨?_, ?_⟩
-  · calc _ ≤ ((cont b0).runRandom log).toOuterMeasure {z | z.1 ∈ E} + ε :=
-          hdiff.1.trans (add_le_add_right hbad _)
-      _ ≤ _ := (add_le_add_left hih.1 _).trans_eq (by ac_rfl)
-  · calc _ ≤ ((cont b0).runRandom log).toOuterMeasure {z | z.1 ∈ E} +
-          (comp2.runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} + c := hih.2
-      _ ≤ (((pref >>= cont).runRandom log).toOuterMeasure {z | z.1 ∈ E} + ε) +
-          (comp2.runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} + c :=
-          add_le_add_left (add_le_add_left (hdiff.2.trans (add_le_add_right hbad _)) _) _
-      _ = _ := by ac_rfl
+  exact ⟨(hdiff.1.trans (add_le_add_right hbad _)).trans ((add_le_add_left hih.1 _).trans_eq (by ac_rfl)),
+    (hih.2.trans (add_le_add_left (add_le_add_left (hdiff.2.trans (add_le_add_right hbad _)) _) _)).trans_eq
+      (by ac_rfl)⟩
 
-/-- Helper handling non-`H_div`, non-`H_FO` `.roQuery` steps inside `game12_fixed_seed_ind`. -/
-private theorem game12_roQuery_other_step {T : XiphosTypes} {M : ℕ} {α : Type}
-    (alg : XiphosAlg T) (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk)
-    (pubPkh : Fin M → T.PkHash) (unpubSeed : T.Seed) (ivkC : T.ClassicalIvk)
-    (challenge : DecapQuery T) {δ_DFR ε_dec : ℝ≥0∞} {bKDF bPk bFO : ℕ}
-    {qRO : XiphosOracleId → ℕ} {qD : ℕ}
-    {advFoLog : List (T.Msg × T.PkHash × T.FoRand)} {log : (xiphosOracleSpec T).Log}
+section FixedSeed
+variable {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
+  (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
+
+private theorem game12_fixed_seed_aux (hinj : Function.Injective pubPkh)
+    (unpubSeed : T.Seed) (ivkC : T.ClassicalIvk) (challenge : DecapQuery T)
+    {δ_DFR γ ε_aead : ℝ≥0∞}
+    (hDFR : ∀ (j : Fin M) (m : T.Msg),
+      (uniform T.FoRand).toOuterMeasure
+        {r | alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤ δ_DFR)
+    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+      (uniform T.FoRand).toOuterMeasure {r | alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ (c : T.AeadCt),
+      (uniform T.AeadKey).toOuterMeasure {k | (alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    {bKDF bPk bFO : ℕ} {A : CcaAdversary T α} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
+    (hq : CcaQueryBound A qRO qD) {advFoLog : List (T.Msg × T.PkHash × T.FoRand)}
+    {log : (xiphosOracleSpec T).Log}
     (hinv : Game12Inv alg s pubKeys pubPkh unpubSeed advFoLog log)
-    (E : Set α)
-    (j : XiphosOracleId) (hjDiv : j ≠ .H_div) (hjFo : j ≠ .H_FO)
-    (tj : (xiphosOracleSpec T).domain j)
-    (kj : (xiphosOracleSpec T).range j → CcaAdversary T α)
-    (ihj : ∀ r {advFoLog : List (T.Msg × T.PkHash × T.FoRand)} {log : (xiphosOracleSpec T).Log},
-      log.NodupKeys → FoLogSynced advFoLog log → PubPkhSynced pubKeys pubPkh log →
-      ¬ HasDfrHit alg s pubKeys pubPkh log → ¬ HasDivHit unpubSeed log →
-      log.count .H_KDF + qRO .H_KDF + qD ≤ bKDF →
-      log.count .H_pk + qRO .H_pk ≤ bPk →
-      log.count .H_FO + qRO .H_FO ≤ bFO →
-      ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (kj r)).runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-        ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (kj r) advFoLog).runRandom log).toOuterMeasure {y | y.1 ∈ E} +
-        ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (kj r) advFoLog).runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} +
-        (qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec ∧
-      ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (kj r) advFoLog).runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-        ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (kj r)).runRandom log).toOuterMeasure {y | y.1 ∈ E} +
-        ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (kj r) advFoLog).runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} +
-        (qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec)
-    (hbKDFj : log.count .H_KDF + Function.update qRO j (qRO j + 1) .H_KDF + qD ≤ bKDF)
-    (hbPkj : log.count .H_pk + Function.update qRO j (qRO j + 1) .H_pk ≤ bPk)
-    (hbFOj : log.count .H_FO + Function.update qRO j (qRO j + 1) .H_FO ≤ bFO)
-    (hcomp2j : compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery j tj kj) advFoLog =
-      .query j tj fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge (kj r) advFoLog) :
-    ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (.roQuery j tj kj)).runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-      ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery j tj kj) advFoLog).runRandom log).toOuterMeasure {y | y.1 ∈ E} +
-      ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery j tj kj) advFoLog).runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} +
-      (Function.update qRO j (qRO j + 1) .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec ∧
-    ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery j tj kj) advFoLog).runRandom log).toOuterMeasure {y | y.1 ∈ E} ≤
-      ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (.roQuery j tj kj)).runRandom log).toOuterMeasure {y | y.1 ∈ E} +
-      ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery j tj kj) advFoLog).runRandom log).toOuterMeasure {y | HasDivHit unpubSeed y.2} +
-      (Function.update qRO j (qRO j + 1) .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec := by
-  rw [Function.update_of_ne hjFo.symm, compileCcaGame1, hcomp2j]
-  simp only [MultiOracleComp.runRandom]
-  cases hlook : log.dlookup ⟨j, tj⟩ with
-  | some r =>
-    exact ihj r hinv.nodup hinv.syncFo hinv.syncPk hinv.noDfr hinv.noDiv
-      (by rcases eq_or_ne j .H_KDF with rfl | hne <;> [rw [Function.update_self] at hbKDFj; rw [Function.update_of_ne hne.symm] at hbKDFj] <;> omega)
-      (by rcases eq_or_ne j .H_pk with rfl | hne <;> [rw [Function.update_self] at hbPkj; rw [Function.update_of_ne hne.symm] at hbPkj] <;> omega)
-      (by rwa [Function.update_of_ne hjFo.symm] at hbFOj)
-  | none =>
-    have hstep (r : (xiphosOracleSpec T).range j) := by
-      have hinv' := hinv.cons_other (r := r) hlook hjFo (fun _ heq => by cases heq; exact hjDiv rfl)
-      exact ihj r hinv'.nodup hinv'.syncFo hinv'.syncPk hinv'.noDfr hinv'.noDiv
-        (by
-          have hcnt : OracleSpec.Log.count (⟨⟨j, tj⟩, r⟩ :: log) .H_KDF =
-              log.count .H_KDF + if j = .H_KDF then 1 else 0 := by simp [OracleSpec.Log.count, List.countP_cons]
-          rw [hcnt]; rcases eq_or_ne j .H_KDF with rfl | hne
-          · rw [Function.update_self] at hbKDFj; simp only [↓reduceIte]; omega
-          · rw [Function.update_of_ne hne.symm] at hbKDFj; simp only [hne, ↓reduceIte]; omega)
-        (by
-          have hcnt : OracleSpec.Log.count (⟨⟨j, tj⟩, r⟩ :: log) .H_pk =
-              log.count .H_pk + if j = .H_pk then 1 else 0 := by simp [OracleSpec.Log.count, List.countP_cons]
-          rw [hcnt]; rcases eq_or_ne j .H_pk with rfl | hne
-          · rw [Function.update_self] at hbPkj; simp only [↓reduceIte]; omega
-          · rw [Function.update_of_ne hne.symm] at hbPkj; simp only [hne, ↓reduceIte]; omega)
-        (by simp [OracleSpec.Log.count, hjFo]; rwa [Function.update_of_ne hjFo.symm] at hbFOj)
-    simpa only [PMF.toOuterMeasure_bind_apply, ← mul_add, ← add_assoc] using
-      both_dirs_bind_le (uniform ((xiphosOracleSpec T).range j))
-        (fun r => (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (kj r)).runRandom (⟨⟨j, tj⟩, r⟩ :: log))
-        (fun r => (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (kj r) advFoLog).runRandom (⟨⟨j, tj⟩, r⟩ :: log))
-        (fun r => (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (kj r) advFoLog).runRandom (⟨⟨j, tj⟩, r⟩ :: log))
-        {y | y.1 ∈ E} {y | y.1 ∈ E} {y | HasDivHit unpubSeed y.2}
-        ((qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec)
-        fun r _ => by simpa only [add_assoc] using hstep r
+    (hbKDF : log.count .H_KDF + qRO .H_KDF + qD ≤ bKDF)
+    (hbPk : log.count .H_pk + qRO .H_pk ≤ bPk) (hbFO : log.count .H_FO + qRO .H_FO ≤ bFO)
+    (E : Set α) :
+    TwoSided
+      ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge A).runRandom log)
+      ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge A advFoLog).runRandom log)
+      ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge A advFoLog).runRandom log)
+      {y | y.1 ∈ E} {y | HasDivHit unpubSeed y.2}
+      ((qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) *
+        (ε_aead + (bKDF : ℝ≥0∞) / Fintype.card T.SharedSecret +
+          (bPk : ℝ≥0∞) / Fintype.card T.Seed + (bFO : ℝ≥0∞) / Fintype.card T.PkHash + γ)) := by
+  set ε_dec : ℝ≥0∞ :=
+    ε_aead + (bKDF : ℝ≥0∞) / Fintype.card T.SharedSecret +
+      (bPk : ℝ≥0∞) / Fintype.card T.Seed + (bFO : ℝ≥0∞) / Fintype.card T.PkHash + γ
+  induction hq generalizing advFoLog log with
+  | pure a qRO qD =>
+    simp only [compileCcaGame1, compileCcaGame2, MultiOracleComp.runRandom,
+      PMF.toOuterMeasure_pure_apply, TwoSided]
+    exact ⟨le_add_right (le_add_right le_rfl), le_add_right (le_add_right le_rfl)⟩
+  | @roQuery i t k qRO qD _ ih =>
+    have hother (hiFo : i ≠ .H_FO)
+        (hdivQ : ∀ d, (⟨i, t⟩ : (xiphosOracleSpec T).Query) ≠ ⟨.H_div, (unpubSeed, d)⟩)
+        (hcomp2 : compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery i t k) advFoLog =
+          .query i t fun r => compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k r) advFoLog) :
+        TwoSided
+          ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (.roQuery i t k)).runRandom log)
+          ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery i t k) advFoLog).runRandom log)
+          ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery i t k) advFoLog).runRandom log)
+          {y | y.1 ∈ E} {y | HasDivHit unpubSeed y.2}
+          ((Function.update qRO i (qRO i + 1) .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec) := by
+      rw [Function.update_of_ne hiFo.symm, compileCcaGame1, hcomp2]
+      have hbK : log.count .H_KDF + qRO .H_KDF + (if i = .H_KDF then 1 else 0) + qD ≤ bKDF := by
+        rcases eq_or_ne i .H_KDF with rfl | hn <;>
+          [simp [Function.update_self] at hbKDF; simp [Function.update_of_ne hn.symm, hn] at hbKDF ⊢] <;>
+          (try simp) <;> omega
+      have hbP : log.count .H_pk + qRO .H_pk + (if i = .H_pk then 1 else 0) ≤ bPk := by
+        rcases eq_or_ne i .H_pk with rfl | hn <;>
+          [simp [Function.update_self] at hbPk; simp [Function.update_of_ne hn.symm, hn] at hbPk ⊢] <;>
+          (try simp) <;> omega
+      have hbF : log.count .H_FO + qRO .H_FO ≤ bFO := by rwa [Function.update_of_ne hiFo.symm] at hbFO
+      simp only [MultiOracleComp.runRandom]
+      cases hlook : log.dlookup ⟨i, t⟩ with
+      | some r => exact ih r hinv (by omega) (by omega) hbF
+      | none =>
+        exact both_dirs_bind_le _ _ _ _ _ _ _ fun r _ =>
+          ih r (hinv.cons_other hlook hiFo hdivQ)
+            (by rw [count_cons_eq]; omega) (by rw [count_cons_eq]; omega)
+            (by rw [count_cons_eq, ite_eq_right hiFo]; omega)
+    cases i with
+    | H_div =>
+      obtain ⟨ms, d⟩ := t
+      by_cases hms : ms = unpubSeed
+      · subst hms
+        have hone : ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
+            (.roQuery .H_div (ms, d) k) advFoLog).runRandom log).toOuterMeasure
+            {y | HasDivHit ms y.2} = 1 := by
+          rw [PMF.toOuterMeasure_apply_eq_one_iff]
+          rintro ⟨_, _⟩ hs; refine ⟨d, ?_⟩
+          rcases query_support_step (i := .H_div) (t := (ms, d)) hs with ⟨_, hl, hr⟩ | ⟨_, -, hr⟩
+          · exact List.mem_keys_of_mem (runRandom_log_subset hr (List.of_mem_dlookup hl))
+          · exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
+        unfold TwoSided; rw [hone]
+        exact ⟨((pmf_toOuterMeasure_le_one _ _).trans le_add_self).trans (le_add_right le_rfl),
+          ((pmf_toOuterMeasure_le_one _ _).trans le_add_self).trans (le_add_right le_rfl)⟩
+      · exact hother (by decide) (fun _ e => by cases e; exact hms rfl) rfl
+    | H_FO =>
+      obtain ⟨m, pkh⟩ := t
+      simp only [compileCcaGame1, compileCcaGame2, MultiOracleComp.runRandom, Function.update_self]
+      have hbK : log.count .H_KDF + qRO .H_KDF + qD ≤ bKDF := by
+        simpa [Function.update_of_ne (show XiphosOracleId.H_KDF ≠ .H_FO by decide)] using hbKDF
+      have hbP : log.count .H_pk + qRO .H_pk ≤ bPk := by
+        simpa [Function.update_of_ne (show XiphosOracleId.H_pk ≠ .H_FO by decide)] using hbPk
+      have hbF : log.count .H_FO + (qRO .H_FO + 1) ≤ bFO := by
+        simpa [Function.update_self] using hbFO
+      cases hlook : log.dlookup ⟨.H_FO, (m, pkh)⟩ with
+      | some r =>
+        have hsync' : FoLogSynced ((m, pkh, r) :: advFoLog) log :=
+          ⟨fun m' pkh' r' hm => by
+            rcases List.mem_cons.mp hm with e | hm'
+            · cases e; exact List.of_mem_dlookup hlook
+            · exact hinv.syncFo.1 m' pkh' r' hm',
+           fun m' pkh' r' hl => .tail _ (hinv.syncFo.2 m' pkh' r' hl)⟩
+        exact (ih r ⟨hinv.nodup, hsync', hinv.syncPk, hinv.noDfr, hinv.noDiv⟩ hbK hbP (by omega)).mono_c
+          (by push_cast; ring_nf; exact add_le_add_left (le_add_right le_rfl) _)
+      | none =>
+        refine (both_dirs_uniform_split_le _ _ _ _ _ _ (dfr_bad_prob_le alg s pubKeys pubPkh hinj hDFR m pkh)
+          fun r hr => ih r (hinv.cons_fo_none hlook hr)
+            (by rw [count_cons_eq]; simpa using hbK) (by rw [count_cons_eq]; simpa using hbP)
+            (by rw [count_cons_eq]; simp; omega)).mono_c ?_
+        push_cast; ring_nf; exact le_rfl
+    | H_ct | H_ss | H_fb | H_pk | H_KDF =>
+      exact hother (by decide) (fun _ e => by cases e) rfl
+  | @decQuery dq k qRO qD _ ih =>
+    have hcastD : ((qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec) + ε_dec =
+        (qRO .H_FO : ℝ≥0∞) * δ_DFR + ((qD + 1 : ℕ) : ℝ≥0∞) * ε_dec := by push_cast; ring
+    simp only [compileCcaGame1, compileCcaGame2]
+    by_cases hch : dq = challenge
+    · simp only [hch, ↓reduceIte]
+      exact (ih .botStage1 hinv (by omega) hbPk hbFO).mono_c
+        (by rw [← hcastD]; exact le_add_right le_rfl)
+    · simp only [hch, ↓reduceIte]
+      cases hfo : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog with
+      | none =>
+        rw [show simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq = .pure .botStage1 by
+              simp [simDecapU12Comp, hfo]]
+        have hbad : ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log).toOuterMeasure
+            NotBot ≤ ε_dec :=
+          (decapU12Game1Comp_unmatched_prob_le alg s pubKeys pubPkh unpubSeed ivkC dq
+            hSpread hAead hinv.syncFo hinv.syncPk hinv.noDiv hfo).trans
+            (by dsimp only [ε_dec]; gcongr <;> exact_mod_cast (by omega : _ ≤ _))
+        rw [show ((MultiOracleComp.pure U12Outcome.botStage1) >>= fun out =>
+              compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog) =
+            compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k .botStage1) advFoLog from rfl, ← hcastD]
+        exact both_dirs_bind_diff_le _ .botStage1 _ _ log E unpubSeed hbad
+          (ih .botStage1 hinv (by omega) hbPk hbFO)
+      | some jm =>
+        obtain ⟨j₀, m₀⟩ := jm; obtain ⟨r₀, hm₀, hct₀⟩ := findRecordedFo_some hfo
+        have hmEq : m₀ = alg.pkeDecrypt s dq.ctX := by
+          by_contra hne
+          exact hinv.noDfr ⟨j₀, m₀, r₀, hinv.syncFo.1 m₀ (pubPkh j₀) r₀ hm₀, by rw [hct₀]; exact Ne.symm hne⟩
+        let ecdhSS := alg.kaAgree ivkC dq.epk
+        let pref : MultiOracleComp (xiphosOracleSpec T) T.AeadKey :=
+          .query .H_ct dq.ctX fun cth => .query .H_ss (m₀, cth) fun ssX =>
+          .query .H_KDF (ecdhSS, dq.epk, ssX) fun kEnc => .pure kEnc
+        let cont1 : T.AeadKey → MultiOracleComp (xiphosOracleSpec T) α := fun kEnc =>
+          (match alg.aeadDecrypt kEnc dq.aeadCt with
+          | none => .pure .botStage1
+          | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m₀ pt) >>= fun out =>
+            compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)
+        let cont2 : T.AeadKey → MultiOracleComp (xiphosOracleSpec T) α := fun kEnc =>
+          (match alg.aeadDecrypt kEnc dq.aeadCt with
+          | none => .pure .botStage1
+          | some pt =>
+            if hasRecordedMatch alg pubKeys pubPkh dq.ctX m₀ (alg.extractDiv pt) advFoLog then
+              match alg.checkNote ivkC dq.epk pt with
+              | none => .pure .botStage2 | some n => .pure (.note n)
+            else .pure .botStage1) >>= fun out =>
+            compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog
+        have hcomp1 : (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
+            compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)) = (pref >>= cont1) := by
+          simp only [decapU12Game1Comp, pref, cont1, ← hmEq, ecdhSS, Bind.bind, MultiOracleComp.bind]
+        have hcomp2 : (simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq >>= fun out =>
+            compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog) = (pref >>= cont2) := by
+          simp only [simDecapU12Comp, hfo, pref, cont2, ecdhSS, Bind.bind, MultiOracleComp.bind]
+        have hprefInv {i : XiphosOracleId} (hn : i ≠ .H_div ∧ i ≠ .H_FO ∧ i ≠ .H_pk)
+            {t : (xiphosOracleSpec T).domain i}
+            {kf : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) T.AeadKey}
+            {l0 log1 : (xiphosOracleSpec T).Log} {kEnc : T.AeadKey}
+            (h0 : Game12Inv alg s pubKeys pubPkh unpubSeed advFoLog l0)
+            (hs : (kEnc, log1) ∈ ((MultiOracleComp.query i t kf).runRandom l0).support) :
+            ∃ r l1, (kEnc, log1) ∈ ((kf r).runRandom l1).support ∧
+              Game12Inv alg s pubKeys pubPkh unpubSeed advFoLog l1 ∧
+              l1.count .H_KDF ≤ l0.count .H_KDF + (if i = .H_KDF then 1 else 0) ∧
+              l1.count .H_pk = l0.count .H_pk ∧ l1.count .H_FO = l0.count .H_FO := by
+          rcases query_support_step hs with ⟨r, -, hr⟩ | ⟨r, hl, hr⟩
+          · exact ⟨r, l0, hr, h0, Nat.le_add_right _ _, rfl, rfl⟩
+          · exact ⟨r, ⟨⟨i, t⟩, r⟩ :: l0, hr,
+              h0.cons_other hl hn.2.1 (fun _ e => by cases e; exact hn.1 rfl),
+              by rw [count_cons_eq], by rw [count_cons_eq, ite_eq_right hn.2.2, add_zero],
+              by rw [count_cons_eq, ite_eq_right hn.2.1, add_zero]⟩
+        rw [hcomp1, hcomp2, runRandom_bind pref cont1, runRandom_bind pref cont2]
+        refine both_dirs_bind_le _ _ _ _ _ _ _ fun ⟨kEnc, log1⟩ hsup => ?_
+        obtain ⟨_, l1, h1, inv1, ck1, cp1, cf1⟩ := hprefInv ⟨by decide, by decide, by decide⟩ hinv hsup
+        obtain ⟨_, l2, h2, inv2, ck2, cp2, cf2⟩ := hprefInv ⟨by decide, by decide, by decide⟩ inv1 h1
+        obtain ⟨_, l3, h3, inv3, ck3, cp3, cf3⟩ := hprefInv ⟨by decide, by decide, by decide⟩ inv2 h2
+        simp only [MultiOracleComp.runRandom] at h3
+        obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)
+        simp only [reduceCtorEq, ↓reduceIte, add_zero] at ck1 ck2; simp only [↓reduceIte] at ck3
+        dsimp only [cont1, cont2]; rw [← hcastD]
+        have hihL (out : U12Outcome T.Note) := ih out inv3 (by omega) (by omega) (by omega)
+        cases hdec : alg.aeadDecrypt kEnc dq.aeadCt with
+        | none => exact (hihL .botStage1).mono_c (le_add_right le_rfl)
+        | some pt =>
+          dsimp only
+          cases hm : hasRecordedMatch alg pubKeys pubPkh dq.ctX m₀ (alg.extractDiv pt) advFoLog with
+          | true =>
+            obtain ⟨j, _, r, hf, hmem, hct⟩ := hasRecordedMatch_true hm
+            have hfoL := dlookup_of_mem_nodup inv3.nodup (inv3.syncFo.1 m₀ (pubPkh j) r hmem)
+            have hsufEq : ((decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m₀ pt >>=
+                fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom log1) =
+                (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
+                  (k (match alg.checkNote ivkC dq.epk pt with
+                      | none => .botStage2 | some n => .note n))).runRandom log1 := by
+              dsimp only [decapU12Game1Suffix]; rw [hf]
+              simp only [Bind.bind, MultiOracleComp.bind]
+              rw [rq_some (inv3.syncPk j), rq_some hfoL, ite_eq_left hct.symm]
+              cases alg.checkNote ivkC dq.epk pt <;> rfl
+            have hsimEq : ((match alg.checkNote ivkC dq.epk pt with
+                  | none => MultiOracleComp.pure U12Outcome.botStage2
+                  | some n => MultiOracleComp.pure (U12Outcome.note n)) >>= fun out =>
+                compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog) =
+                compileCcaGame2 alg pubKeys pubPkh ivkC challenge
+                  (k (match alg.checkNote ivkC dq.epk pt with
+                      | none => .botStage2 | some n => .note n)) advFoLog := by
+              cases alg.checkNote ivkC dq.epk pt <;> rfl
+            rw [hsufEq, ite_eq_left rfl, hsimEq]
+            exact (hihL _).mono_c (le_add_right le_rfl)
+          | false =>
+            rw [ite_eq_right (by decide : (false : Bool) ≠ true)]
+            have hsufBad : ((decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m₀ pt).runRandom
+                log1).toOuterMeasure NotBot ≤ ε_dec :=
+              (decapU12Game1Suffix_prob_le alg s pubKeys pubPkh unpubSeed ivkC dq m₀ pt
+                hSpread inv3.syncFo inv3.syncPk inv3.noDiv hm).trans (by
+                  dsimp only [ε_dec]
+                  refine (show (log1.count .H_pk : ℝ≥0∞) / Fintype.card T.Seed +
+                      (log1.count .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ ≤
+                      (bPk : ℝ≥0∞) / Fintype.card T.Seed + (bFO : ℝ≥0∞) / Fintype.card T.PkHash + γ by
+                    gcongr <;> exact_mod_cast (by omega : _ ≤ _)).trans ?_
+                  rw [add_assoc (ε_aead + _), add_assoc (ε_aead + _)]; exact le_add_self)
+            rw [show ((MultiOracleComp.pure U12Outcome.botStage1) >>= fun out =>
+                  compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog) =
+                compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k .botStage1) advFoLog from rfl]
+            exact both_dirs_bind_diff_le
+              (decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m₀ pt) .botStage1
+              (fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out))
+              (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k .botStage1) advFoLog)
+              log1 E unpubSeed hsufBad (hihL .botStage1)
 
 /-- Core fixed-`unpubSeed` induction coupling Game 1 (`compileCcaGame1`) and secret-free Game 2
 (`compileCcaGame2`) across an adaptive `CcaAdversary` with budget `(qRO, qD)` (both directions). -/
-theorem game12_fixed_seed_ind {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
-    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
-    (hinj : Function.Injective pubPkh)
+theorem game12_fixed_seed_ind (hinj : Function.Injective pubPkh)
     (unpubSeed : T.Seed) (ivkC : T.ClassicalIvk) (challenge : DecapQuery T)
     {δ_DFR γ ε_aead : ℝ≥0∞}
     (hDFR : ∀ (j : Fin M) (m : T.Msg),
@@ -1575,399 +1492,15 @@ theorem game12_fixed_seed_ind {T : XiphosTypes} {M : ℕ} {α : Type} (alg : Xip
         ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge A advFoLog).runRandom log).toOuterMeasure
           {y | HasDivHit unpubSeed y.2} +
         (qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec := by
-  intro ε_dec
-  induction hq generalizing advFoLog log with
-  | pure a qRO qD =>
-    simp only [compileCcaGame1, compileCcaGame2, MultiOracleComp.runRandom,
-      PMF.toOuterMeasure_pure_apply]
-    exact ⟨le_add_right (le_add_right (le_add_right le_rfl)),
-      le_add_right (le_add_right (le_add_right le_rfl))⟩
-  | @roQuery i t k qRO qD _ ih =>
-    cases i with
-    | H_div =>
-      obtain ⟨ms, d⟩ := t
-      by_cases hms : ms = unpubSeed
-      · subst hms
-        -- Adversary queried `H_div(unpubSeed, d)` directly: `HasDivHit` holds with probability `1`
-        -- on the Game 2 side, discharging both directions immediately.
-        have hone : ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-            (.roQuery .H_div (ms, d) k) advFoLog).runRandom log).toOuterMeasure
-            {y | HasDivHit ms y.2} = 1 := by
-          rw [PMF.toOuterMeasure_apply_eq_one_iff]
-          rintro ⟨a, log'⟩ hsupp
-          refine ⟨d, ?_⟩
-          simp only [compileCcaGame2, MultiOracleComp.runRandom] at hsupp
-          cases hlook : log.dlookup ⟨.H_div, (ms, d)⟩ with
-          | some r =>
-            rw [hlook] at hsupp; dsimp only at hsupp
-            exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hlook))
-          | none =>
-            rw [hlook] at hsupp; dsimp only at hsupp
-            obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
-            exact List.mem_keys_of_mem (runRandom_log_subset hr List.mem_cons_self)
-        rw [hone]
-        have h1 := pmf_le_one
-          ((compileCcaGame1 alg s pubKeys ms ivkC challenge (.roQuery .H_div (ms, d) k)).runRandom log)
-          {y | y.1 ∈ E}
-        have h2 := pmf_le_one
-          ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge (.roQuery .H_div (ms, d) k) advFoLog).runRandom log)
-          {y | y.1 ∈ E}
-        exact ⟨(h1.trans le_add_self).trans (le_add_right (le_add_right le_rfl)),
-          (h2.trans le_add_self).trans (le_add_right (le_add_right le_rfl))⟩
-      · simp only [compileCcaGame1, compileCcaGame2, MultiOracleComp.runRandom,
-          Function.update_of_ne (show XiphosOracleId.H_FO ≠ .H_div by decide)]
-        have hbKDF' : log.count .H_KDF + qRO .H_KDF + qD ≤ bKDF := by
-          simpa [Function.update_of_ne (show XiphosOracleId.H_KDF ≠ .H_div by decide)] using hbKDF
-        have hbPk' : log.count .H_pk + qRO .H_pk ≤ bPk := by
-          simpa [Function.update_of_ne (show XiphosOracleId.H_pk ≠ .H_div by decide)] using hbPk
-        have hbFO' : log.count .H_FO + qRO .H_FO ≤ bFO := by
-          simpa [Function.update_of_ne (show XiphosOracleId.H_FO ≠ .H_div by decide)] using hbFO
-        cases hlook : log.dlookup ⟨.H_div, (ms, d)⟩ with
-        | some r => exact ih r hnodup hsyncFo hsyncPk hnoDfr hnoDiv hbKDF' hbPk' hbFO'
-        | none =>
-          have hinv0 : Game12Inv alg s pubKeys pubPkh unpubSeed advFoLog log :=
-            ⟨hnodup, hsyncFo, hsyncPk, hnoDfr, hnoDiv⟩
-          simpa only [add_assoc] using
-            both_dirs_bind_le (uniform T.Seed)
-              (fun r => (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k r)).runRandom (⟨⟨.H_div, (ms, d)⟩, r⟩ :: log))
-              (fun r => (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k r) advFoLog).runRandom (⟨⟨.H_div, (ms, d)⟩, r⟩ :: log))
-              (fun r => (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k r) advFoLog).runRandom (⟨⟨.H_div, (ms, d)⟩, r⟩ :: log))
-              {y | y.1 ∈ E} {y | y.1 ∈ E} {y | HasDivHit unpubSeed y.2}
-              ((qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec)
-              fun r _ => by
-                have hinv' := hinv0.cons_other (r := r) hlook (by decide)
-                  (fun _ heq => by cases heq; exact hms rfl)
-                simpa only [add_assoc] using ih r hinv'.nodup hinv'.syncFo hinv'.syncPk
-                  hinv'.noDfr hinv'.noDiv
-                  (by simpa [OracleSpec.Log.count, List.countP_cons] using hbKDF')
-                  (by simpa [OracleSpec.Log.count, List.countP_cons] using hbPk')
-                  (by simpa [OracleSpec.Log.count, List.countP_cons] using hbFO')
-    | H_FO =>
-      obtain ⟨m, pkh⟩ := t
-      simp only [compileCcaGame1, compileCcaGame2, MultiOracleComp.runRandom,
-        Function.update_self]
-      have hbKDF' : log.count .H_KDF + qRO .H_KDF + qD ≤ bKDF := by
-        simpa [Function.update_of_ne (show XiphosOracleId.H_KDF ≠ .H_FO by decide)] using hbKDF
-      have hbPk' : log.count .H_pk + qRO .H_pk ≤ bPk := by
-        simpa [Function.update_of_ne (show XiphosOracleId.H_pk ≠ .H_FO by decide)] using hbPk
-      have hbFO_add : log.count .H_FO + (qRO .H_FO + 1) ≤ bFO := by
-        simpa [Function.update_self] using hbFO
-      cases hlook : log.dlookup ⟨.H_FO, (m, pkh)⟩ with
-      | some r =>
-        have hsyncFo' : FoLogSynced ((m, pkh, r) :: advFoLog) log :=
-          ⟨fun m' pkh' r' hm => by
-            rcases List.mem_cons.mp hm with heq | hm'
-            · cases heq; exact List.of_mem_dlookup hlook
-            · exact hsyncFo.1 m' pkh' r' hm',
-           fun m' pkh' r' hl => List.mem_cons_of_mem _ (hsyncFo.2 m' pkh' r' hl)⟩
-        have h := ih r hnodup hsyncFo' hsyncPk hnoDfr hnoDiv hbKDF' hbPk' (by omega)
-        have hcast : ((qRO .H_FO + 1 : ℕ) : ℝ≥0∞) * δ_DFR = (qRO .H_FO : ℝ≥0∞) * δ_DFR + δ_DFR := by
-          push_cast; ring
-        rw [hcast]
-        constructor
-        · exact h.1.trans (by
-            have hle : (qRO .H_FO : ℝ≥0∞) * δ_DFR ≤ (qRO .H_FO : ℝ≥0∞) * δ_DFR + δ_DFR :=
-              le_add_right le_rfl
-            gcongr)
-        · exact h.2.trans (by
-            have hle : (qRO .H_FO : ℝ≥0∞) * δ_DFR ≤ (qRO .H_FO : ℝ≥0∞) * δ_DFR + δ_DFR :=
-              le_add_right le_rfl
-            gcongr)
-      | none =>
-        let B_dfr : Set T.FoRand :=
-          {r | ∃ j : Fin M, pubPkh j = pkh ∧
-            alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m}
-        have hbadDfr : (uniform T.FoRand).toOuterMeasure B_dfr ≤ δ_DFR := by
-          by_cases hex : ∃ j : Fin M, pubPkh j = pkh
-          · obtain ⟨j₀, hj₀⟩ := hex
-            have hsub : B_dfr ⊆
-                {r | alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j₀).2 m) ≠ m} := by
-              rintro r ⟨j, hj, hfail⟩
-              have hjeq : j = j₀ := hinj (hj.trans hj₀.symm)
-              rwa [← hjeq]
-            exact ((uniform T.FoRand).toOuterMeasure.mono hsub).trans (hDFR j₀ m)
-          · have hemp : B_dfr = ∅ := by
-              ext r; simp only [B_dfr, Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]
-              rintro ⟨j, hj, -⟩; exact hex ⟨j, hj⟩
-            rw [hemp]
-            simp
-        have hgood (r : T.FoRand) (hr : r ∉ B_dfr) := ih r
-          (advFoLog := (m, pkh, r) :: advFoLog)
-          (log := ⟨⟨.H_FO, (m, pkh)⟩, r⟩ :: log)
-          (List.nodupKeys_cons.mpr ⟨List.dlookup_eq_none.mp hlook, hnodup⟩)
-          ⟨fun m' pkh' r' hm => by
-            rcases List.mem_cons.mp hm with heq | hm'
-            · cases heq; exact List.mem_cons_self
-            · exact List.mem_cons_of_mem _ (hsyncFo.1 m' pkh' r' hm'),
-           fun m' pkh' r' hl => by
-            by_cases heq : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) = ⟨.H_FO, (m, pkh)⟩
-            · cases heq
-              rw [List.dlookup_cons_eq] at hl
-              have hr' : r = r' := Option.some.inj hl
-              subst hr'; exact List.mem_cons_self
-            · rw [dlookup_cons_ne' heq] at hl
-              exact List.mem_cons_of_mem _ (hsyncFo.2 m' pkh' r' hl)⟩
-          (fun j => by simpa [List.dlookup] using hsyncPk j)
-          (fun ⟨j, m', r', hmem, hfail⟩ => by
-            rcases List.mem_cons.mp hmem with heq | hmem'
-            · cases heq; exact hr ⟨j, rfl, hfail⟩
-            · exact hnoDfr ⟨j, m', r', hmem', hfail⟩)
-          (fun ⟨d', hd'⟩ => by
-            rcases List.mem_cons.mp hd' with heq | hd''
-            · cases heq
-            · exact hnoDiv ⟨d', hd''⟩)
-          (by simpa [OracleSpec.Log.count, List.countP_cons] using hbKDF')
-          (by simpa [OracleSpec.Log.count, List.countP_cons] using hbPk')
-          (by
-            have hcnt : OracleSpec.Log.count (⟨⟨XiphosOracleId.H_FO, (m, pkh)⟩, r⟩ :: log) .H_FO =
-                log.count .H_FO + 1 := by
-              simp [OracleSpec.Log.count]
-            omega)
-        have hcast : ((qRO .H_FO + 1 : ℕ) : ℝ≥0∞) * δ_DFR = δ_DFR + (qRO .H_FO : ℝ≥0∞) * δ_DFR := by
-          push_cast; ring
-        rw [hcast]
-        simpa only [add_assoc] using
-          both_dirs_uniform_split_le
-            (fun r => (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k r)).runRandom (⟨⟨.H_FO, (m, pkh)⟩, r⟩ :: log))
-            (fun r => (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k r) ((m, pkh, r) :: advFoLog)).runRandom (⟨⟨.H_FO, (m, pkh)⟩, r⟩ :: log))
-            (fun r => (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k r) ((m, pkh, r) :: advFoLog)).runRandom (⟨⟨.H_FO, (m, pkh)⟩, r⟩ :: log))
-            {y | y.1 ∈ E} {y | y.1 ∈ E} {y | HasDivHit unpubSeed y.2} B_dfr hbadDfr
-            (fun r hr => by simpa only [add_assoc] using hgood r hr)
-    | H_ct | H_ss | H_fb | H_pk | H_KDF =>
-      exact game12_roQuery_other_step alg s pubKeys pubPkh unpubSeed ivkC challenge
-        ⟨hnodup, hsyncFo, hsyncPk, hnoDfr, hnoDiv⟩ E _ (by decide) (by decide) t k ih hbKDF hbPk hbFO rfl
-  | @decQuery dq k qRO qD _ ih =>
-    have hcastD : ((qD + 1 : ℕ) : ℝ≥0∞) * ε_dec = (qD : ℝ≥0∞) * ε_dec + ε_dec := by
-      push_cast; ring
-    simp only [compileCcaGame1, compileCcaGame2]
-    by_cases hch : dq = challenge
-    · simp only [hch, ↓reduceIte]
-      have h := ih .botStage1 hnodup hsyncFo hsyncPk hnoDfr hnoDiv (by omega) hbPk hbFO
-      rw [hcastD]
-      exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
-        h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
-    · simp only [hch, ↓reduceIte]
-      cases hfo : findRecordedFo? alg pubKeys pubPkh dq.ctX advFoLog with
-      | none =>
-        rw [show simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq = .pure .botStage1 by
-              simp [simDecapU12Comp, hfo]]
-        have hstepBad : ((decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq).runRandom log).toOuterMeasure
-            {y | y.1 ≠ .botStage1} ≤ ε_dec :=
-          (decapU12Game1Comp_unmatched_prob_le alg s pubKeys pubPkh unpubSeed ivkC dq
-            hSpread hAead hsyncFo hsyncPk hnoDiv hfo).trans (by
-              dsimp only [ε_dec]; gcongr
-              · exact_mod_cast (show log.count .H_KDF ≤ bKDF by omega)
-              · exact_mod_cast (show log.count .H_pk ≤ bPk by omega)
-              · exact_mod_cast (show log.count .H_FO ≤ bFO by omega))
-        rw [show ((MultiOracleComp.pure U12Outcome.botStage1) >>= fun out =>
-              compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog) =
-            compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k .botStage1) advFoLog from rfl,
-          hcastD]
-        simpa only [add_assoc] using both_dirs_bind_diff_le
-          (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq) .botStage1
-          (fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out))
-          (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k .botStage1) advFoLog)
-          log E unpubSeed hstepBad
-          (c := (qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec)
-          (by simpa only [add_assoc] using
-            ih .botStage1 hnodup hsyncFo hsyncPk hnoDfr hnoDiv (by omega) hbPk hbFO)
-      | some jm =>
-        -- Matched case: `findRecordedFo?` found `(j₀, m₀)`. Since `¬ HasDfrHit log`,
-        -- `m₀ = alg.pkeDecrypt s dq.ctX`, so Game 1 and Game 2 share the exact same
-        -- `H_ct >> H_ss >> H_KDF` prefix!
-        obtain ⟨j₀, m₀⟩ := jm
-        obtain ⟨r₀, hmem₀, hct₀⟩ := findRecordedFo_some hfo
-        have hmEq : m₀ = alg.pkeDecrypt s dq.ctX := by
-          by_contra hne
-          exact hnoDfr ⟨j₀, m₀, r₀, hsyncFo.1 m₀ (pubPkh j₀) r₀ hmem₀, by rw [hct₀]; exact Ne.symm hne⟩
-        let ecdhSS := alg.kaAgree ivkC dq.epk
-        let pref : MultiOracleComp (xiphosOracleSpec T) T.AeadKey :=
-          .query .H_ct dq.ctX fun cth =>
-          .query .H_ss (m₀, cth) fun ssX =>
-          .query .H_KDF (ecdhSS, dq.epk, ssX) fun kEnc => .pure kEnc
-        let cont1 : T.AeadKey → MultiOracleComp (xiphosOracleSpec T) α := fun kEnc =>
-          (match alg.aeadDecrypt kEnc dq.aeadCt with
-          | none => .pure .botStage1
-          | some pt => decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m₀ pt) >>= fun out =>
-            compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)
-        let cont2 : T.AeadKey → MultiOracleComp (xiphosOracleSpec T) α := fun kEnc =>
-          (match alg.aeadDecrypt kEnc dq.aeadCt with
-          | none => .pure .botStage1
-          | some pt =>
-            if hasRecordedMatch alg pubKeys pubPkh dq.ctX m₀ (alg.extractDiv pt) advFoLog then
-              match alg.checkNote ivkC dq.epk pt with
-              | none => .pure .botStage2
-              | some n => .pure (.note n)
-            else .pure .botStage1) >>= fun out =>
-            compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog
-        have hcomp1 : (decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
-            compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)) = (pref >>= cont1) := by
-          simp only [decapU12Game1Comp, pref, cont1, ← hmEq, ecdhSS, Bind.bind, MultiOracleComp.bind]
-        have hcomp2 : (simDecapU12Comp alg pubKeys pubPkh ivkC advFoLog dq >>= fun out =>
-            compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog) = (pref >>= cont2) := by
-          simp only [simDecapU12Comp, hfo, pref, cont2, ecdhSS, Bind.bind, MultiOracleComp.bind]
-        -- Properties of any `(kEnc, log1)` in `(pref.runRandom log).support`.
-        have hprefProps (kEnc : T.AeadKey) (log1 : (xiphosOracleSpec T).Log)
-            (hsup : (kEnc, log1) ∈ (pref.runRandom log).support) :
-            log1.NodupKeys ∧ FoLogSynced advFoLog log1 ∧ PubPkhSynced pubKeys pubPkh log1 ∧
-            ¬ HasDfrHit alg s pubKeys pubPkh log1 ∧ ¬ HasDivHit unpubSeed log1 ∧
-            log1.count .H_KDF ≤ log.count .H_KDF + 1 ∧
-            log1.count .H_pk = log.count .H_pk ∧
-            log1.count .H_FO = log.count .H_FO := by
-          have hstep (i : XiphosOracleId) (hnot : i ≠ .H_div ∧ i ≠ .H_FO ∧ i ≠ .H_pk)
-              (t : (xiphosOracleSpec T).domain i)
-              (kf : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) T.AeadKey)
-              (l0 : (xiphosOracleSpec T).Log)
-              (hnd : l0.NodupKeys) (hfo0 : FoLogSynced advFoLog l0)
-              (hpk0 : PubPkhSynced pubKeys pubPkh l0)
-              (hdfr0 : ¬ HasDfrHit alg s pubKeys pubPkh l0)
-              (hdiv0 : ¬ HasDivHit unpubSeed l0)
-              (h0 : (kEnc, log1) ∈ ((MultiOracleComp.query i t kf).runRandom l0).support) :
-              ∃ r l1, (kEnc, log1) ∈ ((kf r).runRandom l1).support ∧
-                l1.NodupKeys ∧ FoLogSynced advFoLog l1 ∧ PubPkhSynced pubKeys pubPkh l1 ∧
-                ¬ HasDfrHit alg s pubKeys pubPkh l1 ∧ ¬ HasDivHit unpubSeed l1 ∧
-                l1.count .H_KDF ≤ l0.count .H_KDF + (if i = .H_KDF then 1 else 0) ∧
-                l1.count .H_pk = l0.count .H_pk ∧
-                l1.count .H_FO = l0.count .H_FO := by
-            simp only [MultiOracleComp.runRandom] at h0
-            cases hlook : l0.dlookup ⟨i, t⟩ with
-            | some r =>
-              rw [hlook] at h0; dsimp only at h0
-              exact ⟨r, l0, h0, hnd, hfo0, hpk0, hdfr0, hdiv0, Nat.le_add_right _ _, rfl, rfl⟩
-            | none =>
-              rw [hlook] at h0; dsimp only at h0
-              obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp h0
-              refine ⟨r, ⟨⟨i, t⟩, r⟩ :: l0, hr,
-                List.nodupKeys_cons.mpr ⟨List.dlookup_eq_none.mp hlook, hnd⟩,
-                ⟨fun m' pkh' r' hm => List.mem_cons_of_mem _ (hfo0.1 m' pkh' r' hm),
-                 fun m' pkh' r' hl => hfo0.2 m' pkh' r' (by
-                   have hne : (⟨.H_FO, (m', pkh')⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-                     intro heq; cases heq; exact hnot.2.1 rfl
-                   rwa [dlookup_cons_ne' hne] at hl)⟩,
-                (fun j => by
-                  have hne : (⟨.H_pk, (pubKeys j).2⟩ : (xiphosOracleSpec T).Query) ≠ ⟨i, t⟩ := by
-                    intro heq; cases heq; exact hnot.2.2 rfl
-                  rw [dlookup_cons_ne' hne]; exact hpk0 j),
-                (fun ⟨j, m', r', hmem, hfail⟩ => by
-                  rcases List.mem_cons.mp hmem with heq | hmem'
-                  · cases heq; exact hnot.2.1 rfl
-                  · exact hdfr0 ⟨j, m', r', hmem', hfail⟩),
-                (fun ⟨d', hd'⟩ => by
-                  rcases List.mem_cons.mp hd' with heq | hd''
-                  · cases heq; exact hnot.1 rfl
-                  · exact hdiv0 ⟨d', hd''⟩),
-                (by simp [OracleSpec.Log.count, List.countP_cons]),
-                (by simp [OracleSpec.Log.count, hnot.2.2]),
-                (by simp [OracleSpec.Log.count, hnot.2.1])⟩
-          obtain ⟨_, l1, h1, nd1, fo1, pk1, dfr1, div1, ck1, cp1, cf1⟩ :=
-            hstep .H_ct ⟨by decide, by decide, by decide⟩ _ _ log hnodup hsyncFo hsyncPk hnoDfr
-              hnoDiv hsup
-          obtain ⟨_, l2, h2, nd2, fo2, pk2, dfr2, div2, ck2, cp2, cf2⟩ :=
-            hstep .H_ss ⟨by decide, by decide, by decide⟩ _ _ l1 nd1 fo1 pk1 dfr1 div1 h1
-          obtain ⟨k', l3, h3, nd3, fo3, pk3, dfr3, div3, ck3, cp3, cf3⟩ :=
-            hstep .H_KDF ⟨by decide, by decide, by decide⟩ _ _ l2 nd2 fo2 pk2 dfr2 div2 h2
-          simp only [MultiOracleComp.runRandom] at h3
-          obtain ⟨-, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp h3)
-          simp only [reduceCtorEq, ↓reduceIte, add_zero] at ck1 ck2
-          simp only [↓reduceIte] at ck3
-          exact ⟨nd3, fo3, pk3, dfr3, div3, by omega, by omega, by omega⟩
-        -- Pointwise coupling for every `(kEnc, log1)` in `(pref.runRandom log).support`.
-        have hcont (kEnc : T.AeadKey) (log1 : (xiphosOracleSpec T).Log)
-            (hsup : (kEnc, log1) ∈ (pref.runRandom log).support) :
-            ((cont1 kEnc).runRandom log1).toOuterMeasure {y | y.1 ∈ E} ≤
-              ((cont2 kEnc).runRandom log1).toOuterMeasure {y | y.1 ∈ E} +
-              ((cont2 kEnc).runRandom log1).toOuterMeasure {y | HasDivHit unpubSeed y.2} +
-              (qRO .H_FO : ℝ≥0∞) * δ_DFR + ((qD + 1 : ℕ) : ℝ≥0∞) * ε_dec ∧
-            ((cont2 kEnc).runRandom log1).toOuterMeasure {y | y.1 ∈ E} ≤
-              ((cont1 kEnc).runRandom log1).toOuterMeasure {y | y.1 ∈ E} +
-              ((cont2 kEnc).runRandom log1).toOuterMeasure {y | HasDivHit unpubSeed y.2} +
-              (qRO .H_FO : ℝ≥0∞) * δ_DFR + ((qD + 1 : ℕ) : ℝ≥0∞) * ε_dec := by
-          obtain ⟨nd1, fo1, pk1, dfr1, div1, ck1, cp1, cf1⟩ := hprefProps kEnc log1 hsup
-          dsimp only [cont1, cont2]
-          cases hdec : alg.aeadDecrypt kEnc dq.aeadCt with
-          | none =>
-            dsimp only [Bind.bind, MultiOracleComp.bind]
-            have h := ih .botStage1 nd1 fo1 pk1 dfr1 div1 (by omega) (by omega) (by omega)
-            rw [hcastD]
-            exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
-              h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
-          | some pt =>
-            dsimp only
-            cases hm : hasRecordedMatch alg pubKeys pubPkh dq.ctX m₀ (alg.extractDiv pt) advFoLog with
-            | true =>
-              -- Both Stage 1 checks agree deterministically on `log1`!
-              obtain ⟨j, hj, r, hf, hmem, hct⟩ := hasRecordedMatch_true hm
-              have hfoLook : log1.dlookup ⟨.H_FO, (m₀, pubPkh j)⟩ = some r :=
-                dlookup_of_mem_nodup nd1 (fo1.1 m₀ (pubPkh j) r hmem)
-              have hsufEq : ((decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m₀ pt >>=
-                  fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out)).runRandom
-                    log1) =
-                  ((compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge
-                    (k (match alg.checkNote ivkC dq.epk pt with
-                        | none => .botStage2
-                        | some n => .note n))).runRandom log1) := by
-                dsimp only [decapU12Game1Suffix]
-                rw [hf]
-                simp only [Bind.bind, MultiOracleComp.bind]
-                rw [rq_some (pk1 j), rq_some hfoLook, ite_eq_left hct.symm]
-                cases alg.checkNote ivkC dq.epk pt <;> rfl
-              rw [hsufEq]
-              have hsimEq : ((match alg.checkNote ivkC dq.epk pt with
-                    | none => MultiOracleComp.pure U12Outcome.botStage2
-                    | some n => MultiOracleComp.pure (U12Outcome.note n)) >>= fun out =>
-                  compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog) =
-                  compileCcaGame2 alg pubKeys pubPkh ivkC challenge
-                    (k (match alg.checkNote ivkC dq.epk pt with
-                        | none => .botStage2
-                        | some n => .note n)) advFoLog := by
-                cases alg.checkNote ivkC dq.epk pt <;> rfl
-              rw [ite_eq_left rfl, hsimEq]
-              have h := ih (match alg.checkNote ivkC dq.epk pt with
-                  | none => .botStage2
-                  | some n => .note n) nd1 fo1 pk1 dfr1 div1 (by omega) (by omega) (by omega)
-              rw [hcastD]
-              exact ⟨h.1.trans (by gcongr; exact le_add_right le_rfl),
-                h.2.trans (by gcongr; exact le_add_right le_rfl)⟩
-            | false =>
-              rw [ite_eq_right (by decide : (false : Bool) ≠ true)]
-              have hsufBad : ((decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m₀ pt).runRandom
-                  log1).toOuterMeasure {y | y.1 ≠ .botStage1} ≤ ε_dec :=
-                (decapU12Game1Suffix_prob_le alg s pubKeys pubPkh unpubSeed ivkC dq m₀ pt
-                  hSpread fo1 pk1 div1 hm).trans (by
-                    dsimp only [ε_dec]
-                    refine (show (log1.count .H_pk : ℝ≥0∞) / Fintype.card T.Seed +
-                        (log1.count .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ ≤
-                        (bPk : ℝ≥0∞) / Fintype.card T.Seed + (bFO : ℝ≥0∞) / Fintype.card T.PkHash + γ by
-                      gcongr
-                      · exact_mod_cast (show log1.count .H_pk ≤ bPk by omega)
-                      · exact_mod_cast (show log1.count .H_FO ≤ bFO by omega)).trans ?_
-                    rw [add_assoc (ε_aead + _), add_assoc (ε_aead + _)]; exact le_add_self)
-              rw [show ((MultiOracleComp.pure U12Outcome.botStage1) >>= fun out =>
-                    compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k out) advFoLog) =
-                  compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k .botStage1) advFoLog from rfl,
-                hcastD]
-              simpa only [add_assoc] using both_dirs_bind_diff_le
-                (decapU12Game1Suffix alg s pubKeys unpubSeed ivkC dq m₀ pt) .botStage1
-                (fun out => compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (k out))
-                (compileCcaGame2 alg pubKeys pubPkh ivkC challenge (k .botStage1) advFoLog)
-                log1 E unpubSeed hsufBad
-                (c := (qRO .H_FO : ℝ≥0∞) * δ_DFR + (qD : ℝ≥0∞) * ε_dec)
-                (by simpa only [add_assoc] using
-                  ih .botStage1 nd1 fo1 pk1 dfr1 div1 (by omega) (by omega) (by omega))
-        rw [hcomp1, hcomp2, runRandom_bind pref cont1, runRandom_bind pref cont2]
-        simpa only [add_assoc] using
-          both_dirs_bind_le (pref.runRandom log)
-            (fun y => (cont1 y.1).runRandom y.2)
-            (fun y => (cont2 y.1).runRandom y.2)
-            (fun y => (cont2 y.1).runRandom y.2)
-            {z | z.1 ∈ E} {z | z.1 ∈ E} {z | HasDivHit unpubSeed z.2}
-            ((qRO .H_FO : ℝ≥0∞) * δ_DFR + ((qD + 1 : ℕ) : ℝ≥0∞) * ε_dec)
-            fun ⟨kEnc, log1⟩ hsup => by simpa only [add_assoc] using hcont kEnc log1 hsup
+  have h := game12_fixed_seed_aux alg s pubKeys pubPkh hinj unpubSeed ivkC challenge
+    hDFR hSpread hAead hq ⟨hnodup, hsyncFo, hsyncPk, hnoDfr, hnoDiv⟩ hbKDF hbPk hbFO E
+  exact ⟨by simpa only [add_assoc] using h.1, by simpa only [add_assoc] using h.2⟩
+
+end FixedSeed
 
 /-! ## Setup log, Game 1 → Game 2 hop bound, and Theorem 1 (Berik U-12 Zero-`s` Leakage) -/
 
-/-- Build the initial random-oracle log pre-populated with the `M` published public-key hashes
-`⟨⟨.H_pk, (pubKeys j).2⟩, pubPkh j⟩`. -/
+/-- Build the initial random-oracle log pre-populated with the `M` published public-key hashes. -/
 def setupPubPkLog {T : XiphosTypes} {M : ℕ} (pubKeys : Fin M → T.Div × T.Pk)
     (pubPkh : Fin M → T.PkHash) : (xiphosOracleSpec T).Log :=
   (List.finRange M).map fun j => ⟨⟨.H_pk, (pubKeys j).2⟩, pubPkh j⟩
@@ -1977,9 +1510,7 @@ theorem setupPubPkLog_nodupKeys {T : XiphosTypes} {M : ℕ} (pubKeys : Fin M →
     (pubPkh : Fin M → T.PkHash) (hinjPk : Function.Injective fun j => (pubKeys j).2) :
     (setupPubPkLog pubKeys pubPkh).NodupKeys := by
   rw [List.NodupKeys, setupPubPkLog, List.keys, List.map_map]
-  refine List.Nodup.map ?_ (List.nodup_finRange M)
-  intro j₁ j₂ heq
-  exact hinjPk (eq_of_heq (Sigma.mk.inj heq).2)
+  exact (List.nodup_finRange M).map fun _ _ e => hinjPk (eq_of_heq (Sigma.mk.inj e).2)
 
 /-- `setupPubPkLog` satisfies `PubPkhSynced` whenever `j ↦ (pubKeys j).2` is injective. -/
 theorem setupPubPkLog_pubPkhSynced {T : XiphosTypes} {M : ℕ} (pubKeys : Fin M → T.Div × T.Pk)
@@ -1988,36 +1519,33 @@ theorem setupPubPkLog_pubPkhSynced {T : XiphosTypes} {M : ℕ} (pubKeys : Fin M 
   dlookup_of_mem_nodup (setupPubPkLog_nodupKeys pubKeys pubPkh hinjPk)
     (List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩)
 
-/-- `setupPubPkLog` contains exactly `M` entries for `H_pk` and `0` entries for every other oracle. -/
+/-- `setupPubPkLog` contains `M` entries for `H_pk` and `0` entries for every other oracle. -/
 theorem setupPubPkLog_count {T : XiphosTypes} {M : ℕ} (pubKeys : Fin M → T.Div × T.Pk)
     (pubPkh : Fin M → T.PkHash) (i : XiphosOracleId) :
     (setupPubPkLog pubKeys pubPkh).count i = if i = .H_pk then M else 0 := by
   simp only [OracleSpec.Log.count, setupPubPkLog, List.countP_map, Function.comp_def]
-  cases i with
-  | H_pk => simp
-  | H_div | H_ct | H_ss | H_fb | H_FO | H_KDF => simp
+  cases i <;> simp
 
-/-- **Game 1 → Game 2 hop bound (`game12_hop_prob_le`).** For any adaptive `CcaAdversary` with
-query budget `(qRO, qD)` (receiving classical `ivk_c` explicitly!), any `M` distinct published
-public keys with distinct hashes `pubPkh`, and any distinguishing event `E`, replacing real
-`O_Dec^{U12}` (`compileCcaGame1`, which uses `s`) with the secret-free simulator
-(`compileCcaGame2`, which takes zero access to `s`) changes the probability of `E` by at most:
-`qRO .H_div / |Seed| + qRO .H_FO * δ_DFR + qD * (ε_aead + (qRO .H_KDF + qD) / |SharedSecret| + (M + qRO .H_pk) / |Seed| + qRO .H_FO / |PkHash| + γ)`. -/
-theorem game12_hop_prob_le {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
-    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
-    (hinjPk : Function.Injective fun j => (pubKeys j).2)
-    (hinjPkh : Function.Injective pubPkh)
-    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T)
-    {δ_DFR γ ε_aead : ℝ≥0∞}
-    (hDFR : ∀ (j : Fin M) (m : T.Msg),
-      (uniform T.FoRand).toOuterMeasure
-        {r | alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤ δ_DFR)
-    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
-      (uniform T.FoRand).toOuterMeasure {r | alg.pkeEncrypt r pk m' = ct} ≤ γ)
-    (hAead : ∀ (c : T.AeadCt),
-      (uniform T.AeadKey).toOuterMeasure {k | (alg.aeadDecrypt k c).isSome} ≤ ε_aead)
-    {A : CcaAdversary T α} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
-    (hq : CcaQueryBound A qRO qD) (E : Set α) :
+section Hop
+variable {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
+  (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
+  (hinjPk : Function.Injective fun j => (pubKeys j).2) (hinjPkh : Function.Injective pubPkh)
+  (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) {δ_DFR γ ε_aead : ℝ≥0∞}
+  (hDFR : ∀ (j : Fin M) (m : T.Msg),
+    (uniform T.FoRand).toOuterMeasure
+      {r | alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤ δ_DFR)
+  (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+    (uniform T.FoRand).toOuterMeasure {r | alg.pkeEncrypt r pk m' = ct} ≤ γ)
+  (hAead : ∀ (c : T.AeadCt),
+    (uniform T.AeadKey).toOuterMeasure {k | (alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+  {A : CcaAdversary T α} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
+  (hq : CcaQueryBound A qRO qD) (E : Set α)
+include hinjPk hinjPkh hDFR hSpread hAead hq
+
+/-- **Game 1 → Game 2 hop bound (`game12_hop_prob_le`).** Replacing real `O_Dec^{U12}`
+(`compileCcaGame1`, using `s`) with the secret-free simulator (`compileCcaGame2`, zero access to
+`s`) changes the probability of any event `E` by at most the explicit ROM/DFR/spreadness/AEAD bound. -/
+theorem game12_hop_prob_le :
     let initLog := setupPubPkLog pubKeys pubPkh
     let bound : ℝ≥0∞ :=
       (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
@@ -2037,137 +1565,66 @@ theorem game12_hop_prob_le {T : XiphosTypes} {M : ℕ} {α : Type} (alg : Xiphos
         (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge A).runRandom initLog).toOuterMeasure
           {y | y.1 ∈ E} + bound := by
   intro initLog bound
-  have hnd : initLog.NodupKeys := setupPubPkLog_nodupKeys pubKeys pubPkh hinjPk
-  have hpk : PubPkhSynced pubKeys pubPkh initLog :=
-    setupPubPkLog_pubPkhSynced pubKeys pubPkh hinjPk
-  have hfo : FoLogSynced [] initLog :=
-    ⟨fun _ _ _ hm => (by cases hm),
-     fun m pkh r hl => by
-       have hmem := List.of_mem_dlookup hl
-       obtain ⟨j, -, heq⟩ := List.mem_map.mp hmem
-       cases heq⟩
+  have hnd := setupPubPkLog_nodupKeys pubKeys pubPkh hinjPk
+  have hpk := setupPubPkLog_pubPkhSynced pubKeys pubPkh hinjPk
+  have hfo : FoLogSynced [] initLog := by
+    constructor
+    · intro _ _ _ hm; cases hm
+    · intro _ _ _ hl; obtain ⟨_, -, e⟩ := List.mem_map.mp (List.of_mem_dlookup hl); cases e
   have hdfr0 : ¬ HasDfrHit alg s pubKeys pubPkh initLog := by
-    rintro ⟨j, m, r, hmem, -⟩
-    obtain ⟨j', -, heq⟩ := List.mem_map.mp hmem
-    cases heq
-  have hdiv0 (unpubSeed : T.Seed) : ¬ HasDivHit unpubSeed initLog := by
-    rintro ⟨d, hmem⟩
-    obtain ⟨⟨⟨i, x⟩, r⟩, hmem', heq⟩ := List.mem_map.mp hmem
-    obtain ⟨j', -, heq'⟩ := List.mem_map.mp hmem'
-    cases heq'
-    cases heq
-  have hcKDF : initLog.count .H_KDF = 0 := by
-    simpa using setupPubPkLog_count pubKeys pubPkh .H_KDF
-  have hcPk : initLog.count .H_pk = M := by
-    simpa using setupPubPkLog_count pubKeys pubPkh .H_pk
-  have hcFO : initLog.count .H_FO = 0 := by
-    simpa using setupPubPkLog_count pubKeys pubPkh .H_FO
-  have hcDiv : initLog.count .H_div = 0 := by
-    simpa using setupPubPkLog_count pubKeys pubPkh .H_div
-  -- Average the `HasDivHit unpubSeed` bad-event probability over uniform `unpubSeed`.
+    rintro ⟨_, _, _, hm, -⟩; obtain ⟨_, -, e⟩ := List.mem_map.mp hm; cases e
+  have hdiv0 (u : T.Seed) : ¬ HasDivHit u initLog := by
+    rintro ⟨_, hm⟩; obtain ⟨_, hm', e⟩ := List.mem_map.mp hm
+    obtain ⟨_, -, e'⟩ := List.mem_map.mp hm'; cases e'; cases e
+  have hcnt := setupPubPkLog_count pubKeys pubPkh
   let P2 := (compileCcaGame2 alg pubKeys pubPkh ivkC challenge A []).runRandom initLog
-  have hdivAvg : ∑' unpubSeed, (uniform T.Seed) unpubSeed *
-      P2.toOuterMeasure {y | HasDivHit unpubSeed y.2} ≤
+  have hdivAvg : ∑' u, (uniform T.Seed) u * P2.toOuterMeasure {y | HasDivHit u y.2} ≤
       (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed := by
-    calc ∑' unpubSeed, (uniform T.Seed) unpubSeed * P2.toOuterMeasure {y | HasDivHit unpubSeed y.2}
-        = ∑' unpubSeed, ∑' y, (uniform T.Seed) unpubSeed *
-            {y | HasDivHit unpubSeed y.2}.indicator P2 y := by
-          refine tsum_congr fun unpubSeed => ?_
-          rw [PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
+    calc ∑' u, (uniform T.Seed) u * P2.toOuterMeasure {y | HasDivHit u y.2}
+        = ∑' u, ∑' y, (uniform T.Seed) u * {y | HasDivHit u y.2}.indicator P2 y :=
+          tsum_congr fun _ => by rw [PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
       _ = ∑' y, P2 y * (uniform T.Seed).toOuterMeasure {ms | HasDivHit ms y.2} := by
-          rw [ENNReal.tsum_comm]
-          refine tsum_congr fun y => ?_
+          rw [ENNReal.tsum_comm]; refine tsum_congr fun y => ?_
           rw [PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
-          refine tsum_congr fun ms => ?_
-          by_cases h : HasDivHit ms y.2
-          · rw [Set.indicator_of_mem (show y ∈ {y | HasDivHit ms y.2} from h),
-              Set.indicator_of_mem (show ms ∈ {ms | HasDivHit ms y.2} from h), mul_comm]
-          · rw [Set.indicator_of_notMem (show y ∉ {y | HasDivHit ms y.2} from h),
-              Set.indicator_of_notMem (show ms ∉ {ms | HasDivHit ms y.2} from h),
-              mul_zero, mul_zero]
-      _ ≤ ∑' y, P2 y * ((qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed) := by
-          refine ENNReal.tsum_le_tsum fun y => ?_
-          by_cases hy : y ∈ P2.support
-          · have hcnt : y.2.count .H_div ≤ qRO .H_div := by
-              have hle := compileCcaGame2_div_count_le alg pubKeys pubPkh ivkC challenge hq hy
-              omega
-            have hcard : (uniform T.Seed).toOuterMeasure {ms | HasDivHit ms y.2} ≤
-                (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed := by
-              rw [uniform_apply_set]
-              gcongr
-              exact_mod_cast (ncard_divSeeds_le y.2).trans hcnt
-            gcongr
-          · have hz : P2 y = 0 := by simpa [PMF.mem_support_iff] using hy
-            simp [hz]
-      _ = (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed := by
-          rw [ENNReal.tsum_mul_right, P2.tsum_coe, one_mul]
-  have hstep (unpubSeed : T.Seed) := game12_fixed_seed_ind alg s pubKeys pubPkh hinjPkh unpubSeed
+          exact tsum_congr fun ms => by by_cases h : HasDivHit ms y.2 <;> simp [Set.indicator, h, mul_comm]
+      _ ≤ ∑' y, P2 y * ((qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed) :=
+          ENNReal.tsum_le_tsum fun y => by
+            by_cases hy : y ∈ P2.support
+            · have hle := compileCcaGame2_div_count_le alg pubKeys pubPkh ivkC challenge hq hy
+              have h0 : initLog.count .H_div = 0 := by simpa using hcnt .H_div
+              exact mul_le_mul_right (by rw [uniform_apply_set]; gcongr; exact_mod_cast (ncard_divSeeds_le y.2).trans (by omega)) _
+            · simp [show P2 y = 0 by simpa [PMF.mem_support_iff] using hy]
+      _ = _ := pmf_tsum_mul_const _ _
+  have hstep (u : T.Seed) := game12_fixed_seed_aux alg s pubKeys pubPkh hinjPkh u
     ivkC challenge hDFR hSpread hAead (bKDF := qRO .H_KDF + qD) (bPk := M + qRO .H_pk)
-    (bFO := qRO .H_FO) hq hnd hfo hpk hdfr0 (hdiv0 unpubSeed)
-    (by omega) (by omega) (by omega) E
-  let tail : ℝ≥0∞ := (qRO .H_FO : ℝ≥0∞) * δ_DFR +
-    (qD : ℝ≥0∞) * (ε_aead + ((qRO .H_KDF + qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
-      ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
-      (qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)
+    (bFO := qRO .H_FO) hq ⟨hnd, hfo, hpk, hdfr0, hdiv0 u⟩
+    (by have := hcnt .H_KDF; simp at this; omega) (by have := hcnt .H_pk; simp at this; omega)
+    (by have := hcnt .H_FO; simp at this; omega) E
   have hconst : ((uniform T.Seed).bind fun _ => P2) = P2 := by
-    ext x; rw [PMF.bind_apply, ENNReal.tsum_mul_right, (uniform T.Seed).tsum_coe, one_mul]
+    ext x; rw [PMF.bind_apply, pmf_tsum_mul_const]
   have havg (f g : T.Seed → PMF (α × (xiphosOracleSpec T).Log))
+      (tail : ℝ≥0∞) (htail : bound = (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed + tail)
       (hf : ∀ u, (f u).toOuterMeasure {y | y.1 ∈ E} ≤ (g u).toOuterMeasure {y | y.1 ∈ E} +
         P2.toOuterMeasure {y | HasDivHit u y.2} + tail) :
       ((uniform T.Seed).bind f).toOuterMeasure {y | y.1 ∈ E} ≤
-        ((uniform T.Seed).bind g).toOuterMeasure {y | y.1 ∈ E} + bound :=
-    calc ((uniform T.Seed).bind f).toOuterMeasure {y | y.1 ∈ E}
-        = ∑' u, (uniform T.Seed) u * (f u).toOuterMeasure {y | y.1 ∈ E} :=
-          PMF.toOuterMeasure_bind_apply ..
-      _ ≤ ∑' u, (uniform T.Seed) u * ((g u).toOuterMeasure {y | y.1 ∈ E} +
+        ((uniform T.Seed).bind g).toOuterMeasure {y | y.1 ∈ E} + bound := by
+    rw [PMF.toOuterMeasure_bind_apply]
+    calc ∑' u, (uniform T.Seed) u * (f u).toOuterMeasure {y | y.1 ∈ E}
+        ≤ ∑' u, (uniform T.Seed) u * ((g u).toOuterMeasure {y | y.1 ∈ E} +
             P2.toOuterMeasure {y | HasDivHit u y.2} + tail) :=
           ENNReal.tsum_le_tsum fun u => mul_le_mul_right (hf u) _
       _ = ((uniform T.Seed).bind g).toOuterMeasure {y | y.1 ∈ E} +
-            (∑' u, (uniform T.Seed) u * P2.toOuterMeasure {y | HasDivHit u y.2}) + tail := by
+            (tail + ∑' u, (uniform T.Seed) u * P2.toOuterMeasure {y | HasDivHit u y.2}) := by
           simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, PMF.toOuterMeasure_bind_apply]
-      _ ≤ ((uniform T.Seed).bind g).toOuterMeasure {y | y.1 ∈ E} + bound := by
-          calc _ = ((uniform T.Seed).bind g).toOuterMeasure {y | y.1 ∈ E} +
-                (tail + ∑' u, (uniform T.Seed) u * P2.toOuterMeasure {y | HasDivHit u y.2}) := by
-                ac_rfl
-            _ ≤ ((uniform T.Seed).bind g).toOuterMeasure {y | y.1 ∈ E} +
-                (tail + (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed) := by gcongr
-            _ = ((uniform T.Seed).bind g).toOuterMeasure {y | y.1 ∈ E} + bound := by
-                dsimp only [bound, tail]; ac_rfl
-  exact ⟨by
-      have h1 := havg
-        (fun u => (compileCcaGame1 alg s pubKeys u ivkC challenge A).runRandom initLog)
-        (fun _ => P2) (fun u => by simpa only [tail, add_assoc] using (hstep u).1)
-      simpa only [hconst] using h1,
-    by
-      have h2 := havg
-        (fun _ => P2)
-        (fun u => (compileCcaGame1 alg s pubKeys u ivkC challenge A).runRandom initLog)
-        (fun u => by simpa only [tail, add_assoc] using (hstep u).2)
-      simpa only [hconst] using h2⟩
+          ac_rfl
+      _ ≤ _ := (add_le_add_right (add_le_add_right hdivAvg _) _).trans_eq (by rw [htail]; ac_rfl)
+  exact ⟨by simpa only [hconst] using havg _ (fun _ => P2) _ (by dsimp only [bound]; ac_rfl) fun u => (hstep u).1,
+    by simpa only [hconst] using havg (fun _ => P2) _ _ (by dsimp only [bound]; ac_rfl) fun u => (hstep u).2⟩
 
-/-- **Theorem 1 (Berik U-12 Zero-`s` Leakage).** Let `A` be any adaptive IND-CCA2 + U-12 adversary
-with query budget `(qRO, qD)` that receives the classical incoming viewing key `ivk_c` explicitly
-(modeling full post-quantum ECDLP compromise) and observes the full 3-outcome U-12 oracle
-`O_Dec^{U12}` (`botStage1 | botStage2 | note`). Then the entire `O_Dec^{U12}` oracle — including
-every `botStage2` vs `note` distinction — is simulated by `compileCcaGame2` using **zero access to
-the Xiphos secret vector `s`**, with distinguishing advantage bounded by the Game 1 → Game 2 bound
-of `game12_hop_prob_le` (baseline Kopis honest DFR `qRO .H_FO * δ_DFR` plus negligible ROM,
-spreadness, and AEAD integrity terms). -/
-theorem u12_zero_s_leakage_prob_le {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
-    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
-    (hinjPk : Function.Injective fun j => (pubKeys j).2)
-    (hinjPkh : Function.Injective pubPkh)
-    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T)
-    {δ_DFR γ ε_aead : ℝ≥0∞}
-    (hDFR : ∀ (j : Fin M) (m : T.Msg),
-      (uniform T.FoRand).toOuterMeasure
-        {r | alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤ δ_DFR)
-    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
-      (uniform T.FoRand).toOuterMeasure {r | alg.pkeEncrypt r pk m' = ct} ≤ γ)
-    (hAead : ∀ (c : T.AeadCt),
-      (uniform T.AeadKey).toOuterMeasure {k | (alg.aeadDecrypt k c).isSome} ≤ ε_aead)
-    {A : CcaAdversary T α} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
-    (hq : CcaQueryBound A qRO qD) (E : Set α) :
+/-- **Theorem 1 (Berik U-12 Zero-`s` Leakage).** Any adaptive IND-CCA2 + U-12 adversary with budget
+`(qRO, qD)` holding `ivk_c` cannot distinguish real `O_Dec^{U12}` (`compileCcaGame1`) from the
+secret-free simulator (`compileCcaGame2`, zero access to `s`) beyond `game12_hop_prob_le`'s bound. -/
+theorem u12_zero_s_leakage_prob_le :
     let initLog := setupPubPkLog pubKeys pubPkh
     let bound : ℝ≥0∞ :=
       (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
@@ -2187,5 +1644,7 @@ theorem u12_zero_s_leakage_prob_le {T : XiphosTypes} {M : ℕ} {α : Type} (alg 
         (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge A).runRandom initLog).toOuterMeasure
           {y | y.1 ∈ E} + bound :=
   game12_hop_prob_le alg s pubKeys pubPkh hinjPk hinjPkh ivkC challenge hDFR hSpread hAead hq E
+
+end Hop
 
 end Xiphos.Security

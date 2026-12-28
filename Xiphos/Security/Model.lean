@@ -8,27 +8,9 @@ public import Xiphos.Oracle.Random
 /-!
 # Security model for diversified Xiphos and Berik U-12 decryption
 
-This module defines the random-oracle interface, abstract cryptographic algorithms, game states,
-and the `O_Dec^{U12}` decryption oracle for the `M`-diversifier IND-CCA2 + U-12 security analysis
-of Xiphos (`docs/draft-str4d-xiphos.md` and `ref/xiphos-zcash-prototype/FINDINGS.md`, U-12).
-
-## What is here
-
-* `XiphosOracleId` and `xiphosOracleSpec`: the seven domain-separated random oracles
-  (`H_div`, `H_ct`, `H_ss`, `H_fb`, `H_pk`, `H_FO`, `H_KDF`) indexed over `XiphosOracleId`,
-  together with `DecidableEq`, `Fintype`, and `Nonempty` instances required by
-  `Xiphos.Oracle.MultiOracleComp.runRandom`.
-* `XiphosTypes` and `XiphosAlg`: finite type parameters and deterministic cryptographic primitives
-  (public-key derivation, Kopis PKE encryption/decryption, classical key agreement, AEAD, and
-  U-12 Stage-2 note validation).
-* `U12Outcome`, `DecapQuery`, `PublicView`, `Game0State`, and `Game1State`: the 3-outcome U-12
-  observable (`botStage1 | botStage2 | note`), the challenge tuple `(epk*, C_enc*, ct_X*)`, and the
-  adversary's public view — which explicitly includes the classical incoming viewing key `ivk_c`
-  to model post-quantum ECDLP compromise where classical key agreement provides zero secrecy.
-* `decapU12With`, `decapU12Oracle`, `decapU12Comp`, and `decapU12Game0Comp`: the `O_Dec^{U12}`
-  decryption oracle both on fixed tables and as an explicit `MultiOracleComp`.
-* `CcaAdversary` and `CcaQueryBound`: adaptive adversaries making interleaved random-oracle and
-  `O_Dec^{U12}` decryption queries under explicit per-oracle and decryption query budgets.
+Random-oracle interface, abstract cryptographic primitives, game states, and the `O_Dec^{U12}`
+decryption oracle for the `M`-diversifier IND-CCA2 + U-12 security analysis of Xiphos.
+`PublicView` explicitly exposes `ivk_c` to model post-quantum ECDLP compromise.
 -/
 
 namespace Xiphos.Security
@@ -59,15 +41,9 @@ instance : Fintype XiphosOracleId where
   elems := { .H_div, .H_ct, .H_ss, .H_fb, .H_pk, .H_FO, .H_KDF }
   complete := fun x => by cases x <;> simp
 
-/-- `XiphosOracleId` has exactly seven domain-separated oracles. -/
-theorem XiphosOracleId.card_eq : Fintype.card XiphosOracleId = 7 := by
-  decide
-
 /-! ## Finite type bundle and oracle specification -/
 
-/-- Finite type parameters for a Xiphos + hybrid note encryption instantiation, bundled with the
-decidability, finiteness, and nonemptiness instances needed by computable reductions and random
-oracle probability bounds. -/
+/-- Finite type parameters for a Xiphos + hybrid note encryption instantiation. -/
 structure XiphosTypes where
   /-- Seed space (`mat_seed`, `z`, `rho_d`, `dummy_mat_seed`, 32 bytes in Xiphos). -/
   Seed : Type
@@ -133,9 +109,7 @@ structure XiphosTypes where
   nonemptyAeadKey : Nonempty AeadKey
 
 section TypeInstances
-
 variable {T : XiphosTypes}
-
 instance : DecidableEq T.Seed := T.decEqSeed
 instance : DecidableEq T.Div := T.decEqDiv
 instance : DecidableEq T.Msg := T.decEqMsg
@@ -150,7 +124,6 @@ instance : DecidableEq T.Epk := T.decEqEpk
 instance : DecidableEq T.AeadKey := T.decEqAeadKey
 instance : DecidableEq T.AeadCt := T.decEqAeadCt
 instance : DecidableEq T.Note := T.decEqNote
-
 instance : Fintype T.Seed := T.fintypeSeed
 instance : Fintype T.Msg := T.fintypeMsg
 instance : Fintype T.CtHash := T.fintypeCtHash
@@ -158,7 +131,6 @@ instance : Fintype T.PkHash := T.fintypePkHash
 instance : Fintype T.SharedSecret := T.fintypeSharedSecret
 instance : Fintype T.FoRand := T.fintypeFoRand
 instance : Fintype T.AeadKey := T.fintypeAeadKey
-
 instance : Nonempty T.Seed := T.nonemptySeed
 instance : Nonempty T.Msg := T.nonemptyMsg
 instance : Nonempty T.CtHash := T.nonemptyCtHash
@@ -166,7 +138,6 @@ instance : Nonempty T.PkHash := T.nonemptyPkHash
 instance : Nonempty T.SharedSecret := T.nonemptySharedSecret
 instance : Nonempty T.FoRand := T.nonemptyFoRand
 instance : Nonempty T.AeadKey := T.nonemptyAeadKey
-
 end TypeInstances
 
 /-- The indexed random-oracle specification for Xiphos and hybrid Zcash note encryption. -/
@@ -284,13 +255,11 @@ structure DecapQuery (T : XiphosTypes) where
   /-- Xiphos KEM ciphertext `ct_X`. -/
   ctX : T.Ct
 
-instance (T : XiphosTypes) : DecidableEq (DecapQuery T) := fun a b =>
-  match a, b with
-  | ⟨e₁, c₁, x₁⟩, ⟨e₂, c₂, x₂⟩ =>
+instance (T : XiphosTypes) : DecidableEq (DecapQuery T) :=
+  fun ⟨e₁, c₁, x₁⟩ ⟨e₂, c₂, x₂⟩ =>
     if h1 : e₁ = e₂ then
       if h2 : c₁ = c₂ then
-        if h3 : x₁ = x₂ then
-          isTrue (by subst h1; subst h2; subst h3; rfl)
+        if h3 : x₁ = x₂ then isTrue (by subst h1 h2 h3; rfl)
         else isFalse fun h => h3 (by cases h; rfl)
       else isFalse fun h => h2 (by cases h; rfl)
     else isFalse fun h => h1 (by cases h; rfl)
@@ -404,8 +373,7 @@ def decapU12Oracle {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T) : U12Outcome T.Note :=
   if q = challenge then .botStage1 else decapU12With alg s rhoOf ivkC O q
 
-/-- Game 1 `O_Dec^{U12}` decryption computation as a `MultiOracleComp`, making explicit queries to
-`H_ct`, `H_ss`, `H_KDF`, and (upon Stage-1 AEAD success) `H_pk` and `H_FO`. -/
+/-- Game 1 `O_Dec^{U12}` decryption computation as a `MultiOracleComp`. -/
 def decapU12Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     (rhoIndep : T.Div → T.Seed) (ivkC : T.ClassicalIvk) (q : DecapQuery T) :
     MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note) :=
@@ -429,24 +397,8 @@ def decapU12Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     else
       .pure .botStage1
 
-/-- Running `decapU12Comp` against fixed oracle tables `O` equals `decapU12With`. -/
-theorem decapU12Comp_runTables {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
-    (rhoIndep : T.Div → T.Seed) (ivkC : T.ClassicalIvk) (q : DecapQuery T)
-    (O : (xiphosOracleSpec T).Tables) :
-    (decapU12Comp alg s rhoIndep ivkC q).runTables O =
-      decapU12With alg s rhoIndep ivkC O q := by
-  simp only [decapU12Comp, decapU12With, MultiOracleComp.runTables]
-  cases alg.aeadDecrypt (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk,
-      O .H_ss (alg.pkeDecrypt s q.ctX, O .H_ct q.ctX))) q.aeadCt with
-  | none => rfl
-  | some pt =>
-    simp only [MultiOracleComp.runTables]
-    split_ifs <;> [cases alg.checkNote ivkC q.epk pt <;> rfl; rfl]
-
-/-- Full Game 0 `O_Dec^{U12}` computation as a `MultiOracleComp`, mirroring the constant-time
-fallback structure of `XiphosDecap` (`docs/draft-str4d-xiphos.md`): `H_fb(z, cth)`, `H_div`,
-`H_pk`, and `H_FO` are always queried on both AEAD success and failure paths, while AEAD failure
-always outputs `botStage1`. -/
+/-- Full Game 0 `O_Dec^{U12}` computation as a `MultiOracleComp`, mirroring constant-time fallback
+queries to `H_fb`, `H_div`, `H_pk`, and `H_FO` on both AEAD success and failure paths. -/
 def decapU12Game0Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     (matSeed z : T.Seed) (ivkC : T.ClassicalIvk) (q : DecapQuery T) :
     MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note) :=
@@ -474,21 +426,6 @@ def decapU12Game0Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
       | some n => .pure (.note n)
     else
       .pure .botStage1
-
-/-- Running `decapU12Game0Comp` against fixed oracle tables `O` equals `decapU12With` with
-`rhoOf := fun d => O .H_div (matSeed, d)`. -/
-theorem decapU12Game0Comp_runTables {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
-    (matSeed z : T.Seed) (ivkC : T.ClassicalIvk) (q : DecapQuery T)
-    (O : (xiphosOracleSpec T).Tables) :
-    (decapU12Game0Comp alg s matSeed z ivkC q).runTables O =
-      decapU12With alg s (fun d => O .H_div (matSeed, d)) ivkC O q := by
-  simp only [decapU12Game0Comp, decapU12With, MultiOracleComp.runTables]
-  cases alg.aeadDecrypt (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk,
-      O .H_ss (alg.pkeDecrypt s q.ctX, O .H_ct q.ctX))) q.aeadCt with
-  | none => rfl
-  | some pt =>
-    dsimp only
-    split_ifs <;> [cases alg.checkNote ivkC q.epk pt <;> rfl; rfl]
 
 /-! ## Adaptive IND-CCA2 + U-12 adversaries -/
 
@@ -519,8 +456,7 @@ inductive CcaQueryBound {T : XiphosTypes} {α : Type} :
       (h : ∀ out, CcaQueryBound (k out) qRO qD) :
       CcaQueryBound (.decQuery q k) qRO (qD + 1)
 
-/-- Monotonicity of `CcaQueryBound`: an adversary within budget `(qRO, qD)` is within any larger
-budget `(qRO', qD')`. -/
+/-- Monotonicity of `CcaQueryBound` with respect to larger oracle and decryption budgets. -/
 theorem CcaQueryBound.mono {T : XiphosTypes} {α : Type} {A : CcaAdversary T α}
     {qRO qRO' : XiphosOracleId → ℕ} {qD qD' : ℕ}
     (h : CcaQueryBound A qRO qD) (hRO : ∀ j, qRO j ≤ qRO' j) (hD : qD ≤ qD') :
@@ -528,21 +464,16 @@ theorem CcaQueryBound.mono {T : XiphosTypes} {α : Type} {A : CcaAdversary T α}
   induction h generalizing qRO' qD' with
   | pure a _ _ => exact .pure a qRO' qD'
   | @roQuery i t k qRO qD _ ih =>
-    have hi := hRO i
-    rw [Function.update_self] at hi
-    have hrest (j : XiphosOracleId) : qRO j ≤ Function.update qRO' i (qRO' i - 1) j := by
-      rcases eq_or_ne j i with rfl | hj
-      · rw [Function.update_self]; omega
-      · have hj' := hRO j
-        rw [Function.update_of_ne hj] at hj'
-        rwa [Function.update_of_ne hj]
-    have hstep := CcaQueryBound.roQuery (t := t) fun r => ih r hrest hD
-    rwa [Function.update_self, Function.update_idem, Nat.sub_add_cancel (by omega),
-      Function.update_eq_self] at hstep
+    have hi := hRO i; simp only [Function.update_self] at hi
+    have hstep := CcaQueryBound.roQuery (t := t) (qRO := Function.update qRO' i (qRO' i - 1))
+      fun r => ih r (fun j => by
+        by_cases hj : j = i
+        · subst hj; simp; omega
+        · simpa [hj] using hRO j) hD
+    simpa [Nat.sub_add_cancel (by omega : 1 ≤ qRO' i)] using hstep
   | @decQuery q k qRO qD _ ih =>
-    have hstep := CcaQueryBound.decQuery (q := q) fun out =>
-      ih out hRO (show qD ≤ qD' - 1 by omega)
-    rwa [Nat.sub_add_cancel (by omega)] at hstep
+    simpa [Nat.sub_add_cancel (by omega : 1 ≤ qD')] using
+      CcaQueryBound.decQuery (q := q) (qD := qD' - 1) fun out => ih out hRO (by omega)
 
 /-! ## Shared `PMF`, query-log, and `runRandom` coupling lemmas -/
 
@@ -552,23 +483,10 @@ open scoped ENNReal
 
 universe u
 
-/-- Pointwise evaluation of `Xiphos.Oracle.uniform` on a finite nonempty type. -/
-theorem uniform_apply' {α : Type*} [Fintype α] [Nonempty α] (a : α) :
-    uniform α a = (Fintype.card α : ℝ≥0∞)⁻¹ := by
-  simp [uniform]
-
 /-- Mapping a function over `PMF.pure`. -/
 theorem pmf_map_pure {α β : Type*} (f : α → β) (a : α) :
     (PMF.pure a).map f = PMF.pure (f a) := by
   simp [PMF.map, PMF.pure_bind]
-
-/-- Mapping a constant function over any `PMF` produces `PMF.pure`. -/
-theorem pmf_map_const {α β : Type*} (μ : PMF α) (c : β) : μ.map (fun _ => c) = PMF.pure c := by
-  ext y
-  rw [PMF.map_apply, PMF.pure_apply]
-  by_cases hy : y = c
-  · subst hy; simp [μ.tsum_coe]
-  · simp [hy]
 
 /-- Expectation of a constant `c` under any `PMF` equals `c`. -/
 theorem pmf_tsum_mul_const {α : Type*} (μ : PMF α) (c : ℝ≥0∞) : ∑' a, μ a * c = c := by
@@ -588,9 +506,8 @@ theorem pmf_toOuterMeasure_fst_eq {α β : Type*} (p : PMF (α × β)) (E : Set 
 /-- Outer measure of `{a | f a = true}` equals `(P.map f) true`. -/
 theorem pmf_toOuterMeasure_eq_map_true {γ : Type*} (P : PMF γ) (f : γ → Bool) :
     P.toOuterMeasure {a | f a = true} = (P.map f) true := by
-  have hmap := PMF.toOuterMeasure_map_apply f P ({true} : Set Bool)
-  have hsing : (P.map f).toOuterMeasure ({true} : Set Bool) = (P.map f) true := by simp
-  exact hmap.symm.trans hsing
+  change P.toOuterMeasure (f ⁻¹' {true}) = (P.map f) true
+  simpa using (PMF.toOuterMeasure_map_apply f P ({true} : Set Bool)).symm
 
 /-- Union bound on `PMF.toOuterMeasure` for two events. -/
 theorem pmf_toOuterMeasure_union_le {α : Type*} (P : PMF α) (S U : Set α) :
@@ -605,15 +522,12 @@ theorem uniform_bind_split_le {α β : Type*} [Fintype α] [Nonempty α]
     ((uniform α).bind f).toOuterMeasure E ≤ ε_bad + ε_good := by
   rw [PMF.toOuterMeasure_bind_apply]
   calc ∑' a, (uniform α) a * (f a).toOuterMeasure E
-      ≤ ∑' a, (B.indicator (uniform α) a + (uniform α) a * ε_good) := by
-        refine ENNReal.tsum_le_tsum fun a => ?_
-        by_cases ha : a ∈ B
-        · rw [Set.indicator_of_mem ha]
-          refine le_add_right ?_
-          simpa using mul_le_mul_right (pmf_toOuterMeasure_le_one (f a) E) ((uniform α) a)
-        · rw [Set.indicator_of_notMem ha, zero_add]
-          gcongr
-          exact hgood a ha
+      ≤ ∑' a, (B.indicator (uniform α) a + (uniform α) a * ε_good) :=
+        ENNReal.tsum_le_tsum fun a => by
+          by_cases ha : a ∈ B
+          · rw [Set.indicator_of_mem ha]
+            exact le_add_right (by simpa using mul_le_mul_right (pmf_toOuterMeasure_le_one (f a) E) ((uniform α) a))
+          · rw [Set.indicator_of_notMem ha, zero_add]; exact mul_le_mul_right (hgood a ha) _
     _ = (uniform α).toOuterMeasure B + ε_good := by
         rw [ENNReal.tsum_add, ← PMF.toOuterMeasure_apply, pmf_tsum_mul_const]
     _ ≤ ε_bad + ε_good := by gcongr
@@ -633,36 +547,36 @@ theorem dlookup_of_mem_nodup {log : spec.Log} (hnodup : log.NodupKeys)
   Option.mem_def.mp (List.mem_dlookup hnodup hmem)
 
 omit [∀ i, DecidableEq (spec.domain i)] in
-/-- Generic query-log cardinality bound: for any oracle `i` and projection `f : spec.domain i → β`,
-at most `log.count i` distinct `β`-values appear among queries to `i` in `log`. -/
+/-- At most `log.count i` distinct `β`-values appear under `f` among queries to oracle `i`. -/
 theorem ncard_log_proj_le {β : Type*} (log : spec.Log) (i : ι) (f : spec.domain i → β) :
     {b : β | ∃ t : spec.domain i, ⟨i, t⟩ ∈ log.keys ∧ f t = b}.ncard ≤ log.count i := by
-  suffices h : {b : β | ∃ t : spec.domain i, ⟨i, t⟩ ∈ log.keys ∧ f t = b}.Finite ∧
-      {b : β | ∃ t : spec.domain i, ⟨i, t⟩ ∈ log.keys ∧ f t = b}.ncard ≤ log.count i from h.2
+  let S (l : spec.Log) : Set β := {b | ∃ t, ⟨i, t⟩ ∈ l.keys ∧ f t = b}
+  suffices h : (S log).Finite ∧ (S log).ncard ≤ log.count i from h.2
   induction log with
-  | nil => simp [OracleSpec.Log.count]
+  | nil => simp [S, OracleSpec.Log.count]
   | cons e log ih =>
     obtain ⟨⟨j, x⟩, r⟩ := e
-    obtain ⟨hfin, hle⟩ := ih
-    simp only [OracleSpec.Log.count, List.countP_cons, List.keys_cons, List.mem_cons]
+    simp only [OracleSpec.Log.count, List.countP_cons]
     by_cases hj : j = i
     · subst hj
+      have hsub : S (⟨⟨j, x⟩, r⟩ :: log) ⊆ insert (f x) (S log) := by
+        rintro b ⟨t, hm, hf⟩
+        rw [List.keys_cons, List.mem_cons] at hm
+        rcases hm with h | h
+        · cases h; exact hf ▸ Set.mem_insert _ _
+        · exact Set.mem_insert_of_mem _ ⟨t, h, hf⟩
       simp only [decide_true, ↓reduceIte]
-      have hsub : {b : β | ∃ t, ((⟨j, t⟩ : spec.Query) = ⟨j, x⟩ ∨ ⟨j, t⟩ ∈ log.keys) ∧ f t = b} ⊆
-          insert (f x) {b : β | ∃ t, ⟨j, t⟩ ∈ log.keys ∧ f t = b} := by
-        rintro b ⟨t, h | hm, hf⟩
-        · cases h; subst hf; exact Set.mem_insert _ _
-        · exact Set.mem_insert_of_mem _ ⟨t, hm, hf⟩
-      refine ⟨(hfin.insert (f x)).subset hsub, ?_⟩
-      exact (Set.ncard_le_ncard hsub (hfin.insert (f x))).trans
-        ((Set.ncard_insert_le _ _).trans (Nat.add_le_add_right hle 1))
-    · simp only [hj, decide_false, Bool.false_eq_true, ↓reduceIte, add_zero]
-      have hsub : {b : β | ∃ t, ((⟨i, t⟩ : spec.Query) = ⟨j, x⟩ ∨ ⟨i, t⟩ ∈ log.keys) ∧ f t = b} ⊆
-          {b : β | ∃ t, ⟨i, t⟩ ∈ log.keys ∧ f t = b} := by
-        rintro b ⟨t, h | hm, hf⟩
+      exact ⟨(ih.1.insert _).subset hsub,
+        (Set.ncard_le_ncard hsub (ih.1.insert _)).trans
+          ((Set.ncard_insert_le _ _).trans (Nat.add_le_add_right ih.2 1))⟩
+    · have hsub : S (⟨⟨j, x⟩, r⟩ :: log) ⊆ S log := by
+        rintro b ⟨t, hm, hf⟩
+        rw [List.keys_cons, List.mem_cons] at hm
+        rcases hm with h | h
         · cases h; exact absurd rfl hj
-        · exact ⟨t, hm, hf⟩
-      exact ⟨hfin.subset hsub, (Set.ncard_le_ncard hsub hfin).trans hle⟩
+        · exact ⟨t, h, hf⟩
+      simp only [hj, decide_false, Bool.false_eq_true, ↓reduceIte, add_zero]
+      exact ⟨ih.1.subset hsub, (Set.ncard_le_ncard hsub ih.1).trans ih.2⟩
 
 variable [∀ i, Fintype (spec.range i)] [∀ i, Nonempty (spec.range i)]
 
@@ -751,42 +665,36 @@ theorem runRandom_fst_congr {α : Type u} (A : MultiOracleComp spec α) {log₁ 
       · subst hx; simp
       · rw [dlookup_cons_ne' hx, dlookup_cons_ne' hx, h x]
 
-/-- **Eager/lazy sampling invariance of `runRandom`.** Pre-sampling a fresh unqueried oracle entry
-`(x, r)` with `r ← uniform` into `log` does not change the output distribution of `A.runRandom`. -/
+/-- **Eager/lazy sampling invariance of `runRandom`.** Pre-sampling a fresh unqueried entry
+`(x, r)` with `r ← uniform` into `log` preserves the output distribution of `A.runRandom`. -/
 theorem runRandom_fst_bind_fresh_eq {α : Type u} (A : MultiOracleComp spec α)
     {log : spec.Log} {x : spec.Query} (hnone : log.dlookup x = none) :
     ((uniform (spec.range x.1)).bind fun r => (A.runRandom (⟨x, r⟩ :: log)).map Prod.fst) =
       (A.runRandom log).map Prod.fst := by
   induction A generalizing log with
-  | pure a =>
-    simp only [MultiOracleComp.runRandom, pmf_map_pure]
-    exact PMF.bind_const _ _
+  | pure a => simp [MultiOracleComp.runRandom, pmf_map_pure]
   | query i t k ih =>
     by_cases hxt : (⟨i, t⟩ : spec.Query) = x
-    · subst hxt; simp only [MultiOracleComp.runRandom, hnone, List.dlookup_cons_eq, PMF.map_bind]
-    · simp only [MultiOracleComp.runRandom]
-      simp_rw [dlookup_cons_ne' hxt]
+    · subst hxt; simp [MultiOracleComp.runRandom, hnone, PMF.map_bind]
+    · simp only [MultiOracleComp.runRandom]; simp_rw [dlookup_cons_ne' hxt]
       cases hlook : log.dlookup ⟨i, t⟩ with
       | some r' => exact ih r' hnone
       | none =>
         simp only [PMF.map_bind]
         have hswap (r : spec.range x.1) (r' : spec.range i) :
             ((k r').runRandom (⟨⟨i, t⟩, r'⟩ :: ⟨x, r⟩ :: log)).map Prod.fst =
-              ((k r').runRandom (⟨x, r⟩ :: ⟨⟨i, t⟩, r'⟩ :: log)).map Prod.fst := by
-          refine runRandom_fst_congr (k r') fun y => ?_
-          by_cases hy1 : y = ⟨i, t⟩
-          · subst hy1; rw [List.dlookup_cons_eq, dlookup_cons_ne' hxt, List.dlookup_cons_eq]
-          · by_cases hy2 : y = x
-            · subst hy2
-              rw [dlookup_cons_ne' (Ne.symm hxt), List.dlookup_cons_eq, List.dlookup_cons_eq]
-            · rw [dlookup_cons_ne' hy1, dlookup_cons_ne' hy2,
-                dlookup_cons_ne' hy2, dlookup_cons_ne' hy1]
-        simp_rw [hswap]
-        rw [PMF.bind_comm]
+              ((k r').runRandom (⟨x, r⟩ :: ⟨⟨i, t⟩, r'⟩ :: log)).map Prod.fst :=
+          runRandom_fst_congr (k r') fun y => by
+            by_cases hy1 : y = ⟨i, t⟩
+            · subst hy1; simp [dlookup_cons_ne' hxt]
+            · by_cases hy2 : y = x
+              · subst hy2; simp [dlookup_cons_ne' (Ne.symm hxt)]
+              · simp [dlookup_cons_ne' hy1, dlookup_cons_ne' hy2]
+        simp_rw [hswap]; rw [PMF.bind_comm]
         exact congrArg _ (funext fun r' => ih r' (by rw [dlookup_cons_ne' (Ne.symm hxt), hnone]))
 
-/-- Running a prefix computation `B` whose return value is ignored before `A` does not change the
-output distribution of `A` under `runRandom`. -/
+/-- Running a prefix computation `B` whose return value is ignored before `A` preserves `A`'s
+output distribution under `runRandom`. -/
 theorem runRandom_bind_const_fst_eq {α β : Type u} (B : MultiOracleComp spec β)
     (A : MultiOracleComp spec α) (log : spec.Log) :
     ((B >>= fun _ => A).runRandom log).map Prod.fst = (A.runRandom log).map Prod.fst := by
@@ -798,16 +706,14 @@ theorem runRandom_bind_const_fst_eq {α β : Type u} (B : MultiOracleComp spec �
     | some r => exact ih r log
     | none =>
       simp only [PMF.map_bind]
-      have hfun : (fun r => PMF.map Prod.fst (((k r).bind fun _ => A).runRandom
-            (⟨⟨i, t⟩, r⟩ :: log))) =
-          (fun r => PMF.map Prod.fst (A.runRandom (⟨⟨i, t⟩, r⟩ :: log))) :=
-        funext fun r => ih r _
-      rw [hfun]
-      exact runRandom_fst_bind_fresh_eq A hlook
+      change ((uniform (spec.range i)).bind fun r =>
+        (((k r).bind fun _ => A).runRandom (⟨⟨i, t⟩, r⟩ :: log)).map Prod.fst) = _
+      exact (congrArg ((uniform (spec.range i)).bind ·) (funext fun r => ih r _)).trans
+        (runRandom_fst_bind_fresh_eq A hlook)
 
 /-- **Sequential coupling lemma for `runRandom` (both directions).** Replacing prefix `B` with
-constant output `out₀` before running `K` changes the probability of any event `E` by at most
-`(B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀}`. -/
+constant output `out₀` before running `K` shifts any event probability by at most
+`Pr[B ≠ out₀]`. -/
 theorem runRandom_bind_diff_le {α β : Type u} (B : MultiOracleComp spec β) (out₀ : β)
     (K : β → MultiOracleComp spec α) (log : spec.Log) (E : Set α) :
     ((B >>= K).runRandom log).toOuterMeasure {z | z.1 ∈ E} ≤
@@ -819,44 +725,32 @@ theorem runRandom_bind_diff_le {α β : Type u} (B : MultiOracleComp spec β) (o
   have hconst : ((B >>= fun _ => K out₀).runRandom log).toOuterMeasure {z | z.1 ∈ E} =
       ((K out₀).runRandom log).toOuterMeasure {z | z.1 ∈ E} := by
     rw [pmf_toOuterMeasure_fst_eq, pmf_toOuterMeasure_fst_eq, runRandom_bind_const_fst_eq]
-  have hpair (f g : β × spec.Log → ℝ≥0∞)
-      (hfg : ∀ y, y.1 = out₀ → f y = g y) (hf1 : ∀ y, f y ≤ 1) :
-      ∀ y, f y ≤ g y + {y : β × spec.Log | y.1 ≠ out₀}.indicator (fun _ => (1 : ℝ≥0∞)) y := by
-    intro y
-    by_cases hy : y.1 = out₀
-    · rw [hfg y hy]; exact le_add_right le_rfl
-    · rw [Set.indicator_of_mem (show y ∈ {y : β × spec.Log | y.1 ≠ out₀} from hy)]
-      exact (hf1 y).trans le_add_self
-  have hind : ∑' y, (B.runRandom log) y *
-      {y : β × spec.Log | y.1 ≠ out₀}.indicator (fun _ => (1 : ℝ≥0∞)) y =
-      (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} := by
-    rw [PMF.toOuterMeasure_apply]
-    refine tsum_congr fun y => ?_
-    by_cases hy : y.1 ≠ out₀
-    · simp [Set.indicator_of_mem (show y ∈ {y : β × spec.Log | y.1 ≠ out₀} from hy)]
-    · simp [Set.indicator_of_notMem (show y ∉ {y : β × spec.Log | y.1 ≠ out₀} from hy)]
   have hdir (f g : β × spec.Log → ℝ≥0∞)
       (hfg : ∀ y, y.1 = out₀ → f y = g y) (hf1 : ∀ y, f y ≤ 1) :
       ∑' y, (B.runRandom log) y * f y ≤
         ∑' y, (B.runRandom log) y * g y + (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} := by
+    have hind : ∑' y, (B.runRandom log) y *
+        {y : β × spec.Log | y.1 ≠ out₀}.indicator (fun _ => (1 : ℝ≥0∞)) y =
+        (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} := by
+      rw [PMF.toOuterMeasure_apply]; exact tsum_congr fun y => by
+        by_cases hy : y.1 ≠ out₀ <;> simp [Set.indicator, hy]
     calc ∑' y, (B.runRandom log) y * f y
         ≤ ∑' y, (B.runRandom log) y *
             (g y + {y : β × spec.Log | y.1 ≠ out₀}.indicator (fun _ => (1 : ℝ≥0∞)) y) :=
-          ENNReal.tsum_le_tsum fun y => mul_le_mul_right (hpair f g hfg hf1 y) _
-      _ = ∑' y, (B.runRandom log) y * g y + (B.runRandom log).toOuterMeasure {y | y.1 ≠ out₀} := by
-          simp_rw [mul_add, ENNReal.tsum_add, hind]
-  constructor
-  · rw [runRandom_bind, PMF.toOuterMeasure_bind_apply, ← hconst, runRandom_bind,
-      PMF.toOuterMeasure_bind_apply]
-    exact hdir _ _ (fun y hy => by rw [hy]) (fun _ => pmf_toOuterMeasure_le_one _ _)
-  · rw [← hconst, runRandom_bind, PMF.toOuterMeasure_bind_apply, runRandom_bind,
-      PMF.toOuterMeasure_bind_apply]
-    exact hdir _ _ (fun y hy => by rw [hy]) (fun _ => pmf_toOuterMeasure_le_one _ _)
+          ENNReal.tsum_le_tsum fun y => mul_le_mul_right (by
+            by_cases hy : y.1 = out₀
+            · rw [hfg y hy]; exact le_add_right le_rfl
+            · rw [Set.indicator_of_mem (show y ∈ {y : β × spec.Log | y.1 ≠ out₀} from hy)]
+              exact (hf1 y).trans le_add_self) _
+      _ = _ := by simp_rw [mul_add, ENNReal.tsum_add, hind]
+  rw [← hconst, runRandom_bind, runRandom_bind, PMF.toOuterMeasure_bind_apply,
+    PMF.toOuterMeasure_bind_apply]
+  exact ⟨hdir _ _ (fun y hy => by rw [hy]) (fun _ => pmf_toOuterMeasure_le_one _ _),
+    hdir _ _ (fun y hy => by rw [hy]) (fun _ => pmf_toOuterMeasure_le_one _ _)⟩
 
 /-- **Unified identical-until-bad coupling for `runRandom` (both directions).** If `log₀` and `log₁`
-agree on every query outside `K`, then for any event `E` on outputs, the probabilities of `E` under
-`A.runRandom log₀` and `A.runRandom log₁` differ by at most the probability that `A.runRandom log₁`
-queries some key in `K`. -/
+agree outside `K`, then any event probability shifts by at most the probability that
+`A.runRandom log₁` queries a key in `K`. -/
 theorem runRandom_identical_until_bad_le {α : Type u} {A : MultiOracleComp spec α}
     {K : Set spec.Query} {log₀ log₁ : spec.Log}
     (hagree : ∀ x, x ∉ K → log₀.dlookup x = log₁.dlookup x) (E : Set α) :
@@ -875,10 +769,8 @@ theorem runRandom_identical_until_bad_le {α : Type u} {A : MultiOracleComp spec
     · have hone : ((MultiOracleComp.query i t k).runRandom log₁).toOuterMeasure
           {y | ∃ x ∈ K, x ∈ y.2.keys} = 1 := by
         rw [PMF.toOuterMeasure_apply_eq_one_iff]
-        rintro ⟨a, log'⟩ hsupp
-        refine ⟨⟨i, t⟩, hK, ?_⟩
-        rw [MultiOracleComp.runRandom] at hsupp
-        split at hsupp
+        rintro ⟨a, log'⟩ hsupp; refine ⟨⟨i, t⟩, hK, ?_⟩
+        rw [MultiOracleComp.runRandom] at hsupp; split at hsupp
         · rename_i r hr
           exact List.mem_keys_of_mem (runRandom_log_subset hsupp (List.of_mem_dlookup hr))
         · obtain ⟨r, -, hr⟩ := (PMF.mem_support_bind_iff _ _ _).mp hsupp
@@ -895,11 +787,18 @@ theorem runRandom_identical_until_bad_le {α : Type u} {A : MultiOracleComp spec
             by_cases hxt : x = ⟨i, t⟩
             · subst hxt; simp
             · rw [dlookup_cons_ne' hxt, dlookup_cons_ne' hxt, hagree x hx]
-        constructor
-        · simp_rw [PMF.toOuterMeasure_bind_apply, ← ENNReal.tsum_add, ← mul_add]
-          exact ENNReal.tsum_le_tsum fun r => mul_le_mul_right (hstep r).1 _
-        · simp_rw [PMF.toOuterMeasure_bind_apply, ← ENNReal.tsum_add, ← mul_add]
-          exact ENNReal.tsum_le_tsum fun r => mul_le_mul_right (hstep r).2 _
+        have hlift (f : spec.range i → ℝ≥0∞) (g : spec.range i → ℝ≥0∞)
+            (hfg : ∀ r, f r ≤ g r + ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₁)).toOuterMeasure
+              {y | ∃ x ∈ K, x ∈ y.2.keys}) :
+            ∑' r, uniform (spec.range i) r * f r ≤
+              ∑' r, uniform (spec.range i) r * g r +
+              ∑' r, uniform (spec.range i) r *
+                ((k r).runRandom (⟨⟨i, t⟩, r⟩ :: log₁)).toOuterMeasure
+                  {y | ∃ x ∈ K, x ∈ y.2.keys} := by
+          rw [← ENNReal.tsum_add]; exact ENNReal.tsum_le_tsum fun r =>
+            (mul_le_mul_right (hfg r) _).trans_eq (mul_add _ _ _)
+        simp_rw [PMF.toOuterMeasure_bind_apply]
+        exact ⟨hlift _ _ fun r => (hstep r).1, hlift _ _ fun r => (hstep r).2⟩
 
 end SharedRunRandom
 

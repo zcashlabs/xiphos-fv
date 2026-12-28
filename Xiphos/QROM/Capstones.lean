@@ -18,32 +18,19 @@ public import Xiphos.Security.QROMBounds
 
 Specializes `Xiphos.QROM.XiphosQROM` to the deployed literal parameters of **Xiphos-768** and
 **Xiphos-1024** (`M = 10 ^ 6`, 256-bit hashes/seeds with `√(2 ^ 256) = 2 ^ 128`, query profiles
-`(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`, and spread thresholds `γ = 224, 240, 256` bridged to
+`(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`, and spread thresholds `γ ∈ {224, 240, 256}` bridged to
 `Xiphos.Kopis.Spread`).
 
-## What is here
-
-* **Bridge equations**: `xiphos768_qrom_bridge_eq`, `xiphos1024_qrom_bridge_eq`,
-  `kopis768_qrom_spread_bridge`, and `kopis1024_qrom_spread_bridge`.
-* **No-go ceilings on `γ`**: `gamma_le_m_of_nonempty` and `gamma_le_256_of_isGammaSpread` prove
-  that `γ ≤ 256` is mandatory for any `256`-bit `H_FO` seed space.
-* **Theorem 1 (U-12 zero-`s` leakage)**: `xiphos{768,1024}_qrom_u12_zero_s_leakage_capstone`.
-* **Full single-adversary IND-CCA2 + U-12**: `xiphos{768,1024}_qrom_ind_cca2_u12_capstone`.
-* **Diversified public-key unlinkability**: `xiphos{768,1024}_qrom_unlinkability_capstone`.
-* **Headline comparison and finite-security evaluations**:
-  `xiphos768_hhm22_escapes_hhk17_cliff_capstone` and `xiphos{768,1024}_qrom_finite_security`.
-
-## Honesty ledger
+* **Bridges**: `xiphos{768,1024}_qrom_bridge_eq`, `kopis{768,1024}_qrom_spread_bridge`.
+* **No-go ceiling**: `gamma_le_m_of_nonempty`, `gamma_le_256_of_isGammaSpread` (`γ ≤ 256` is
+  mandatory for any `256`-bit `H_FO` seed space; earlier `γ = 320, 360` entries were replaced).
+* **Capstones**: `xiphos{768,1024}_qrom_{u12_zero_s_leakage,ind_cca2_u12,unlinkability}_capstone`,
+  `xiphos768_hhm22_escapes_hhk17_cliff_capstone`, `xiphos{768,1024}_qrom_finite_security`.
 
 `O2H`, `CompressedOracle`, `MLWR`, `Unlinkability`, `Kopis.Spread`, triangle chaining, and exact
-arithmetic are proved directly in Lean. `QromClosureFoHybrid.{hExtStep,hFfpStep}` remain explicit
-multi-query hybrid fields; `M-FFP-NG`, `ε_ik`, fixed-key `γ`-spreadness, Multi-Sample
-Decision-MLWR (`768,000,000` / `1,024,000,000` scalar samples), `M`-key OW-CPA, AEAD integrity
-and Q-IND-CPA, and `mat_seed` secrecy (Finding F-01) remain explicit residual terms. Because `H_FO`
-outputs `m = 256` bits of seed `r`, any nonempty bad fiber (`Γ ≥ 1`) satisfies
-`Γ / 2 ^ 256 ≥ 2 ^ (-256)`, so `γ ≤ 256` is a hard ceiling (`gamma_le_m_of_nonempty`,
-`gamma_le_256_of_isGammaSpread`). Earlier `γ = 320` and `γ = 360` spread entries were uninstantiable
-over `256`-bit `H_FO` seeds and have been replaced with `γ = 224, 240, 256`.
+arithmetic are proved directly; `QromClosureFoHybrid.{hExtStep,hFfpStep}`, `M-FFP-NG`, `ε_ik`,
+fixed-key `γ`-spreadness, multi-sample MLWR, `M`-key OW-CPA, AEAD integrity/Q-IND-CPA, and
+`mat_seed` secrecy remain explicit residual terms.
 -/
 
 namespace Xiphos.QROM.Capstones
@@ -51,47 +38,42 @@ namespace Xiphos.QROM.Capstones
 open Xiphos Xiphos.Capstones Xiphos.Kopis Xiphos.QROM Xiphos.Security Xiphos.Security.QROMBounds
 open scoped ENNReal
 
-/-! ## Bridge equations tying abstract parameters and `Kopis.Spread` to deployed literals -/
+/-! ## Bridge equations and `γ ≤ 256` ceiling -/
 
 /-- Exact square root of the 256-bit oracle cardinality: `√(2 ^ 256 : ℝ) = 2 ^ 128`. -/
 theorem sqrt_two_pow_256_eq : Real.sqrt ((2 ^ 256 : ℕ) : ℝ) = (2 ^ 128 : ℝ) := by
   rw [show ((2 ^ 256 : ℕ) : ℝ) = (2 ^ 128 : ℝ) ^ 2 by norm_num, Real.sqrt_sq (by positivity)]
 
-/-- Bridge equation for Xiphos-768 QROM literals (`M = 10 ^ 6`, 256-bit hashes, Kopis-768
-ephemeral min-entropy `1436` bits, and uniform ciphertext floors `7680` / `8704` bits). -/
+/-- Bridge equation for Xiphos-768 QROM literals (`M = 10 ^ 6`, 256-bit hashes, Kopis-768 floors). -/
 theorem xiphos768_qrom_bridge_eq :
     mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6) = 768000000 ∧
       mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6 + 1) = 768000768 ∧
       256 ^ xiphos768Params.skSize = 2 ^ 256 ∧
       Real.sqrt ((2 ^ 256 : ℕ) : ℝ) = (2 ^ 128 : ℝ) ∧
       ((70 / 256 : ℚ) ^ 768 ≤ (1 / 2 : ℚ) ^ 1436) ∧
-      IsGammaSpread
-        (Xiphos.Oracle.uniform
-          (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)) 7680 ∧
+      IsGammaSpread (Xiphos.Oracle.uniform
+        (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)) 7680 ∧
       IsGammaSpread (Xiphos.Oracle.uniform (PkeCiphertext xiphos768Params)) 8704 :=
-  ⟨xiphos768_samples_eq, xiphos768_unlink_samples_eq, xiphos768_seed_card_eq,
-    sqrt_two_pow_256_eq, kopis768_ephemeral_min_entropy_error_bound.1,
+  ⟨xiphos768_samples_eq, xiphos768_unlink_samples_eq, xiphos768_seed_card_eq, sqrt_two_pow_256_eq,
+    kopis768_ephemeral_min_entropy_error_bound.1,
     kopis768_uniform_spread_error_bound.1, kopis768_uniform_spread_error_bound.2⟩
 
-/-- Bridge equation for Xiphos-1024 QROM literals (`M = 10 ^ 6`, 256-bit hashes, Kopis-1024
-ephemeral min-entropy `1718` bits, and uniform ciphertext floors `10240` / `11776` bits). -/
+/-- Bridge equation for Xiphos-1024 QROM literals (`M = 10 ^ 6`, 256-bit hashes, Kopis-1024 floors). -/
 theorem xiphos1024_qrom_bridge_eq :
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6) = 1024000000 ∧
       mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6 + 1) = 1024001024 ∧
       256 ^ xiphos1024Params.skSize = 2 ^ 256 ∧
       Real.sqrt ((2 ^ 256 : ℕ) : ℝ) = (2 ^ 128 : ℝ) ∧
       ((20 / 64 : ℚ) ^ 1024 ≤ (1 / 2 : ℚ) ^ 1718) ∧
-      IsGammaSpread
-        (Xiphos.Oracle.uniform
-          (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)) 10240 ∧
+      IsGammaSpread (Xiphos.Oracle.uniform
+        (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)) 10240 ∧
       IsGammaSpread (Xiphos.Oracle.uniform (PkeCiphertext xiphos1024Params)) 11776 :=
   ⟨xiphos1024_samples_eq, xiphos1024_unlink_samples_eq, xiphos1024_seed_card_eq,
     sqrt_two_pow_256_eq, kopis1024_ephemeral_min_entropy_error_bound.1,
     kopis1024_uniform_spread_error_bound.1, kopis1024_uniform_spread_error_bound.2⟩
 
-/-- No-go ceiling on `H_FO` fiber spreadness: for any nonempty bad fiber (`Γ ≥ 1`) over an
-`m`-bit oracle output, `Γ / 2 ^ m ≤ 2 ^ (-γ)` forces `γ ≤ m`. At `m = 256`, any `γ > 256`
-(such as `320` or `360`) is unsatisfiable. -/
+/-- No-go ceiling: a nonempty bad fiber (`Γ ≥ 1`) over an `m`-bit output with `Γ / 2^m ≤ 2^(-γ)`
+forces `γ ≤ m`. -/
 theorem gamma_le_m_of_nonempty {Γ m γ : ℕ} (hΓ : 1 ≤ Γ)
     (hbound : (Γ : ℝ) / (2 ^ m : ℝ) ≤ ((2 : ℝ) ^ γ)⁻¹) : γ ≤ m := by
   have hm_pos : (0 : ℝ) < (2 : ℝ) ^ m := by positivity
@@ -99,34 +81,28 @@ theorem gamma_le_m_of_nonempty {Γ m γ : ℕ} (hΓ : 1 ≤ Γ)
   have h1 : (2 : ℝ) ^ γ ≤ (Γ : ℝ) * (2 : ℝ) ^ γ := by
     nlinarith [show (1 : ℝ) ≤ (Γ : ℝ) by exact_mod_cast hΓ]
   have h2 : (Γ : ℝ) * (2 : ℝ) ^ γ ≤ (2 : ℝ) ^ m := by
-    have hmul := (div_le_iff₀ hm_pos).mp hbound
-    have hscaled := mul_le_mul_of_nonneg_right hmul hγ_pos.le
+    have hmul := mul_le_mul_of_nonneg_right ((div_le_iff₀ hm_pos).mp hbound) hγ_pos.le
     calc (Γ : ℝ) * (2 : ℝ) ^ γ
-        ≤ ((2 : ℝ) ^ γ)⁻¹ * (2 : ℝ) ^ m * (2 : ℝ) ^ γ := hscaled
-      _ = (2 : ℝ) ^ m * (((2 : ℝ) ^ γ)⁻¹ * (2 : ℝ) ^ γ) := by ring
+        ≤ (2 : ℝ) ^ m * (((2 : ℝ) ^ γ)⁻¹ * (2 : ℝ) ^ γ) := by linarith
       _ = (2 : ℝ) ^ m := by rw [inv_mul_cancel₀ hγ_pos.ne', mul_one]
   exact (Nat.pow_le_pow_iff_right (by norm_num : 1 < 2)).mp (by exact_mod_cast h1.trans h2)
 
-/-- No-go ceiling on `IsGammaSpread` for any distribution over at most `2 ^ 256` elements (such as
-a `256`-bit `H_FO` seed space): `IsGammaSpread μ γ` implies `γ ≤ 256`. -/
+/-- No-go ceiling: any `γ`-spread distribution over at most `2 ^ 256` elements satisfies `γ ≤ 256`. -/
 theorem gamma_le_256_of_isGammaSpread {α : Type*} [Fintype α] (μ : PMF α) (γ : ℕ)
     (hcard : Fintype.card α ≤ 2 ^ 256) (h : IsGammaSpread μ γ) : γ ≤ 256 := by
   have hsum : (1 : ℝ≥0∞) ≤ (Fintype.card α : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ := by
     calc (1 : ℝ≥0∞) = ∑ a : α, μ a := by simpa [tsum_fintype] using μ.tsum_coe.symm
       _ ≤ ∑ _a : α, ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ := Finset.sum_le_sum fun a _ => h a
-      _ = (Fintype.card α : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ := by simp
+      _ = _ := by simp
   have h2γ_le : ((2 ^ γ : ℕ) : ℝ≥0∞) ≤ (Fintype.card α : ℝ≥0∞) := by
     have hne0 : ((2 ^ γ : ℕ) : ℝ≥0∞) ≠ 0 := by exact_mod_cast (Nat.two_pow_pos γ).ne'
-    have hneT : ((2 ^ γ : ℕ) : ℝ≥0∞) ≠ ⊤ := ENNReal.natCast_ne_top _
     have hmul : (1 : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞) ≤
-        (Fintype.card α : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ * ((2 ^ γ : ℕ) : ℝ≥0∞) := by
-      gcongr
-    rwa [one_mul, mul_assoc, ENNReal.inv_mul_cancel hne0 hneT, mul_one] at hmul
+        (Fintype.card α : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ * ((2 ^ γ : ℕ) : ℝ≥0∞) := by gcongr
+    rwa [one_mul, mul_assoc, ENNReal.inv_mul_cancel hne0 (ENNReal.natCast_ne_top _), mul_one] at hmul
   exact (Nat.pow_le_pow_iff_right (by norm_num : 1 < 2)).mp
     ((Nat.cast_le (α := ℝ≥0∞).mp h2γ_le).trans hcard)
 
-/-- Kopis-768 spread bridge for any QROM target `γ ≤ 256` (capped at the `m = 256`-bit `H_FO`
-seed ceiling, even though Kopis-768's `b'` space is `7680` bits). -/
+/-- Kopis-768 spread bridge for any QROM target `γ ≤ 256`. -/
 theorem kopis768_qrom_spread_bridge
     (vecB : VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
     (m : Poly2 xiphos768Params) (γ : ℕ) (hγ : γ ≤ 256)
@@ -138,8 +114,7 @@ theorem kopis768_qrom_spread_bridge
     (by have : xiphos768Params.logP * xiphos768Params.n * xiphos768Params.ℓ = 7680 := rfl; omega)
     hmlwr
 
-/-- Kopis-1024 spread bridge for any QROM target `γ ≤ 256` (capped at the `m = 256`-bit `H_FO`
-seed ceiling, even though Kopis-1024's `b'` space is `10240` bits). -/
+/-- Kopis-1024 spread bridge for any QROM target `γ ≤ 256`. -/
 theorem kopis1024_qrom_spread_bridge
     (vecB : VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
     (m : Poly2 xiphos1024Params) (γ : ℕ) (hγ : γ ≤ 256)
@@ -151,7 +126,7 @@ theorem kopis1024_qrom_spread_bridge
     (by have : xiphos1024Params.logP * xiphos1024Params.n * xiphos1024Params.ℓ = 10240 := rfl; omega)
     hmlwr
 
-/-! ## Parameterized 256-bit uniform-`qH` capstone helpers -/
+/-! ## Parameterized 256-bit uniform-`qH` capstones -/
 
 /-- Total two-bit statistical QROM overhead at 256-bit oracle widths. -/
 noncomputable def qromStatOverhead (qH qD γ : ℕ) : ℝ :=
@@ -179,10 +154,8 @@ theorem closureFoSimBound_256_le {m : ℕ} (hm : m = 256)
         2 * qromCollBound qH 256 + aeadForge := by
   unfold closureFoSimBound
   have hfo := gammaSpreadError_mono_queries (qD₁ := qD) (qD₂ := qD) (γ := γ) le_rfl (hqRO .H_FO)
-  have hct : qromCollBound (qRO .H_ct) m ≤ qromCollBound qH 256 := by
-    rw [hm]; exact qromCollBound_mono (hqRO .H_ct)
-  have hpk : qromCollBound (qRO .H_pk) m ≤ qromCollBound qH 256 := by
-    rw [hm]; exact qromCollBound_mono (hqRO .H_pk)
+  have hct : qromCollBound (qRO .H_ct) m ≤ qromCollBound qH 256 := hm ▸ qromCollBound_mono (hqRO .H_ct)
+  have hpk : qromCollBound (qRO .H_pk) m ≤ qromCollBound qH 256 := hm ▸ qromCollBound_mono (hqRO .H_pk)
   linarith
 
 /-- Parametric 256-bit upper bound on `G.perBitHopBound b` under `∀ i, G.qRO i ≤ qH`. -/
@@ -204,15 +177,14 @@ theorem perBitHopBound_256_le
   have hdiv : (G.qRO .H_div : ℝ) ≤ qH := Nat.cast_le.mpr (hqRO .H_div)
   have hfb : (G.qRO .H_fb : ℝ) ≤ qH := Nat.cast_le.mpr (hqRO .H_fb)
   have hkdf : (G.qRO .H_KDF : ℝ) ≤ qH := Nat.cast_le.mpr (hqRO .H_KDF)
+  have hfo := closureFoSimBound_256_le (qD := qD) (γ := γ) rfl hqRO
+    (mFfpNgAdvantage G.alg G.toFoRand G.secretVec G.pubKeys G.pubPkh G.ivkC (G.hop12 b).ffpAdv)
+    G.ε_ik G.aeadForge
   have h01 : 2 * (G.qRO .H_div : ℝ) / (2 ^ 128 : ℝ) + 2 * (G.qRO .H_fb : ℝ) / (2 ^ 128 : ℝ) ≤
       4 * (qH : ℝ) / (2 ^ 128 : ℝ) := by
     calc _ ≤ 2 * (qH : ℝ) / (2 ^ 128 : ℝ) + 2 * (qH : ℝ) / (2 ^ 128 : ℝ) := by gcongr
       _ = _ := by ring
-  have hkdf_le : 2 * (G.qRO .H_KDF : ℝ) / (2 ^ 128 : ℝ) ≤ 2 * (qH : ℝ) / (2 ^ 128 : ℝ) := by
-    gcongr
-  have hfo := closureFoSimBound_256_le (qD := qD) (γ := γ) rfl hqRO
-    (mFfpNgAdvantage G.alg G.toFoRand G.secretVec G.pubKeys G.pubPkh G.ivkC (G.hop12 b).ffpAdv)
-    G.ε_ik G.aeadForge
+  have hkdf_le : 2 * (G.qRO .H_KDF : ℝ) / (2 ^ 128 : ℝ) ≤ 2 * (qH : ℝ) / (2 ^ 128 : ℝ) := by gcongr
   linarith
 
 private theorem qrom_u12_zero_s_leakage_256_le (hqRO : ∀ i, G.qRO i ≤ qH) (b : Bool) :
@@ -246,9 +218,8 @@ private theorem qrom_ind_cca2_u12_256_le
        (mlwrAdvantage G.encCfg 1 (G.hop34 true).ctDist).toReal) +
       (aeadIndCpaAdvantage ⟨G.alg.aeadEncrypt⟩ G.aeadAdv).toReal := by
   let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
-  have hstat :
-      2 * (4 * (qH : ℝ) / (2 ^ 128 : ℝ) + 2 * (qH : ℝ) / (2 ^ 128 : ℝ) +
-        2 * qromCollBound qH 256 + gammaSpreadError qD qH γ) = qromStatOverhead qH qD γ := by
+  have hstat : 2 * (4 * (qH : ℝ) / (2 ^ 128 : ℝ) + 2 * (qH : ℝ) / (2 ^ 128 : ℝ) +
+      2 * qromCollBound qH 256 + gammaSpreadError qD qH γ) = qromStatOverhead qH qD γ := by
     unfold qromStatOverhead qromCollBound; ring
   linarith [qrom_ind_cca2_u12_prob_le G, perBitHopBound_256_le G hSeed hSS hqRO false,
     perBitHopBound_256_le G hSeed hSS hqRO true]
@@ -319,7 +290,7 @@ theorem xiphos1024_qrom_ind_cca2_u12_capstone
 
 end ParamCapstones
 
-/-! ## QROM Diversified Public-Key Unlinkability Capstones (`M = 10 ^ 6`) -/
+/-! ## QROM diversified public-key unlinkability capstones (`M = 10 ^ 6`) -/
 
 section UnlinkCapstones
 
@@ -335,39 +306,34 @@ include hSeed in
 /-- **Xiphos-768 QROM Diversified Public-Key Unlinkability Capstone (`M = 10 ^ 6`).** -/
 theorem xiphos768_qrom_unlinkability_capstone :
     mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6 + 1) = 768000768 ∧
-      U.probQromGuess ≤
-        (1 / 2 : ℝ) + 4 * (qDiv : ℝ) / (2 ^ 128 : ℝ) +
-          (mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist0 cfg (10 ^ 6) U.mlwrAdv)).toReal +
-          (mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) U.mlwrAdv)).toReal :=
+      U.probQromGuess ≤ (1 / 2 : ℝ) + 4 * (qDiv : ℝ) / (2 ^ 128 : ℝ) +
+        (mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist0 cfg (10 ^ 6) U.mlwrAdv)).toReal +
+        (mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) U.mlwrAdv)).toReal :=
   ⟨xiphos768_unlink_samples_eq, by
-    have h := qrom_unlinkability_prob_le U
-    rwa [hSeed, sqrt_two_pow_256_eq] at h⟩
+    have h := qrom_unlinkability_prob_le U; rwa [hSeed, sqrt_two_pow_256_eq] at h⟩
 
 include hSeed in
 /-- **Xiphos-1024 QROM Diversified Public-Key Unlinkability Capstone (`M = 10 ^ 6`).** -/
 theorem xiphos1024_qrom_unlinkability_capstone :
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6 + 1) = 1024001024 ∧
-      U.probQromGuess ≤
-        (1 / 2 : ℝ) + 4 * (qDiv : ℝ) / (2 ^ 128 : ℝ) +
-          (mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist0 cfg (10 ^ 6) U.mlwrAdv)).toReal +
-          (mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) U.mlwrAdv)).toReal :=
+      U.probQromGuess ≤ (1 / 2 : ℝ) + 4 * (qDiv : ℝ) / (2 ^ 128 : ℝ) +
+        (mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist0 cfg (10 ^ 6) U.mlwrAdv)).toReal +
+        (mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) U.mlwrAdv)).toReal :=
   ⟨xiphos1024_unlink_samples_eq, by
-    have h := qrom_unlinkability_prob_le U
-    rwa [hSeed, sqrt_two_pow_256_eq] at h⟩
+    have h := qrom_unlinkability_prob_le U; rwa [hSeed, sqrt_two_pow_256_eq] at h⟩
 
 end UnlinkCapstones
 
-/-! ## Headline Comparative Theorem and Concrete QROM Finite-Security Evaluations -/
+/-! ## Headline comparison and finite-security evaluations -/
 
-/-- Split `(2 ^ (2 * k))⁻¹ = (2 ^ k)⁻¹ * (2 ^ k)⁻¹` inside `gammaSpreadError` for fast numeric
-verification without exponents above `256`. -/
+/-- Split `(2 ^ (2 * k))⁻¹ = (2 ^ k)⁻¹ * (2 ^ k)⁻¹` inside `gammaSpreadError` for numeric checks. -/
 private theorem gammaSpreadError_even_split (qD qG k : ℕ) :
     gammaSpreadError qD qG (2 * k) =
       24 * (qD : ℝ) * ((qG : ℝ) + 2 * (qD : ℝ)) * ((2 : ℝ) ^ k)⁻¹ +
         4 * (qD : ℝ) * (((2 : ℝ) ^ k)⁻¹ * ((2 : ℝ) ^ k)⁻¹) := by
   rw [gammaSpreadError_even, Nat.two_mul k, pow_add, mul_inv]
 
-/-- Single parameterized checker for `qromStatOverhead qH qD (2 * k) ≤ (2 ^ b)⁻¹`. -/
+/-- Checker for `qromStatOverhead qH qD (2 * k) ≤ (2 ^ b)⁻¹`. -/
 private theorem qromStatOverhead_even_le (qH qD k b : ℕ)
     (h : 12 * (qH : ℝ) / (2 ^ 128 : ℝ) + 32 * (qH : ℝ) ^ 3 / (2 ^ 256 : ℝ) +
       2 * (24 * (qD : ℝ) * ((qH : ℝ) + 2 * (qD : ℝ)) * ((2 : ℝ) ^ k)⁻¹ +
@@ -375,11 +341,9 @@ private theorem qromStatOverhead_even_le (qH qD k b : ℕ)
     qromStatOverhead qH qD (2 * k) ≤ (2 ^ b : ℝ)⁻¹ := by
   unfold qromStatOverhead; rwa [gammaSpreadError_even_split]
 
-/-- **Headline Comparative Capstone: HHM22 + DFMS22 Escapes the Naive HHK17 QROM DFR Cliff for
-Xiphos-768 at `(q_H = 2 ^ 64, q_D = 2 ^ 40)`.** Uses only `γ ≤ 256` (`γ = 224, 240, 256`),
-respecting the `m = 256`-bit `H_FO` seed ceiling (`gamma_le_m_of_nonempty`). Excludes residual
-computational and key-independent terms (`M-FFP-NG`, `ε_ik`, MLWR, OW-CPA, AEAD) and assumes
-Kopis-768 `γ`-spreadness. -/
+/-- **Headline Comparative Capstone: HHM22 + DFMS22 escapes the naive HHK17 QROM DFR cliff for
+Xiphos-768 at `(q_H = 2 ^ 64, q_D = 2 ^ 40)`** using only valid `γ ∈ {224, 240, 256}`. Excludes
+residual computational/key-independent terms and assumes Kopis-768 `γ`-spreadness. -/
 theorem xiphos768_hhm22_escapes_hhk17_cliff_capstone :
     (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹ = (2 ^ 5 : ℝ)⁻¹) ∧
     (12 * ((2 ^ 64 : ℕ) : ℝ) / (2 ^ 128 : ℝ) ≤ (2 ^ 60 : ℝ)⁻¹) ∧
@@ -397,20 +361,33 @@ theorem xiphos768_hhm22_escapes_hhk17_cliff_capstone :
       ((2 : ℝ) ^ k)⁻¹ + 4 * ((2 ^ 40 : ℕ) : ℝ) * (((2 : ℝ) ^ k)⁻¹ * ((2 : ℝ) ^ k)⁻¹) ≤
       (2 ^ b : ℝ)⁻¹) : gammaSpreadError (2 ^ 40) (2 ^ 64) (2 * k) ≤ (2 ^ b : ℝ)⁻¹ := by
     rwa [gammaSpreadError_even_split]
-  have hs240 : qromStatOverhead (2 ^ 64) (2 ^ 40) 240 ≤ (2 ^ 10 : ℝ)⁻¹ :=
-    qromStatOverhead_even_le (2 ^ 64) (2 ^ 40) 120 10 (by push_cast; norm_num)
-  have hs256 : qromStatOverhead (2 ^ 64) (2 ^ 40) 256 ≤ (2 ^ 18 : ℝ)⁻¹ :=
-    qromStatOverhead_even_le (2 ^ 64) (2 ^ 40) 128 18 (by push_cast; norm_num)
-  refine ⟨hhhk, by push_cast; norm_num, by push_cast; norm_num,
+  have hs240 := qromStatOverhead_even_le (2 ^ 64) (2 ^ 40) 120 10 (by push_cast; norm_num)
+  have hs256 := qromStatOverhead_even_le (2 ^ 64) (2 ^ 40) 128 18 (by push_cast; norm_num)
+  exact ⟨hhhk, by push_cast; norm_num, by push_cast; norm_num,
     hg 112 3 (by push_cast; norm_num), hg 120 11 (by push_cast; norm_num),
     hg 128 19 (by push_cast; norm_num),
-    qromStatOverhead_even_le (2 ^ 64) (2 ^ 40) 112 2 (by push_cast; norm_num),
-    hs240, hs256,
-    by rw [hhhk]; exact lt_of_le_of_lt hs240 (by norm_num),
-    by rw [hhhk]; exact lt_of_le_of_lt hs256 (by norm_num)⟩
+    qromStatOverhead_even_le (2 ^ 64) (2 ^ 40) 112 2 (by push_cast; norm_num), hs240, hs256,
+    by rw [hhhk]; exact hs240.trans_lt (by norm_num),
+    by rw [hhhk]; exact hs256.trans_lt (by norm_num)⟩
 
-/-- **Xiphos-768 QROM finite-security evaluations at `(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)` for
-valid `γ ∈ {224, 240, 256}`.** -/
+/-- Shared first 8 conjuncts of `xiphos{768,1024}_qrom_finite_security`. -/
+private theorem qrom_finite_security_common :
+    (qromStatOverhead (2 ^ 48) (2 ^ 32) 224 ≤ (2 ^ 26 : ℝ)⁻¹) ∧
+    (qromStatOverhead (2 ^ 48) (2 ^ 32) 240 ≤ (2 ^ 34 : ℝ)⁻¹) ∧
+    (qromStatOverhead (2 ^ 48) (2 ^ 32) 256 ≤ (2 ^ 42 : ℝ)⁻¹) ∧
+    (qromStatOverhead (2 ^ 64) (2 ^ 40) 224 ≤ (2 ^ 2 : ℝ)⁻¹) ∧
+    (qromStatOverhead (2 ^ 64) (2 ^ 40) 240 ≤ (2 ^ 10 : ℝ)⁻¹) ∧
+    (qromStatOverhead (2 ^ 64) (2 ^ 40) 256 ≤ (2 ^ 18 : ℝ)⁻¹) ∧
+    (4 * ((2 ^ 48 : ℕ) : ℝ) / (2 ^ 128 : ℝ) = (2 ^ 78 : ℝ)⁻¹) ∧
+    (4 * ((2 ^ 64 : ℕ) : ℝ) / (2 ^ 128 : ℝ) = (2 ^ 62 : ℝ)⁻¹) := by
+  have hc := xiphos768_hhm22_escapes_hhk17_cliff_capstone
+  exact ⟨qromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 112 26 (by push_cast; norm_num),
+    qromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 120 34 (by push_cast; norm_num),
+    qromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 128 42 (by push_cast; norm_num),
+    hc.2.2.2.2.2.2.1, hc.2.2.2.2.2.2.2.1, hc.2.2.2.2.2.2.2.2.1,
+    by push_cast; norm_num, by push_cast; norm_num⟩
+
+/-- **Xiphos-768 QROM finite-security evaluations at `(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`.** -/
 theorem xiphos768_qrom_finite_security :
     (qromStatOverhead (2 ^ 48) (2 ^ 32) 224 ≤ (2 ^ 26 : ℝ)⁻¹) ∧
     (qromStatOverhead (2 ^ 48) (2 ^ 32) 240 ≤ (2 ^ 34 : ℝ)⁻¹) ∧
@@ -421,18 +398,12 @@ theorem xiphos768_qrom_finite_security :
     (4 * ((2 ^ 48 : ℕ) : ℝ) / (2 ^ 128 : ℝ) = (2 ^ 78 : ℝ)⁻¹) ∧
     (4 * ((2 ^ 64 : ℕ) : ℝ) / (2 ^ 128 : ℝ) = (2 ^ 62 : ℝ)⁻¹) ∧
     (8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹ = (2 ^ 37 : ℝ)⁻¹) ∧
-    (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹ = (2 ^ 5 : ℝ)⁻¹) :=
-  ⟨qromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 112 26 (by push_cast; norm_num),
-    qromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 120 34 (by push_cast; norm_num),
-    qromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 128 42 (by push_cast; norm_num),
-    xiphos768_hhm22_escapes_hhk17_cliff_capstone.2.2.2.2.2.2.1,
-    xiphos768_hhm22_escapes_hhk17_cliff_capstone.2.2.2.2.2.2.2.1,
-    xiphos768_hhm22_escapes_hhk17_cliff_capstone.2.2.2.2.2.2.2.2.1,
-    by push_cast; norm_num, by push_cast; norm_num,
+    (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹ = (2 ^ 5 : ℝ)⁻¹) := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := qrom_finite_security_common
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8,
     xiphos768_qrom_dfr_q48_error_bound.1, xiphos768_qrom_dfr_q64_error_bound.1⟩
 
-/-- **Xiphos-1024 QROM finite-security evaluations at `(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)` for
-valid `γ ∈ {224, 240, 256}`.** -/
+/-- **Xiphos-1024 QROM finite-security evaluations at `(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`.** -/
 theorem xiphos1024_qrom_finite_security :
     (qromStatOverhead (2 ^ 48) (2 ^ 32) 224 ≤ (2 ^ 26 : ℝ)⁻¹) ∧
     (qromStatOverhead (2 ^ 48) (2 ^ 32) 240 ≤ (2 ^ 34 : ℝ)⁻¹) ∧
@@ -443,15 +414,9 @@ theorem xiphos1024_qrom_finite_security :
     (4 * ((2 ^ 48 : ℕ) : ℝ) / (2 ^ 128 : ℝ) = (2 ^ 78 : ℝ)⁻¹) ∧
     (4 * ((2 ^ 64 : ℕ) : ℝ) / (2 ^ 128 : ℝ) = (2 ^ 62 : ℝ)⁻¹) ∧
     (8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 165 : ℝ)⁻¹ = (2 ^ 66 : ℝ)⁻¹) ∧
-    (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 165 : ℝ)⁻¹ = (2 ^ 34 : ℝ)⁻¹) :=
-  ⟨xiphos768_qrom_finite_security.1,
-    xiphos768_qrom_finite_security.2.1,
-    xiphos768_qrom_finite_security.2.2.1,
-    xiphos768_qrom_finite_security.2.2.2.1,
-    xiphos768_qrom_finite_security.2.2.2.2.1,
-    xiphos768_qrom_finite_security.2.2.2.2.2.1,
-    xiphos768_qrom_finite_security.2.2.2.2.2.2.1,
-    xiphos768_qrom_finite_security.2.2.2.2.2.2.2.1,
+    (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 165 : ℝ)⁻¹ = (2 ^ 34 : ℝ)⁻¹) := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := qrom_finite_security_common
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8,
     xiphos1024_qrom_dfr_q48_error_bound.1, xiphos1024_qrom_dfr_q64_error_bound.1⟩
 
 end Xiphos.QROM.Capstones

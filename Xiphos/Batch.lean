@@ -115,32 +115,34 @@ def batchDecap (P : XiphosPrimitives) (prep : BatchPkePrep P)
 
 /-! ## Scalar equivalence -/
 
+section ScalarAndIsolation
+
+variable (P : XiphosPrimitives) (prep : BatchPkePrep P)
+
 /-- Phase 1 recovers the exact same message as `XiphosPkeDecrypt`. -/
-theorem batchPhase1_randomness (P : XiphosPrimitives) (prep : BatchPkePrep P)
-    {KeyId CtId : Type} (tid : TrialId KeyId CtId) (sk : P.Sk) (ct : P.Ct) :
+theorem batchPhase1_randomness {KeyId CtId : Type} (tid : TrialId KeyId CtId) (sk : P.Sk)
+    (ct : P.Ct) :
     (batchPhase1 P prep tid (XiphosExpandSecretKey P sk) (prepareCt P prep ct)).randomness =
       XiphosPkeDecrypt P sk ct :=
   prep.pkeDecryptPrepared_eq (XiphosExpandSecretKey P sk).s ct
 
 /-- Phase 1 computes the exact same provisional key as `XiphosProvisionalKey`. -/
-theorem batchPhase1_provisionalKey (P : XiphosPrimitives) (prep : BatchPkePrep P)
-    {KeyId CtId : Type} (tid : TrialId KeyId CtId) (sk : P.Sk) (ct : P.Ct) :
+theorem batchPhase1_provisionalKey {KeyId CtId : Type} (tid : TrialId KeyId CtId) (sk : P.Sk)
+    (ct : P.Ct) :
     (batchPhase1 P prep tid (XiphosExpandSecretKey P sk) (prepareCt P prep ct)).provisionalKey =
       XiphosProvisionalKey P sk ct := by
   simp [batchPhase1, prepareCt, XiphosProvisionalKey, XiphosPkeDecrypt, prep.pkeDecryptPrepared_eq]
 
 /-- **Trace-level scalar equivalence.** `batchPhase1` then `batchPhase2Trace` yields the exact
 same `DecapTrace` as `XiphosDecapTrace`. -/
-theorem batchPhase2Trace_eq_xiphosDecapTrace (P : XiphosPrimitives) (prep : BatchPkePrep P)
-    {KeyId CtId T : Type} (tid : TrialId KeyId CtId) (sk : P.Sk) (ct : P.Ct)
-    (decrypt : P.K → ClosureResult P.D T) :
+theorem batchPhase2Trace_eq_xiphosDecapTrace {KeyId CtId T : Type} (tid : TrialId KeyId CtId)
+    (sk : P.Sk) (ct : P.Ct) (decrypt : P.K → ClosureResult P.D T) :
     let st := batchPhase1 P prep tid (XiphosExpandSecretKey P sk) (prepareCt P prep ct)
     batchPhase2Trace P st (decrypt st.provisionalKey) = XiphosDecapTrace P sk ct decrypt := by
   simp only [batchPhase2Trace, batchPhase1, prepareCt, XiphosDecapTrace, prep.pkeDecryptPrepared_eq]; rfl
 
 /-- **Exact scalar equivalence.** Every trial in `batchDecap` equals scalar `XiphosDecap`. -/
-theorem batchDecap_eq_scalar_xiphosDecap (P : XiphosPrimitives) (prep : BatchPkePrep P)
-    {KeyId CtId InvId T : Type}
+theorem batchDecap_eq_scalar_xiphosDecap {KeyId CtId InvId T : Type}
     (keys : KeyId → P.Sk) (cts : CtId → P.Ct)
     (closures : KeyId → CtId → InvId → P.K → ClosureResult P.D T)
     (kid : KeyId) (cid : CtId) (inv : InvId) :
@@ -153,9 +155,8 @@ theorem batchDecap_eq_scalar_xiphosDecap (P : XiphosPrimitives) (prep : BatchPke
 /-! ## Shared Phase-1 independence and cross-trial isolation -/
 
 /-- Exact acceptance characterization for `batchPhase2` on a genuine Phase-1 state. -/
-theorem batchPhase2_eq_some_iff (P : XiphosPrimitives) (prep : BatchPkePrep P)
-    {KeyId CtId T : Type} (tid : TrialId KeyId CtId) (sk : P.Sk) (ct : P.Ct)
-    (inner : ClosureResult P.D T) (v : T) :
+theorem batchPhase2_eq_some_iff {KeyId CtId T : Type} (tid : TrialId KeyId CtId)
+    (sk : P.Sk) (ct : P.Ct) (inner : ClosureResult P.D T) (v : T) :
     batchPhase2 P (batchPhase1 P prep tid (XiphosExpandSecretKey P sk) (prepareCt P prep ct))
         inner = some v ↔
       ∃ d : P.D,
@@ -164,14 +165,12 @@ theorem batchPhase2_eq_some_iff (P : XiphosPrimitives) (prep : BatchPkePrep P)
   have hdecap := congrArg DecapTrace.output
     (batchPhase2Trace_eq_xiphosDecapTrace P prep tid sk ct (fun _ => inner))
   change (batchPhase2Trace P _ inner).output = some v ↔ _
-  rw [hdecap]
-  exact xiphosDecap_eq_some_iff P sk ct (fun _ => inner) v
+  rw [hdecap]; exact xiphosDecap_eq_some_iff P sk ct (fun _ => inner) v
 
 /-- **Shared Phase-1 invocation independence.** One accepting closure cannot validate a second
 rejecting closure sharing the same `TrialPhase1State`. -/
-theorem batch_shared_phase1_independence (P : XiphosPrimitives) (prep : BatchPkePrep P)
-    {KeyId CtId T : Type} (tid : TrialId KeyId CtId) (sk : P.Sk) (ct : P.Ct)
-    (c₁ c₂ : P.K → ClosureResult P.D T)
+theorem batch_shared_phase1_independence {KeyId CtId T : Type} (tid : TrialId KeyId CtId)
+    (sk : P.Sk) (ct : P.Ct) (c₁ c₂ : P.K → ClosureResult P.D T)
     (h_c2_reject : XiphosDecap P sk ct c₂ = none) :
     let st := batchPhase1 P prep tid (XiphosExpandSecretKey P sk) (prepareCt P prep ct)
     batchPhase2 P st (c₂ st.provisionalKey) = none ∧
@@ -183,33 +182,31 @@ theorem batch_shared_phase1_independence (P : XiphosPrimitives) (prep : BatchPke
 
 /-- **Identity-checked Phase 2 rejects mispaired trials.** Mismatched `TrialId` always yields
 `none`. -/
-theorem batch_checked_rejects_mispaired_trial (P : XiphosPrimitives)
-    {KeyId CtId T : Type} [DecidableEq KeyId] [DecidableEq CtId]
+theorem batch_checked_rejects_mispaired_trial {KeyId CtId T : Type}
+    [DecidableEq KeyId] [DecidableEq CtId]
     (st : TrialPhase1State P KeyId CtId) (tagged : TaggedClosureResult KeyId CtId P.D T)
     (h_ne : tagged.trialId ≠ st.trialId) :
     batchPhase2Checked P st tagged = none := by
   simp [batchPhase2Checked, batchPhase2, batchPhase2Trace, h_ne]
 
 /-- Self-contained single trial `(sk, ct, decrypt)` in an indexed batch. -/
-structure BatchTrial (P : XiphosPrimitives) (T : Type) where
+structure BatchTrial (T : Type) where
   /-- Secret key for this trial. -/ sk : P.Sk
   /-- Candidate ciphertext for this trial. -/ ct : P.Ct
   /-- Enclosing decryption closure for this trial. -/ decrypt : P.K → ClosureResult P.D T
 
 /-- Runs Phase 1 for trial `i` in an indexed trial bag. -/
-def runTrialBagPhase1 (P : XiphosPrimitives) (prep : BatchPkePrep P) {I T : Type}
-    (trials : I → BatchTrial P T) (i : I) : TrialPhase1State P I I :=
+def runTrialBagPhase1 {I T : Type} (trials : I → BatchTrial P T) (i : I) :
+    TrialPhase1State P I I :=
   batchPhase1 P prep ⟨i, i⟩ (XiphosExpandSecretKey P (trials i).sk) (prepareCt P prep (trials i).ct)
 
 /-- Final batch output for trial `i` in an indexed trial bag. -/
-def runTrialBag (P : XiphosPrimitives) (prep : BatchPkePrep P) {I T : Type}
-    (trials : I → BatchTrial P T) (i : I) : Option T :=
+def runTrialBag {I T : Type} (trials : I → BatchTrial P T) (i : I) : Option T :=
   let st := runTrialBagPhase1 P prep trials i
   batchPhase2 P st ((trials i).decrypt st.provisionalKey)
 
 /-- Each entry of `runTrialBag` equals scalar `XiphosDecap` on that trial. -/
-theorem runTrialBag_eq_scalar (P : XiphosPrimitives) (prep : BatchPkePrep P) {I T : Type}
-    (trials : I → BatchTrial P T) (i : I) :
+theorem runTrialBag_eq_scalar {I T : Type} (trials : I → BatchTrial P T) (i : I) :
     runTrialBag P prep trials i =
       XiphosDecap P (trials i).sk (trials i).ct (trials i).decrypt :=
   congrArg DecapTrace.output
@@ -219,8 +216,7 @@ theorem runTrialBag_eq_scalar (P : XiphosPrimitives) (prep : BatchPkePrep P) {I 
 /-- **Cross-trial isolation.** Changes to other trials leave trial `j` unchanged, checked Phase 2
 rejects any result from `i ≠ j`, and even unchecked mispairing still enforces trial `j`'s own
 FO re-encryption check. -/
-theorem batch_cross_trial_isolation (P : XiphosPrimitives) (prep : BatchPkePrep P)
-    {I T : Type} [DecidableEq I]
+theorem batch_cross_trial_isolation {I T : Type} [DecidableEq I]
     (trials₁ trials₂ : I → BatchTrial P T) (i j : I)
     (h_same_j : trials₁ j = trials₂ j) (h_ne : i ≠ j) :
     runTrialBag P prep trials₁ j = runTrialBag P prep trials₂ j ∧
@@ -239,5 +235,7 @@ theorem batch_cross_trial_isolation (P : XiphosPrimitives) (prep : BatchPkePrep 
   ⟨by rw [runTrialBag_eq_scalar, runTrialBag_eq_scalar, h_same_j],
    fun res => batch_checked_rejects_mispaired_trial P _ _ (fun h => h_ne (congrArg TrialId.keyId h)),
    fun v => by dsimp only [runTrialBagPhase1]; rw [batchPhase1_provisionalKey, batchPhase2_eq_some_iff]⟩
+
+end ScalarAndIsolation
 
 end Xiphos.Batch

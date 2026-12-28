@@ -236,16 +236,6 @@ def xorShift {m : ℕ} (c : BitVec m) : QState (BitVec m) →ₗ[ℂ] QState (Bi
 @[simp] theorem xorShift_apply {m : ℕ} (c : BitVec m) (ψ : QState (BitVec m)) (y : BitVec m) :
     xorShift c ψ y = ψ (y ^^^ c) := rfl
 
-/-- `xorShift c` is involutive. -/
-theorem xorShift_involutive {m : ℕ} (c : BitVec m) :
-    (xorShift c).comp (xorShift c) = LinearMap.id := by
-  ext ψ y; simp [LinearMap.comp_apply, BitVec.xor_assoc]
-
-/-- `xorShift c` is unitary. -/
-theorem xorShift_isUnitary {m : ℕ} (c : BitVec m) : IsUnitary (xorShift c) := fun ψ φ => by
-  simp only [QState.inner_eq_sum, xorShift_apply]
-  exact Fintype.sum_equiv (bitVecXorEquiv c) _ _ fun _ => rfl
-
 /-- Fourier-basis diagonal phase operator multiplying coordinate `y` by `walshSign c y`. -/
 noncomputable def phaseShift {m : ℕ} (c : BitVec m) : QState (BitVec m) →ₗ[ℂ] QState (BitVec m) where
   toFun ψ := WithLp.toLp 2 fun y => (walshSign c y : ℂ) * ψ y
@@ -255,22 +245,6 @@ noncomputable def phaseShift {m : ℕ} (c : BitVec m) : QState (BitVec m) →ₗ
 /-- Coordinate formula for `phaseShift c ψ`. -/
 @[simp] theorem phaseShift_apply {m : ℕ} (c : BitVec m) (ψ : QState (BitVec m)) (y : BitVec m) :
     phaseShift c ψ y = (walshSign c y : ℂ) * ψ y := rfl
-
-/-- `phaseShift c` is involutive. -/
-theorem phaseShift_involutive {m : ℕ} (c : BitVec m) :
-    (phaseShift c).comp (phaseShift c) = LinearMap.id := by
-  ext ψ y
-  simp only [LinearMap.comp_apply, LinearMap.id_apply, phaseShift_apply, ← mul_assoc,
-    ← Complex.ofReal_mul, walshSign_mul_self, Complex.ofReal_one, one_mul]
-
-/-- `phaseShift c` is unitary. -/
-theorem phaseShift_isUnitary {m : ℕ} (c : BitVec m) : IsUnitary (phaseShift c) := fun ψ φ => by
-  simp only [QState.inner_eq_sum, phaseShift_apply, map_mul, Complex.conj_ofReal]
-  refine Finset.sum_congr rfl fun y _ => ?_
-  calc (walshSign c y : ℂ) * starRingEnd ℂ (ψ y) * ((walshSign c y : ℂ) * φ y)
-      = ((walshSign c y * walshSign c y : ℝ) : ℂ) * (starRingEnd ℂ (ψ y) * φ y) := by
-          rw [Complex.ofReal_mul]; ring
-    _ = starRingEnd ℂ (ψ y) * φ y := by rw [walshSign_mul_self, Complex.ofReal_one, one_mul]
 
 /-- Intertwining identity: `wht m (xorShift c ψ) = phaseShift c (wht m ψ)`. -/
 theorem wht_xorShift {m : ℕ} (c : BitVec m) (ψ : QState (BitVec m)) :
@@ -304,18 +278,6 @@ noncomputable def uniformState (m : ℕ) : QState (BitVec m) :=
 /-- Coordinate formula for `uniformState m`. -/
 @[simp] theorem uniformState_apply (m : ℕ) (y : BitVec m) :
     uniformState m y = ((1 / Real.sqrt (2 ^ m : ℝ) : ℝ) : ℂ) := rfl
-
-/-- `uniformState m` has unit norm. -/
-theorem norm_uniformState (m : ℕ) : ‖uniformState m‖ = 1 := by
-  have hpos : (0 : ℝ) < (2 ^ m : ℝ) := by positivity
-  have hsq : ‖uniformState m‖ ^ 2 = 1 := by
-    rw [QState.norm_sq_eq]
-    simp only [uniformState_apply, Complex.norm_real, Real.norm_eq_abs,
-      abs_of_pos (one_div_pos.mpr (sqrt_two_pow_pos m)), Finset.sum_const, Finset.card_univ,
-      card_bitVec, nsmul_eq_mul, div_pow, one_pow, Real.sq_sqrt (le_of_lt hpos),
-      Nat.cast_pow, Nat.cast_ofNat]
-    field_simp [ne_of_gt hpos]
-  nlinarith [norm_nonneg (uniformState m)]
 
 /-- `wht m |0⟩ = |0̂⟩`. -/
 theorem wht_zero_eq_uniform (m : ℕ) : wht m (QState.basis (0 : BitVec m)) = uniformState m := by

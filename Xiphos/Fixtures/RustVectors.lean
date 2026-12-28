@@ -209,13 +209,13 @@ theorem encap3_pk_992_matches_rust :
   have hdeser : deserializePk768 encap3PkBytes = encap3PkUnpacked := by
     apply Prod.ext
     · funext ell; ext ⟨i, hi⟩
-      simp only [deserializePk768, encap3PkBytes, encap3PkUnpacked, splitBytes, deserializeVec10,
+      simp only [deserializePk768, deserializePkGen, encap3PkBytes, encap3PkUnpacked, splitBytes, deserializeVec10,
         deserializeElem10, vector_get_eq, Vector.getElem_ofFn, Vector.getElem_replicate]
       have hlt : i % 4 < 4 := Nat.mod_lt _ (by omega)
       suffices ∀ j (hj : j < 4), unpack10Group 255 255 255 255 255 ⟨j, hj⟩ = 1023 from this (i % 4) hlt
       intro j hj; interval_cases j <;> rfl
     · exact byteArr_ext fun i hi => by
-        simp [deserializePk768, encap3PkBytes, encap3PkUnpacked, splitBytes]
+        simp [deserializePk768, deserializePkGen, encap3PkBytes, encap3PkUnpacked, splitBytes]
   exact ⟨hdeser, by rw [← hdeser, serializePk768_deserializePk768]⟩
 
 /-- Spliced 992-byte `keygen-0.pk` carrying exact bytes at offsets `0..10`, `320..325`,
@@ -240,7 +240,7 @@ private theorem deserializePk768_vecB_coeff (bs : ByteArr 992) (ell : Fin 3) (id
         (bs[o]'(by omega)) (bs[o + 1]'(by omega)) (bs[o + 2]'(by omega))
         (bs[o + 3]'(by omega)) (bs[o + 4]'(by omega))
         ⟨idx.val % 4, Nat.mod_lt _ (by omega)⟩ := by
-  simp only [deserializePk768, splitBytes, deserializeVec10, deserializeElem10,
+  simp only [deserializePk768, deserializePkGen, splitBytes, deserializeVec10, deserializeElem10,
     vector_get_eq, Vector.getElem_ofFn, Nat.add_assoc]
 
 /-- **Full 992-byte `keygen-0` public-key wire-layout match.** -/
@@ -262,7 +262,7 @@ theorem keygen0_pk_splice_matches_rust :
   all_goals first
     | (rw [deserializePk768_vecB_coeff]; simp only [keygen0PkSpliceBytes, Vector.getElem_ofFn]; rfl)
     | exact byteArr_ext fun i hi => by
-        simp [deserializePk768, splitBytes, keygen0PkSpliceBytes, keygen0MatSeedByteArr,
+        simp [deserializePk768, deserializePkGen, splitBytes, keygen0PkSpliceBytes, keygen0MatSeedByteArr,
           show ¬(960 + i < 10) by omega, show ¬(320 ≤ 960 + i ∧ 960 + i < 325) by omega,
           show ¬(640 ≤ 960 + i ∧ 960 + i < 645) by omega]
 

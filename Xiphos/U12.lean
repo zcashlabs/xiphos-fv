@@ -103,62 +103,61 @@ def DeferredOrderDecap (P : XiphosPrimitives) (L : NoteLayer P)
 
 /-! ## Equivalence and Stage-1 validity theorems -/
 
+section Theorems
+
+variable (P : XiphosPrimitives) (L : NoteLayer P) (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt)
+
+/-- Predicate asserting that AEAD produced `pt` and FO re-encryption accepts `ct`. -/
+abbrev FoValid (pt : L.Plaintext) : Prop :=
+  L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
+    ct = (XiphosEncap P (XiphosPkeDecrypt P sk ct) (XiphosSkToPk P sk (L.extractDiv pt))).ct
+
 /-- Exact characterization of Stage-1 acceptance (`okStage1 pt`). -/
-theorem deferredOrderStage1_eq_ok_iff (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) (pt : L.Plaintext) :
-    DeferredOrderStage1 P L sk ct cEnc = .okStage1 pt ↔
-      L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
-      ct = (XiphosEncap P (XiphosPkeDecrypt P sk ct)
-        (XiphosSkToPk P sk (L.extractDiv pt))).ct := by
+theorem deferredOrderStage1_eq_ok_iff (pt : L.Plaintext) :
+    DeferredOrderStage1 P L sk ct cEnc = .okStage1 pt ↔ FoValid P L sk ct cEnc pt := by
   have hdecap : XiphosDecap P sk ct (deferredStage1Closure P L cEnc) = some pt ↔
-      L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
-      ct = (XiphosEncap P (XiphosPkeDecrypt P sk ct)
-        (XiphosSkToPk P sk (L.extractDiv pt))).ct := by
+      FoValid P L sk ct cEnc pt := by
     rw [xiphosDecap_eq_some_iff]
     cases ha : L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc with
-    | none => simp [deferredStage1Closure, ha]
+    | none => simp [deferredStage1Closure, FoValid, ha]
     | some val =>
-      simp only [deferredStage1Closure, ha, ClosureResult.ok.injEq, Option.some.injEq]
-      exact ⟨fun ⟨d, ⟨hd, hv⟩, hct⟩ => ⟨hv, by subst hd; subst hv; exact hct⟩,
+      simp only [deferredStage1Closure, FoValid, ha, ClosureResult.ok.injEq, Option.some.injEq]
+      exact ⟨fun ⟨_, ⟨hd, hv⟩, hct⟩ => ⟨hv, by subst hd; subst hv; exact hct⟩,
         fun ⟨hv, hct⟩ => ⟨L.extractDiv pt, ⟨by subst hv; rfl, hv⟩, hct⟩⟩
   unfold DeferredOrderStage1
   cases h : XiphosDecap P sk ct (deferredStage1Closure P L cEnc) with
-  | none =>
-    simp only [reduceCtorEq, false_iff]
-    intro hr; rw [← hdecap] at hr; simp [h] at hr
-  | some pt' =>
-    rw [← hdecap, h]; simp [eq_comm]
+  | none => exact ⟨by simp, fun hr => by rw [← hdecap] at hr; simp [h] at hr⟩
+  | some _ => rw [← hdecap, h]; simp [eq_comm]
 
-/-- Outcome of `DeferredOrderDecap` in terms of AEAD, FO validity, and `checkNote`. -/
-private theorem deferredOrder_eq_some_of_okStage1 (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) (pt : L.Plaintext)
-    (h : DeferredOrderStage1 P L sk ct cEnc = .okStage1 pt) :
-    L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
-      ct = (XiphosEncap P (XiphosPkeDecrypt P sk ct)
-        (XiphosSkToPk P sk (L.extractDiv pt))).ct :=
-  (deferredOrderStage1_eq_ok_iff P L sk ct cEnc pt).mp h
+/-- Helper characterizing `DeferredOrderDecap` via `FoValid` and `checkNote`. -/
+private theorem deferredOrder_iff_foValid_and {R : U12Outcome L.Note → Prop}
+    (Q : L.Plaintext → Prop) (hbot : ¬ R .botStage1)
+    (hok : ∀ pt, R (match L.checkNote pt with | none => .botStage2 | some n => .note n) ↔ Q pt) :
+    R (DeferredOrderDecap P L sk ct cEnc) ↔ ∃ pt, FoValid P L sk ct cEnc pt ∧ Q pt := by
+  unfold DeferredOrderDecap DeferredOrderStage2
+  cases hs1 : DeferredOrderStage1 P L sk ct cEnc with
+  | botStage1 =>
+    refine ⟨fun hr => absurd hr hbot, fun ⟨pt, hv, _⟩ => ?_⟩
+    have := (deferredOrderStage1_eq_ok_iff P L sk ct cEnc pt).mpr hv; simp [hs1] at this
+  | okStage1 pt =>
+    have hv := (deferredOrderStage1_eq_ok_iff P L sk ct cEnc pt).mp hs1
+    dsimp only; rw [hok]
+    exact ⟨fun hq => ⟨pt, hv, hq⟩, fun ⟨_, hv', hq⟩ => Option.some.inj (hv'.1.symm.trans hv.1) ▸ hq⟩
 
 /-- **Exact Stage-1 validity characterization.** Stage 2 is reached iff AEAD succeeded with `pt`
 and FO re-encryption accepted `ct` under `L.extractDiv pt`. -/
-theorem deferredOrder_stage2_iff_fo_valid (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) :
+theorem deferredOrder_stage2_iff_fo_valid :
     (DeferredOrderDecap P L sk ct cEnc).reachedStage2 = true ↔
       ∃ pt : L.Plaintext,
         L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
         ct = (XiphosEncap P (XiphosPkeDecrypt P sk ct)
           (XiphosSkToPk P sk (L.extractDiv pt))).ct := by
-  unfold DeferredOrderDecap DeferredOrderStage2
-  cases hs1 : DeferredOrderStage1 P L sk ct cEnc with
-  | botStage1 =>
-    refine ⟨by simp [U12Outcome.reachedStage2], fun ⟨pt, hr⟩ => ?_⟩
-    have hok := (deferredOrderStage1_eq_ok_iff P L sk ct cEnc pt).mpr hr; simp [hs1] at hok
-  | okStage1 pt =>
-    dsimp only; cases L.checkNote pt <;>
-      exact iff_of_true rfl ⟨pt, deferredOrder_eq_some_of_okStage1 P L sk ct cEnc pt hs1⟩
+  simpa using deferredOrder_iff_foValid_and P L sk ct cEnc (R := fun o => o.reachedStage2 = true)
+    (fun _ => True) (by simp [U12Outcome.reachedStage2])
+    (fun pt => by cases L.checkNote pt <;> simp [U12Outcome.reachedStage2])
 
 /-- **Stage-1 validity invariant.** Reaching Stage 2 implies AEAD and FO re-encryption succeeded. -/
-theorem deferredOrder_stage2_implies_fo_valid (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt)
+theorem deferredOrder_stage2_implies_fo_valid
     (h_stage2 : (DeferredOrderDecap P L sk ct cEnc).reachedStage2 = true) :
     ∃ pt : L.Plaintext,
       L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
@@ -167,8 +166,7 @@ theorem deferredOrder_stage2_implies_fo_valid (P : XiphosPrimitives) (L : NoteLa
   (deferredOrder_stage2_iff_fo_valid P L sk ct cEnc).mp h_stage2
 
 /-- **FO-invalid ciphertexts terminate at `botStage1` (F-02 and F-04).** `checkNote` never runs. -/
-theorem deferredOrder_botStage1_on_fo_reject (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) (pt : L.Plaintext)
+theorem deferredOrder_botStage1_on_fo_reject (pt : L.Plaintext)
     (h_aead : L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt)
     (h_ne : ct ≠ (XiphosEncap P (XiphosPkeDecrypt P sk ct)
       (XiphosSkToPk P sk (L.extractDiv pt))).ct) :
@@ -179,28 +177,19 @@ theorem deferredOrder_botStage1_on_fo_reject (P : XiphosPrimitives) (L : NoteLay
   rw [h_aead] at ha'; cases ha'; exact h_ne hct'
 
 /-- **Exact characterization of `botStage2`.** AEAD and FO succeeded, and `checkNote` rejected. -/
-theorem deferredOrder_botStage2_iff (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) :
+theorem deferredOrder_botStage2_iff :
     DeferredOrderDecap P L sk ct cEnc = .botStage2 ↔
       ∃ pt : L.Plaintext,
         L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
         ct = (XiphosEncap P (XiphosPkeDecrypt P sk ct)
           (XiphosSkToPk P sk (L.extractDiv pt))).ct ∧
         L.checkNote pt = none := by
-  unfold DeferredOrderDecap DeferredOrderStage2
-  cases hs1 : DeferredOrderStage1 P L sk ct cEnc with
-  | botStage1 =>
-    refine ⟨by simp, fun ⟨pt, ha, hct, _⟩ => ?_⟩
-    have hok := (deferredOrderStage1_eq_ok_iff P L sk ct cEnc pt).mpr ⟨ha, hct⟩; simp [hs1] at hok
-  | okStage1 pt =>
-    have hv := deferredOrder_eq_some_of_okStage1 P L sk ct cEnc pt hs1
-    dsimp only; cases hc : L.checkNote pt with
-    | none => exact iff_of_true rfl ⟨pt, hv.1, hv.2, hc⟩
-    | some _ => exact ⟨by simp, fun ⟨_, ha, _, hc'⟩ => by rw [hv.1] at ha; cases ha; simp [hc] at hc'⟩
+  simpa [and_assoc] using deferredOrder_iff_foValid_and P L sk ct cEnc
+    (R := fun o => o = .botStage2) (fun pt => L.checkNote pt = none) (by simp)
+    (fun pt => by cases L.checkNote pt <;> simp)
 
 /-- **Exact characterization of `DraftedOrderDecap`.** -/
-theorem draftedOrder_eq_some_iff (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) (n : L.Note) :
+theorem draftedOrder_eq_some_iff (n : L.Note) :
     DraftedOrderDecap P L sk ct cEnc = some n ↔
       ∃ pt : L.Plaintext,
         L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
@@ -213,40 +202,29 @@ theorem draftedOrder_eq_some_iff (P : XiphosPrimitives) (L : NoteLayer P)
   | some pt => cases hc : L.checkNote pt <;> simp [hc]
 
 /-- **Exact characterization of `(DeferredOrderDecap ...).toResult`.** -/
-theorem deferredOrder_toResult_eq_some_iff (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) (n : L.Note) :
+theorem deferredOrder_toResult_eq_some_iff (n : L.Note) :
     (DeferredOrderDecap P L sk ct cEnc).toResult = some n ↔
       ∃ pt : L.Plaintext,
         L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sk ct)) cEnc = some pt ∧
         L.checkNote pt = some n ∧
         ct = (XiphosEncap P (XiphosPkeDecrypt P sk ct)
           (XiphosSkToPk P sk (L.extractDiv pt))).ct := by
-  unfold DeferredOrderDecap DeferredOrderStage2
-  cases hs1 : DeferredOrderStage1 P L sk ct cEnc with
-  | botStage1 =>
-    refine ⟨by simp [U12Outcome.toResult], fun ⟨pt, ha, _, hct⟩ => ?_⟩
-    have hok := (deferredOrderStage1_eq_ok_iff P L sk ct cEnc pt).mpr ⟨ha, hct⟩; simp [hs1] at hok
-  | okStage1 pt =>
-    have hv := deferredOrder_eq_some_of_okStage1 P L sk ct cEnc pt hs1
-    dsimp only; cases hc : L.checkNote pt with
-    | none => exact ⟨by simp [U12Outcome.toResult],
-        fun ⟨_, ha, hc', _⟩ => by rw [hv.1] at ha; cases ha; simp [hc] at hc'⟩
-    | some n' => exact ⟨fun h => (Option.some.inj h) ▸ ⟨pt, hv.1, hc, hv.2⟩,
-        fun ⟨_, ha, hc', _⟩ => by rw [hv.1] at ha; cases ha; rw [hc] at hc'; exact hc'⟩
+  have h := deferredOrder_iff_foValid_and P L sk ct cEnc
+    (R := fun o => o.toResult = some n) (fun pt => L.checkNote pt = some n)
+    (by simp [U12Outcome.toResult]) (fun pt => by cases L.checkNote pt <;> simp [U12Outcome.toResult])
+  exact h.trans (exists_congr fun _ => ⟨fun ⟨⟨ha, hct⟩, hc⟩ => ⟨ha, hc, hct⟩,
+    fun ⟨ha, hc, hct⟩ => ⟨⟨ha, hct⟩, hc⟩⟩)
 
 /-- **Unconditional functional equivalence of U-12 and the drafted order.** -/
-theorem deferredOrder_toResult_eq_draftedOrder (P : XiphosPrimitives) (L : NoteLayer P)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) :
+theorem deferredOrder_toResult_eq_draftedOrder :
     (DeferredOrderDecap P L sk ct cEnc).toResult = DraftedOrderDecap P L sk ct cEnc :=
   Option.ext fun n =>
     (deferredOrder_toResult_eq_some_iff P L sk ct cEnc n).trans
       (draftedOrder_eq_some_iff P L sk ct cEnc n).symm
 
 /-- Equivalence when the drafted order reads the diversifier from `noteDiv n = L.extractDiv pt`. -/
-theorem deferredOrder_toResult_eq_draftedOrder_noteDiv (P : XiphosPrimitives) (L : NoteLayer P)
-    (noteDiv : L.Note → P.D)
-    (h_div : ∀ pt n, L.checkNote pt = some n → noteDiv n = L.extractDiv pt)
-    (sk : P.Sk) (ct : P.Ct) (cEnc : L.EncCt) :
+theorem deferredOrder_toResult_eq_draftedOrder_noteDiv (noteDiv : L.Note → P.D)
+    (h_div : ∀ pt n, L.checkNote pt = some n → noteDiv n = L.extractDiv pt) :
     (DeferredOrderDecap P L sk ct cEnc).toResult =
       XiphosDecap P sk ct (fun k =>
         match L.aeadDecrypt (L.kdf k) cEnc with
@@ -260,5 +238,7 @@ theorem deferredOrder_toResult_eq_draftedOrder_noteDiv (P : XiphosPrimitives) (L
     dsimp only; cases hc : L.checkNote pt with
     | none => rfl
     | some n => dsimp only; rw [h_div pt n hc]
+
+end Theorems
 
 end Xiphos.U12

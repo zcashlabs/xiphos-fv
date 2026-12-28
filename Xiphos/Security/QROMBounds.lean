@@ -39,13 +39,6 @@ private theorem sqrt2_bounds : (1 : ℝ) < Real.sqrt 2 ∧ Real.sqrt 2 < 2 := by
       rw [show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
     rw [h2]; exact Real.sqrt_lt_sqrt (by norm_num) (by norm_num)
 
-/-- Square-root-free rational crossover: `(8 * qH ^ 2 * δ) ^ 2 ≤ (8 * qH) ^ 2 * δ ↔ qH ^ 2 * δ ≤ 1`. -/
-theorem qrom_dfr_crossover_poly_iff {qH δ : ℚ} (hqH : 0 < qH) (hδ : 0 < δ) :
-    (8 * qH ^ 2 * δ) ^ 2 ≤ (8 * qH) ^ 2 * δ ↔ qH ^ 2 * δ ≤ 1 := by
-  have hpos : (0 : ℚ) < 64 * qH ^ 2 * δ := by positivity
-  rw [show (8 * qH ^ 2 * δ) ^ 2 = (64 * qH ^ 2 * δ) * (qH ^ 2 * δ) by ring,
-    show (8 * qH) ^ 2 * δ = (64 * qH ^ 2 * δ) * 1 by ring, mul_le_mul_iff_right₀ hpos]
-
 /-- Real query-threshold crossover: `8 * qH ^ 2 * δ ≤ 8 * qH * √δ ↔ qH ≤ (√δ)⁻¹`. -/
 theorem qrom_dfr_crossover_iff {qH δ : ℝ} (hqH : 0 < qH) (hδ : 0 < δ) :
     8 * qH ^ 2 * δ ≤ 8 * qH * Real.sqrt δ ↔ qH ≤ (Real.sqrt δ)⁻¹ := by
@@ -57,45 +50,6 @@ theorem qrom_dfr_crossover_iff {qH δ : ℝ} (hqH : 0 < qH) (hδ : 0 < δ) :
     _ ↔ qH * Real.sqrt δ ≤ 1 := mul_le_mul_iff_right₀ hfac
     _ ↔ qH ≤ 1 / Real.sqrt δ := (le_div_iff₀ hsqrt_pos).symm
     _ ↔ qH ≤ (Real.sqrt δ)⁻¹ := by rw [one_div]
-
-/-- Real squared-product crossover: `8 * qH ^ 2 * δ ≤ 8 * qH * √δ ↔ qH ^ 2 * δ ≤ 1`. -/
-theorem qrom_dfr_crossover_sq_iff {qH δ : ℝ} (hqH : 0 < qH) (hδ : 0 < δ) :
-    8 * qH ^ 2 * δ ≤ 8 * qH * Real.sqrt δ ↔ qH ^ 2 * δ ≤ 1 := by
-  have hsqrt_pos : 0 < Real.sqrt δ := Real.sqrt_pos.mpr hδ
-  have hnonneg : 0 ≤ qH * Real.sqrt δ := by positivity
-  rw [qrom_dfr_crossover_iff hqH hδ, ← one_div, le_div_iff₀ hsqrt_pos]
-  rw [show qH ^ 2 * δ = (qH * Real.sqrt δ) ^ 2 by rw [mul_pow, Real.sq_sqrt hδ.le]]
-  constructor
-  · intro h; simpa using pow_le_pow_left₀ hnonneg h 2
-  · intro h
-    have := Real.sqrt_le_sqrt (by simpa using h : (qH * Real.sqrt δ) ^ 2 ≤ (1 : ℝ) ^ 2)
-    rwa [Real.sqrt_sq hnonneg, Real.sqrt_sq (by norm_num)] at this
-
-/-- At the crossover threshold `qH = (√δ)⁻¹`, both QROM DFR expressions coincide and equal `8`. -/
-theorem qrom_dfr_crossover_eq {δ : ℝ} (hδ : 0 < δ) :
-    8 * ((Real.sqrt δ)⁻¹) ^ 2 * δ = 8 * (Real.sqrt δ)⁻¹ * Real.sqrt δ ∧
-      8 * ((Real.sqrt δ)⁻¹) ^ 2 * δ = 8 := by
-  have hval : 8 * ((Real.sqrt δ)⁻¹) ^ 2 * δ = 8 := by
-    rw [inv_pow, Real.sq_sqrt hδ.le, mul_assoc, inv_mul_cancel₀ hδ.ne', mul_one]
-  have hval' : 8 * (Real.sqrt δ)⁻¹ * Real.sqrt δ = 8 := by
-    rw [mul_assoc, inv_mul_cancel₀ (Real.sqrt_pos.mpr hδ).ne', mul_one]
-  exact ⟨hval.trans hval'.symm, hval⟩
-
-/-- Throughout `8 * qH ^ 2 * δ < 1`, the quadratic bound is strictly smaller than `8 * qH * √δ`. -/
-theorem qrom_dfr_quad_lt_sqrt_of_lt_one {qH δ : ℝ} (hqH : 0 < qH) (hδ : 0 < δ)
-    (hlt : 8 * qH ^ 2 * δ < 1) :
-    8 * qH ^ 2 * δ < 8 * qH * Real.sqrt δ := by
-  have hsqrt_pos : 0 < Real.sqrt δ := Real.sqrt_pos.mpr hδ
-  have hfac : 0 < 8 * qH * Real.sqrt δ := by positivity
-  have hprod_sq : (qH * Real.sqrt δ) ^ 2 < (1 : ℝ) ^ 2 := by
-    rw [mul_pow, Real.sq_sqrt hδ.le, one_pow]
-    linarith [show 0 < qH ^ 2 * δ by positivity]
-  have hprod : qH * Real.sqrt δ < 1 := by
-    have := Real.sqrt_lt_sqrt (sq_nonneg _) hprod_sq
-    rwa [Real.sqrt_sq (by positivity), Real.sqrt_sq (by norm_num)] at this
-  calc 8 * qH ^ 2 * δ = (8 * qH * Real.sqrt δ) * (qH * Real.sqrt δ) := quad_eq_factor hδ
-    _ < (8 * qH * Real.sqrt δ) * 1 := mul_lt_mul_of_pos_left hprod hfac
-    _ = 8 * qH * Real.sqrt δ := mul_one _
 
 /-- **Algebraic QROM DFR crossover.** Piecewise evaluation of `min (8 * qH ^ 2 * δ) (8 * qH * √δ)`
 on both sides of the crossover `qH = (√δ)⁻¹`. -/

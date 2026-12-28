@@ -93,7 +93,6 @@ def toOption {D T : Type} : ClosureResult D T → Option (D × T)
 /-- `toOption ∘ ofOption = id`. -/
 theorem toOption_ofOption {D T : Type} (x : Option (D × T)) :
     (ofOption x).toOption = x := by cases x <;> rfl
-
 /-- `ofOption ∘ toOption = id`. -/
 theorem ofOption_toOption {D T : Type} (x : ClosureResult D T) :
     ofOption x.toOption = x := by cases x <;> rfl
@@ -247,17 +246,19 @@ def XiphosDecap (P : XiphosPrimitives) {T : Type} (sk : P.Sk) (ct : P.Ct)
 /-- `XiphosPkeDecrypt` depends only on the expanded secret vector `s`. -/
 theorem xiphosPkeDecrypt_eq (P : XiphosPrimitives) (sk : P.Sk) (ct : P.Ct) :
     XiphosPkeDecrypt P sk ct = P.pkeDecrypt (XiphosExpandSecretKey P sk).s ct := rfl
-
 /-- `pkh` in `XiphosDerivePublicKey` equals `H_pk` applied to `pk`. -/
 theorem xiphosDerivePublicKey_pkh (P : XiphosPrimitives) (s : P.SecVec) (matSeed : P.Seed)
     (d : P.D) :
     (XiphosDerivePublicKey P s matSeed d).pkh =
       P.H_pk (XiphosDerivePublicKey P s matSeed d).pk := rfl
-
 /-- `DecapTrace.provisionalKey` equals `XiphosProvisionalKey`. -/
 theorem xiphosDecapTrace_provisionalKey (P : XiphosPrimitives) {T : Type} (sk : P.Sk) (ct : P.Ct)
     (decrypt : P.K → ClosureResult P.D T) :
     (XiphosDecapTrace P sk ct decrypt).provisionalKey = XiphosProvisionalKey P sk ct := rfl
+
+private theorem provKey_eq (P : XiphosPrimitives) (sk : P.Sk) (ct : P.Ct) :
+    P.H_ss (P.pkeDecrypt (XiphosExpandSecretKey P sk).s ct) (P.H_ct ct) =
+      XiphosProvisionalKey P sk ct := rfl
 
 /-- On closure success `ok d v`, `reencCt` equals the FO re-encryption under `XiphosSkToPk P sk d`. -/
 theorem xiphosDecapTrace_reencCt_of_ok (P : XiphosPrimitives) {T : Type} (sk : P.Sk) (ct : P.Ct)
@@ -265,8 +266,7 @@ theorem xiphosDecapTrace_reencCt_of_ok (P : XiphosPrimitives) {T : Type} (sk : P
     (h_dec : decrypt (XiphosProvisionalKey P sk ct) = .ok d v) :
     (XiphosDecapTrace P sk ct decrypt).reencCt =
       (XiphosEncap P (XiphosPkeDecrypt P sk ct) (XiphosSkToPk P sk d)).ct := by
-  simp [XiphosDecapTrace, show P.H_ss (P.pkeDecrypt (XiphosExpandSecretKey P sk).s ct) (P.H_ct ct) =
-      XiphosProvisionalKey P sk ct from rfl, h_dec, XiphosPkeDecrypt, XiphosEncap, XiphosSkToPk,
+  simp [XiphosDecapTrace, provKey_eq, h_dec, XiphosPkeDecrypt, XiphosEncap, XiphosSkToPk,
     XiphosDerivePublicKey, ctSelect, ClosureResult.isOk, ClosureResult.diversifierOr]
 
 /-- **Exact acceptance characterization.** `XiphosDecap` returns `some v` iff the closure returns
@@ -277,10 +277,7 @@ theorem xiphosDecap_eq_some_iff (P : XiphosPrimitives) {T : Type} (sk : P.Sk) (c
       ∃ d : P.D,
         decrypt (XiphosProvisionalKey P sk ct) = .ok d v ∧
         ct = (XiphosEncap P (XiphosPkeDecrypt P sk ct) (XiphosSkToPk P sk d)).ct := by
-  have hprov : P.H_ss (P.pkeDecrypt (XiphosExpandSecretKey P sk).s ct) (P.H_ct ct) =
-      XiphosProvisionalKey P sk ct := rfl
-  dsimp only [XiphosDecap, XiphosDecapTrace]
-  rw [hprov]
+  dsimp only [XiphosDecap, XiphosDecapTrace]; rw [provKey_eq]
   cases h : decrypt (XiphosProvisionalKey P sk ct) with
   | err => simp
   | ok d val =>
@@ -292,7 +289,7 @@ theorem xiphosDecap_eq_some_iff (P : XiphosPrimitives) {T : Type} (sk : P.Sk) (c
     · intro hout; split at hout
       · exact ⟨d, ⟨rfl, Option.some.inj hout⟩, (ctEq_eq_true_iff P _ _).mp ‹_›⟩
       · cases hout
-    · rintro ⟨d', ⟨rfl, rfl⟩, hct⟩; rw [(ctEq_eq_true_iff P _ _).mpr hct]; rfl
+    · rintro ⟨_, ⟨rfl, rfl⟩, hct⟩; rw [(ctEq_eq_true_iff P _ _).mpr hct]; rfl
 
 /-- **Functional correctness.** When PKE decryption recovers `m` and the closure returns `ok d v`
 on the honest provisional key, `XiphosDecap` returns `some v`. -/
@@ -324,8 +321,7 @@ theorem xiphosDecapTrace_fallback_on_err (P : XiphosPrimitives) {T : Type}
     let tr := XiphosDecapTrace P sk ct decrypt
     tr.selectedMatSeed = P.H_fb (XiphosExpandSecretKey P sk).z (P.H_ct ct) ∧
       tr.selectedDiv = P.zeroDiv ∧ tr.accept = false ∧ tr.output = none := by
-  simp [XiphosDecapTrace, show P.H_ss (P.pkeDecrypt (XiphosExpandSecretKey P sk).s ct) (P.H_ct ct) =
-      XiphosProvisionalKey P sk ct from rfl, h_err, ClosureResult.isOk, ctSelect_false, ctAnd_eq_and]
+  simp [XiphosDecapTrace, provKey_eq, h_err, ClosureResult.isOk, ctSelect_false, ctAnd_eq_and]
 
 /-- **Rejection on mismatched re-encryption (F-02 general).** -/
 theorem xiphosDecap_rejects_mismatched_ct (P : XiphosPrimitives) {T : Type}

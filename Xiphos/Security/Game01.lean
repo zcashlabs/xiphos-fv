@@ -46,34 +46,6 @@ def patchTables {T : XiphosTypes} (O : (xiphosOracleSpec T).Tables) (matSeed z :
     patchTables O matSeed z rhoIndep fbIndep .H_div (matSeed, d) = rhoIndep d :=
   ite_eq_left rfl
 
-/-- On `z`, `patchTables` returns `fbIndep cth`. -/
-@[simp] theorem patchTables_H_fb_self {T : XiphosTypes} (O : (xiphosOracleSpec T).Tables)
-    (matSeed z : T.Seed) (rhoIndep : T.Div → T.Seed) (fbIndep : T.CtHash → T.Seed)
-    (cth : T.CtHash) :
-    patchTables O matSeed z rhoIndep fbIndep .H_fb (z, cth) = fbIndep cth :=
-  ite_eq_left rfl
-
-/-- Under `patchTables`, the Game 0 public view coincides with the Game 1 view built from `rhoIndep`. -/
-theorem game0_publicView_patchTables {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
-    (O : (xiphosOracleSpec T).Tables) (st : Game0State T M)
-    (rhoIndep : T.Div → T.Seed) (fbIndep : T.CtHash → T.Seed) :
-    st.publicView alg (patchTables O st.matSeed st.fallbackSecret rhoIndep fbIndep) =
-      { diversifiers := st.diversifiers
-        pubKeys := fun j => alg.derivePk st.secretVec (rhoIndep (st.diversifiers j))
-        ivkC := st.ivkC
-        challenge := st.challenge } := by
-  simp [Game0State.publicView, patchTables_H_div_self]
-
-/-- Under `patchTables`, Game 0 `decapU12With` agrees identically with Game 1 `decapU12With` on `O`. -/
-theorem game0_decapU12_patchTables {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
-    (matSeed z : T.Seed) (rhoIndep : T.Div → T.Seed) (fbIndep : T.CtHash → T.Seed)
-    (ivkC : T.ClassicalIvk) (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T) :
-    decapU12With alg s
-        (fun d => patchTables O matSeed z rhoIndep fbIndep .H_div (matSeed, d))
-        ivkC (patchTables O matSeed z rhoIndep fbIndep) q =
-      decapU12With alg s rhoIndep ivkC O q := by
-  simp [decapU12With, patchTables]
-
 /-! ## Non-fabricable break data and computable reduction -/
 
 /-- Explicit preimage-hit break certifying a query to `H_div` carrying `matSeed` or `H_fb` carrying `z`. -/
@@ -175,11 +147,11 @@ theorem game01_hit_of_log_prob_le {T : XiphosTypes} (log : (xiphosOracleSpec T).
     rw [show P = (uniform T.Seed).bind fun ms => (uniform T.Seed).bind fun z => PMF.pure (ms, z) from rfl]
     simp_rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]
     rw [PMF.toOuterMeasure_apply]
-    refine tsum_congr fun ms => ?_
-    by_cases h : ms ∈ Sdiv
-    · simp only [h, Set.mem_ofPred_eq, ↓reduceIte, mul_one, Set.indicator_of_mem]
-      rw [(uniform T.Seed).tsum_coe, mul_one]
-    · simp [h]
+    exact tsum_congr fun ms => by
+      by_cases h : ms ∈ Sdiv
+      · simp only [h, Set.mem_ofPred_eq, ↓reduceIte, mul_one, Set.indicator_of_mem]
+        rw [(uniform T.Seed).tsum_coe, mul_one]
+      · simp [h]
   have hP2 : P.toOuterMeasure {p | p.2 ∈ Sfb} = (uniform T.Seed).toOuterMeasure Sfb := by
     rw [show P = (uniform T.Seed).bind fun ms => (uniform T.Seed).bind fun z => PMF.pure (ms, z) from rfl]
     simp_rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]
@@ -188,15 +160,9 @@ theorem game01_hit_of_log_prob_le {T : XiphosTypes} (log : (xiphosOracleSpec T).
           (@ite ℝ≥0∞ ((ms, z) ∈ {p : T.Seed × T.Seed | p.2 ∈ Sfb}) (Classical.propDecidable _) 1 0) =
           (uniform T.Seed).toOuterMeasure Sfb := by
       rw [PMF.toOuterMeasure_apply]
-      exact tsum_congr fun z => by
-        by_cases h : z ∈ Sfb
-        · rw [ite_eq_left (show (ms, z) ∈ {p : T.Seed × T.Seed | p.2 ∈ Sfb} from h),
-            mul_one, Set.indicator_of_mem h]
-        · rw [ite_eq_right (show (ms, z) ∉ {p : T.Seed × T.Seed | p.2 ∈ Sfb} from h),
-            mul_zero, Set.indicator_of_notMem h]
-    calc _ = ∑' ms, (uniform T.Seed) ms * (uniform T.Seed).toOuterMeasure Sfb :=
-          tsum_congr fun ms => congrArg ((uniform T.Seed) ms * ·) (hinner ms)
-      _ = _ := pmf_tsum_mul_const _ _
+      exact tsum_congr fun z => by by_cases h : z ∈ Sfb <;> simp [h]
+    exact (tsum_congr fun ms => congrArg ((uniform T.Seed) ms * ·) (hinner ms)).trans
+      (pmf_tsum_mul_const _ _)
   calc P.toOuterMeasure {p | HasGame01Hit log p.1 p.2}
       ≤ P.toOuterMeasure ({p | p.1 ∈ Sdiv} ∪ {p | p.2 ∈ Sfb}) :=
         P.toOuterMeasure.mono fun ⟨ms, z⟩ ⟨_, h, hm⟩ =>
@@ -222,29 +188,26 @@ theorem game01_bad_prob_le {T : XiphosTypes} {α : Type}
     (q .H_div + q .H_fb : ℝ≥0∞) / Fintype.card T.Seed := by
   let B : ℝ≥0∞ := (q .H_div + q .H_fb : ℝ≥0∞) / Fintype.card T.Seed
   rw [PMF.toOuterMeasure_bind_apply]
-  calc ∑' y, (A.runRandom []) y * _
-      ≤ ∑' y, (A.runRandom []) y * B := ENNReal.tsum_le_tsum fun y => by
-        by_cases hy : y ∈ (A.runRandom []).support
-        · have hdiv : y.2.count .H_div ≤ q .H_div := by
-            simpa [OracleSpec.Log.count] using runRandom_log_count_le hq hy .H_div
-          have hfb : y.2.count .H_fb ≤ q .H_fb := by
-            simpa [OracleSpec.Log.count] using runRandom_log_count_le hq hy .H_fb
-          have hbound : ((uniform T.Seed).bind fun ms =>
-              (uniform T.Seed).bind fun z => PMF.pure (ms, z)).toOuterMeasure
-              {p | HasGame01Hit y.2 p.1 p.2} ≤ B :=
-            (game01_hit_of_log_prob_le y.2).trans (by dsimp only [B]; gcongr)
-          have hmap : ((uniform T.Seed).bind fun ms =>
-              (uniform T.Seed).bind fun z => PMF.pure (y, ms, z)).toOuterMeasure
-              {w | HasGame01Hit w.1.2 w.2.1 w.2.2} =
-            ((uniform T.Seed).bind fun ms =>
-              (uniform T.Seed).bind fun z => PMF.pure (ms, z)).toOuterMeasure
-              {p | HasGame01Hit y.2 p.1 p.2} := by
-            simp only [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]; rfl
-          rw [hmap]; exact mul_le_mul_right hbound _
-        · have hz : (A.runRandom []) y = 0 := by
-            by_contra hne; exact hy (by rwa [PMF.mem_support_iff])
-          simp [hz]
-    _ = B := pmf_tsum_mul_const _ B
+  refine (ENNReal.tsum_le_tsum (g := fun y => (A.runRandom []) y * B) fun y => ?_).trans_eq
+    (pmf_tsum_mul_const _ B)
+  by_cases hy : y ∈ (A.runRandom []).support
+  · have hdiv : y.2.count .H_div ≤ q .H_div := by
+      simpa [OracleSpec.Log.count] using runRandom_log_count_le hq hy .H_div
+    have hfb : y.2.count .H_fb ≤ q .H_fb := by
+      simpa [OracleSpec.Log.count] using runRandom_log_count_le hq hy .H_fb
+    have hbound : ((uniform T.Seed).bind fun ms =>
+        (uniform T.Seed).bind fun z => PMF.pure (ms, z)).toOuterMeasure
+        {p | HasGame01Hit y.2 p.1 p.2} ≤ B :=
+      (game01_hit_of_log_prob_le y.2).trans (by dsimp only [B]; gcongr)
+    have hmap : ((uniform T.Seed).bind fun ms =>
+        (uniform T.Seed).bind fun z => PMF.pure (y, ms, z)).toOuterMeasure
+        {w | HasGame01Hit w.1.2 w.2.1 w.2.2} =
+      ((uniform T.Seed).bind fun ms =>
+        (uniform T.Seed).bind fun z => PMF.pure (ms, z)).toOuterMeasure
+        {p | HasGame01Hit y.2 p.1 p.2} := by
+      simp only [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]; rfl
+    rw [hmap]; exact mul_le_mul_right hbound _
+  · simp [show (A.runRandom []) y = 0 by by_contra hne; exact hy (by rwa [PMF.mem_support_iff])]
 
 /-- **Game 0 → Game 1 distinguishing bound** (both directions) for any secret-keyed initial log
 `initLog matSeed z` supported inside `Game01BadKeys T matSeed z`. -/
@@ -266,58 +229,37 @@ theorem game01_hop_prob_le {T : XiphosTypes} {α : Type}
       ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
           (A.runRandom []).toOuterMeasure {y | HasGame01Hit y.2 ms z} ≤
       (q .H_div + q .H_fb : ℝ≥0∞) / Fintype.card T.Seed := by
-    have hswap :
-        (∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
-            (A.runRandom []).toOuterMeasure {y | HasGame01Hit y.2 ms z}) =
-        ((A.runRandom []).bind fun y =>
-          (uniform T.Seed).bind fun ms =>
-          (uniform T.Seed).bind fun z => PMF.pure (y, ms, z)).toOuterMeasure
-          {w | HasGame01Hit w.1.2 w.2.1 w.2.2} := by
-      simp_rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply,
-        PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
-      trans ∑' ms, ∑' y, ∑' z, (uniform T.Seed) ms * ((uniform T.Seed) z *
-          {y | HasGame01Hit y.2 ms z}.indicator (A.runRandom []) y)
-      · exact tsum_congr fun _ => ENNReal.tsum_comm
-      rw [ENNReal.tsum_comm]
-      refine tsum_congr fun y => tsum_congr fun ms => tsum_congr fun z => ?_
-      by_cases h : HasGame01Hit y.2 ms z
-      · simp [h]; ring
-      · simp [h]
-    exact hswap.le.trans (game01_bad_prob_le hq)
+    refine le_of_eq ?_ |>.trans (game01_bad_prob_le hq)
+    simp_rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply,
+      PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
+    trans ∑' ms, ∑' y, ∑' z, (uniform T.Seed) ms * ((uniform T.Seed) z *
+        {y | HasGame01Hit y.2 ms z}.indicator (A.runRandom []) y)
+    · exact tsum_congr fun _ => ENNReal.tsum_comm
+    rw [ENNReal.tsum_comm]
+    exact tsum_congr fun y => tsum_congr fun ms => tsum_congr fun z => by
+      by_cases h : HasGame01Hit y.2 ms z <;> simp [h]; ring
   have hstep (ms z : T.Seed) :=
     runRandom_identical_until_bad_le (A := A) (K := Game01BadKeys T ms z)
       (log₀ := initLog ms z) (log₁ := []) (fun x hx => by simp [hinit ms z x hx]) E
-  constructor
-  · simp_rw [PMF.toOuterMeasure_bind_apply]
-    calc ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
-            (A.runRandom (initLog ms z)).toOuterMeasure {y | y.1 ∈ E}
-        ≤ ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
-            ((A.runRandom []).toOuterMeasure {y | y.1 ∈ E} +
-              (A.runRandom []).toOuterMeasure {y | HasGame01Hit y.2 ms z}) :=
+  have havg (f g : T.Seed → T.Seed → ℝ≥0∞)
+      (hfg : ∀ ms z, f ms z ≤ g ms z + (A.runRandom []).toOuterMeasure {y | HasGame01Hit y.2 ms z}) :
+      ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z * f ms z ≤
+        ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z * g ms z +
+        (q .H_div + q .H_fb : ℝ≥0∞) / Fintype.card T.Seed := by
+    calc _ ≤ ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
+            (g ms z + (A.runRandom []).toOuterMeasure {y | HasGame01Hit y.2 ms z}) :=
           ENNReal.tsum_le_tsum fun ms => mul_le_mul_right
-            (ENNReal.tsum_le_tsum fun z => mul_le_mul_right (hstep ms z).1 _) _
-      _ = (A.runRandom []).toOuterMeasure {y | y.1 ∈ E} +
+            (ENNReal.tsum_le_tsum fun z => mul_le_mul_right (hfg ms z) _) _
+      _ = ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z * g ms z +
             ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
               (A.runRandom []).toOuterMeasure {y | HasGame01Hit y.2 ms z} := by
-          simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const, mul_add, ENNReal.tsum_add,
-            pmf_tsum_mul_const]
-      _ ≤ _ := by gcongr
-  · calc (A.runRandom []).toOuterMeasure {y | y.1 ∈ E}
-        = ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
-            (A.runRandom []).toOuterMeasure {y | y.1 ∈ E} := by
-          rw [pmf_tsum_mul_const, pmf_tsum_mul_const]
-      _ ≤ ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
-            ((A.runRandom (initLog ms z)).toOuterMeasure {y | y.1 ∈ E} +
-              (A.runRandom []).toOuterMeasure {y | HasGame01Hit y.2 ms z}) :=
-          ENNReal.tsum_le_tsum fun ms => mul_le_mul_right
-            (ENNReal.tsum_le_tsum fun z => mul_le_mul_right (hstep ms z).2 _) _
-      _ = ((uniform T.Seed).bind fun ms =>
-            (uniform T.Seed).bind fun z => A.runRandom (initLog ms z)).toOuterMeasure {y | y.1 ∈ E} +
-          ∑' ms, (uniform T.Seed) ms * ∑' z, (uniform T.Seed) z *
-            (A.runRandom []).toOuterMeasure {y | HasGame01Hit y.2 ms z} := by
-          simp_rw [mul_add, ENNReal.tsum_add, mul_add, ENNReal.tsum_add,
-            PMF.toOuterMeasure_bind_apply]
-      _ ≤ _ := by gcongr
+          simp_rw [mul_add, ENNReal.tsum_add]
+          rw [← ENNReal.tsum_add]
+          exact tsum_congr fun ms => by rw [← mul_add]
+      _ ≤ _ := add_le_add_right hbad _
+  simp_rw [PMF.toOuterMeasure_bind_apply]
+  exact ⟨by simpa only [pmf_tsum_mul_const] using havg _ _ fun ms z => (hstep ms z).1,
+    by simpa only [pmf_tsum_mul_const] using havg _ _ fun ms z => (hstep ms z).2⟩
 
 /-- **Game 0 → Game 1 concrete 256-bit bound** (`2 * qH / 2 ^ 256`). -/
 theorem game01_hop_prob_le_256 {T : XiphosTypes} {α : Type}
@@ -337,9 +279,9 @@ theorem game01_hop_prob_le_256 {T : XiphosTypes} {α : Type}
         (2 * (qH : ℝ≥0∞)) / ((2 : ℝ≥0∞) ^ 256) := by
   have hle : (q .H_div + q .H_fb : ℝ≥0∞) / Fintype.card T.Seed ≤
       (2 * (qH : ℝ≥0∞)) / ((2 : ℝ≥0∞) ^ 256) := by
-    have hden : (Fintype.card T.Seed : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by rw [hcard]; norm_cast
-    rw [hden, two_mul]; gcongr
+    rw [show (Fintype.card T.Seed : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 by rw [hcard]; norm_cast, two_mul]
+    gcongr
   have h := game01_hop_prob_le hq initLog hinit E
-  exact ⟨h.1.trans (by gcongr), h.2.trans (by gcongr)⟩
+  exact ⟨h.1.trans (add_le_add_right hle _), h.2.trans (add_le_add_right hle _)⟩
 
 end Xiphos.Security

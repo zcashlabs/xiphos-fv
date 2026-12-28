@@ -625,3 +625,127 @@ All 18 mutations were executed read-only via `lake env lean --stdin` (zero worki
 | W6-M16 | `SideChannelBridge.lean` (`probHonestGame0Leak_eq_strip`) | Drop `hct` constant-time hypothesis via `by intro; rfl` | **CAUGHT** (`Tactic rfl failed`) |
 | W6-M17 | `LiveCapstone.lean` (`honest_live_qrom_honest_enc_accepts_one`) | Mutate acceptance probability `1` → `0` | **CAUGHT** (`Type mismatch`) |
 | W6-M18 | `UnpublishedAndIntegrity.lean` (`unpub_div_total_prob_le`) | Drop `qD * (2^γ)⁻¹` spread term from `unpubDivError` | **CAUGHT** (`Type mismatch`) |
+
+---
+
+## 10. Wave 7 Elegance & Simplification Audit (`wave7-elegance-simplification`, vs. `a252b53`)
+
+Summary of the Wave 7 multi-stage simplification and dead-code removal pass on branch `wave7-elegance-simplification` (baseline commit `a252b53`). **Wave 7 verdict (`auditor-wave7`): PASS** — zero blocking defects, zero theorem-statement weakenings (`49/49` headline theorems preserved), `4/4` Wave 6 sanity checks intact, M1–M5 preserved, `0` forbidden tokens, `0` missing public docstrings, `0` real `/Users/` paths, `6/6` CI & differential gates green (`lake build --wfail` in `25.565s`, `3,102` jobs), and **15/15** fresh read-only scratch mutation tests caught (**102/102** cumulative Waves 1–7).
+
+### 10.1 Stage Summary
+
+- **Stage 1 — Dead QROM removal (−6,695 LOC, −2 modules, −43 `assert_axioms` pins):** Deleted the superseded Wave 5 compressed-oracle modules `Xiphos/QROM/LiveCompressed.lean` (`−4,073`) and `Xiphos/QROM/MultiCompressed.lean` (`−2,622`), removed their imports from `Xiphos.lean` (`−2`), and removed their 43 `TrustBoundary.lean` pins (25 from `LiveCompressed.lean`, 18 from `MultiCompressed.lean`).
+- **Stage 2 — Five parallel simplification tracks:** Simplified proofs, factored shared helpers, and tightened docstrings across `Xiphos/Security/*` + `Xiphos/Capstones.lean`, `Xiphos/Kopis/*` + `Xiphos/{Params,Spec,Batch,U12}.lean`, `Xiphos/QROM/*` core/foundations, the Wave 6 honest live QROM stack, and `Xiphos/Leakage/*` with **0 files growing** and **0 theorem statements weakened**.
+- **Stage 2.5 — Deep factoring & superseded-wrapper pruning:** Pruned superseded Wave 2–4 interactive IND-CCA2 builder/capstone wrappers from `Xiphos/QROM/InteractiveQROM.lean` (`1,300 → 584`, `−716`, `−55.1%`) while retaining all Wave 6 / `SideChannelBridge` foundations and `Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le`; deeply factored `Xiphos/Security/UnifiedROM.lean` (`4,754 → 4,035`, `−719`, `−15.1%`); and ran pass 2 across the seven Wave 6 modules (`10,533 → 7,213`, `−3,320`, `−31.5%`).
+- **Stage 3A — `TrustBoundary.lean` prune & minimal build fixes:**
+  - Removed the exact **8** superseded `InteractiveQROM.lean` pins (**7** `assert_axioms` + **1** `assert_computable`) and updated the section header comment to `Interactive 7-Oracle QROM Lifting & Unlinkability`.
+  - Verified vs. `a252b53`: **`681 → 630` pins** (`assert_axioms`: `485 → 435`, `−50`; `assert_computable`: `196 → 195`, `−1`; **`+native`: `0 → 0`**; **0 added**, **51 removed** = 43 Stage 1 + 8 Stage 2.5). Zero surviving pins dropped or weakened.
+  - Two minimal cross-file fixes required by `lake build --wfail`:
+    - `Xiphos/Fixtures/RustVectors.lean` (4 lines changed in-place, proof tactics only, 0 net LOC delta): added `deserializePkGen` to 4 `simp` lists in `encap3_pk_992_matches_rust`, `deserializePk768_vecB_coeff`, and `keygen0_pk_splice_matches_rust` (following `Kopis/Serialize.lean` factoring `deserializePk768 := deserializePkGen`).
+    - `Xiphos/QROM/FailingGracefully.lean` (2 lines, argument order only): updated `@runCompAlg` implicit argument order in `QromClosureFoHybrid.hCollStep` (following `CompressedOracle.lean` `section` variable order `[Fintype X] [Fintype Z] {m q : ℕ}` + `[DecidableEq X]`).
+
+### 10.2 CI & Differential Gates (6/6 PASS)
+
+| Gate | Command | Result |
+|---|---|---|
+| Default-target build | `time lake build --wfail` (`Xiphos`, `MetaCheck`, `CensusCheck`) | **PASS** (`3,102` jobs, 0 warnings, 0 errors; **`25.565s`** wall, `44.77s` user / `13.53s` sys) |
+| Endpoint census | `./scripts/check_endpoint_census.sh` | **PASS** (`endpoint census: 180 endpoint declaration(s), all pinned.`) |
+| `@[csimp]` census | `./scripts/check_csimp_census.sh` | **PASS** (`csimp census: 0 csimp declaration(s), all covered.`) |
+| No umbrella imports | `./scripts/check_no_umbrella_imports.sh` | **PASS** (0 violations) |
+| Build coverage | `./scripts/check_build_coverage.sh` | **PASS** (`3 target(s)` agree with CI; `52 module(s), all covered by the default targets.`) |
+| Rust differential vectors | `python3 scripts/check_rust_vectors.py --require-ref` | **PASS** (`vectors/xiphos768.json` SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`, 10 pks & 20 cts round-tripped, `vendor/kopis/src/{consts,pke,ser}.rs` matched) |
+
+Code hygiene scan (excl. `Meta/Tests/` & `Meta/AxiomCheck.lean`): `0 sorry`, `0 admit`, `0 axiom`, `0 native_decide`.
+
+### 10.3 Complete Per-File Before/After LOC Table (`a252b53` → `wave7-elegance-simplification`)
+
+Line counts use `splitlines()` (matching board #29; 5 edited files lack a trailing EOF newline — `FailingGracefully`, `InteractiveQROM`, `CompressedOracle`, `MultiOracle`, `O2H` — accounting for the 5-line difference vs. `wc -l`: non-test `32,462` vs. `32,467`, total `33,086` vs. `33,091`). `git diff --shortstat a252b53 -- Xiphos.lean Xiphos/` reports `43 files changed, 8171 insertions(+), 23369 deletions(-)` (42 files with net line deltas below plus `Xiphos/Fixtures/RustVectors.lean` with 4 lines edited in-place and 0 net delta).
+
+| File | Baseline (`a252b53`) | After | Delta | % |
+|---|---:|---:|---:|---:|
+| `Xiphos/QROM/LiveCompressed.lean` | 4,073 | 0 | −4,073 | −100.0% |
+| `Xiphos/QROM/MultiCompressed.lean` | 2,622 | 0 | −2,622 | −100.0% |
+| `Xiphos/QROM/LiveCapstone.lean` | 2,068 | 1,095 | −973 | −47.1% |
+| `Xiphos/Security/UnifiedROM.lean` | 4,754 | 4,035 | −719 | −15.1% |
+| `Xiphos/QROM/InteractiveQROM.lean` | 1,300 | 584 | −716 | −55.1% |
+| `Xiphos/QROM/UnpublishedAndIntegrity.lean` | 1,758 | 1,165 | −593 | −33.7% |
+| `Xiphos/Security/Game12.lean` | 2,191 | 1,650 | −541 | −24.7% |
+| `Xiphos/QROM/MixedCompressed.lean` | 1,991 | 1,459 | −532 | −26.7% |
+| `Xiphos/QROM/FailureReduction.lean` | 1,334 | 893 | −441 | −33.1% |
+| `Xiphos/QROM/CandidateExtraction.lean` | 1,446 | 1,102 | −344 | −23.8% |
+| `Xiphos/QROM/CompressedOracle.lean` | 1,950 | 1,612 | −338 | −17.3% |
+| `Xiphos/Leakage/Stage1CT.lean` | 1,085 | 792 | −293 | −27.0% |
+| `Xiphos/QROM/MultiOracle.lean` | 2,031 | 1,786 | −245 | −12.1% |
+| `Xiphos/Kopis/DFR.lean` | 1,068 | 835 | −233 | −21.8% |
+| `Xiphos/QROM/O2H.lean` | 717 | 493 | −224 | −31.2% |
+| `Xiphos/QROM/LocalValidation.lean` | 908 | 687 | −221 | −24.3% |
+| `Xiphos/QROM/HonestExperiment.lean` | 1,028 | 812 | −216 | −21.0% |
+| `Xiphos/QROM/FailingGracefully.lean` | 749 | 547 | −202 | −27.0% |
+| `Xiphos/Kopis/Ring.lean` | 771 | 572 | −199 | −25.8% |
+| `Xiphos/Security/MLWR.lean` | 918 | 741 | −177 | −19.3% |
+| `Xiphos/Security/Game234.lean` | 1,009 | 871 | −138 | −13.7% |
+| `Xiphos/Security/Unlinkability.lean` | 529 | 397 | −132 | −25.0% |
+| `Xiphos/Leakage/SideChannelBridge.lean` | 787 | 680 | −107 | −13.6% |
+| `Xiphos/Leakage/ConstantTime.lean` | 523 | 419 | −104 | −19.9% |
+| `Xiphos/Kopis/Spread.lean` | 531 | 428 | −103 | −19.4% |
+| `Xiphos/Security/Model.lean` | 906 | 805 | −101 | −11.1% |
+| `Xiphos/QROM/Oracle.lean` | 415 | 324 | −91 | −21.9% |
+| `Xiphos/Capstones.lean` | 469 | 393 | −76 | −16.2% |
+| `Xiphos/Kopis/Bridge.lean` | 397 | 335 | −62 | −15.6% |
+| `Xiphos/Security/Game01.lean` | 345 | 287 | −58 | −16.8% |
+| `Xiphos/Kopis/Serialize.lean` | 521 | 464 | −57 | −10.9% |
+| `Xiphos/TrustBoundary.lean` | 779 | 722 | −57 | −7.3% |
+| `Xiphos/Kopis/PKE.lean` | 301 | 252 | −49 | −16.3% |
+| `Xiphos/Security/QROMBounds.lean` | 208 | 162 | −46 | −22.1% |
+| `Xiphos/QROM/WalshHadamard.lean` | 332 | 294 | −38 | −11.4% |
+| `Xiphos/QROM/Capstones.lean` | 457 | 422 | −35 | −7.7% |
+| `Xiphos/U12.lean` | 264 | 244 | −20 | −7.6% |
+| `Xiphos/QROM/Hilbert.lean` | 275 | 264 | −11 | −4.0% |
+| `Xiphos/Spec.lean` | 377 | 373 | −4 | −1.1% |
+| `Xiphos/Params.lean` | 277 | 274 | −3 | −1.1% |
+| `Xiphos.lean` | 48 | 46 | −2 | −4.2% |
+| `Xiphos/Batch.lean` | 243 | 241 | −2 | −0.8% |
+| **42 line-changed files subtotal** | **44,755** | **29,557** | **−15,198** | **−34.0%** |
+| 8 unchanged-LOC non-test files (`CensusCheck`, `Fixtures/{RustVectors,Vectors}`, `Meta/{AxiomCheck,EndpointCensus}`, `Oracle/{Comp,Random}`, `QROM/XiphosQROM`) | 2,956 | 2,956 | 0 | 0.0% |
+| **Non-test `Xiphos/` (excl. `Meta/Tests/` & `Xiphos.lean`)** | **47,663** | **32,467** | **−15,196** | **−31.88%** |
+| 4 unchanged `Xiphos/Meta/Tests/` files | 578 | 578 | 0 | 0.0% |
+| **Total `.lean` (`Xiphos.lean` + `Xiphos/**/*.lean`)** | **48,289** | **33,091** | **−15,198** | **−31.47%** |
+
+- **Modules (`Xiphos.lean` + `Xiphos/**/*.lean`):** **54 → 52** (`−2`; excluding `Xiphos/Meta/Tests/`: **50 → 48**).
+- **Pins (`Xiphos/TrustBoundary.lean`):** **681 → 630** (`435` `assert_axioms`, `195` `assert_computable`, `0` `+native`) | **Endpoints:** **180/180**.
+- **Unchanged surface note:** `README.md`, `Xiphos/Oracle/*`, `Xiphos/Meta/*`, `docs/apple-silicon-ct-report.md`, and `benchmarks/` were untouched.
+
+### 10.4 Honest Assessment vs. Aspirational Target & Audit Status
+
+Wave 7 stopped cleanly at **32,467 non-test LOC (`−15,196`, `−31.88%`)** rather than the aspirational 24–28k target. Further reduction would require either dropping live exported theorems/specifications, deleting docstrings, or collapsing readable Lean proofs into unreadable mega-lines; stopping at 32.5k preserves 100% of surviving theorem strength, readable proof structure, and docstring coverage.
+
+### 10.5 Independent Red-Team Audit (`auditor-wave7`): PASS
+
+- **Theorem-statement integrity vs. `a252b53`:** `49/49` headline theorems present with **0 weakenings** (`36/49` byte-for-byte normalized signature identical, including all `Kopis/*`, `Capstones`, `Stage1CT`, `InteractiveQROM` unlinkability, and `22/22` `QROM/Capstones.lean` theorems with `γ ≤ 256` & `xiphos768_hhm22_escapes_hhk17_cliff_capstone`; remaining `13` have pure `section`/`variable` factoring or factored abbrevs with identical conclusions).
+- **Wave 6 sanity checks & M1–M5 invariants:** `4/4` sanity theorems preserved with identical conclusions (`honest_live_qrom_honest_enc_accepts_one`, `honest_live_qrom_perfect_correctness_zero`, `honest_live_qrom_zero_rounds_eq`, `ffp_and_ow_secret_free_check`). M1 (`honestDecapOracle`, `honestRealDecapOracle`), M2 (`pubKeys_hpub`), M3 (`0` hits for `probNoCollLive`), M4 (`programHKdf` via `programAt`), and M5 (`gamma_le_256_of_isGammaSpread` & `QROM/Capstones`) all intact.
+- **Minimal cross-file fixes & untouched surface:** `RustVectors.lean` (4-line `simp` list update) and `FailingGracefully.lean` (2-line `@runCompAlg` implicit arg order) verified zero weakening. `git diff a252b53 -- README.md Xiphos/Oracle/ Xiphos/Meta/ docs/apple-silicon-ct-report.md benchmarks/` is completely empty.
+- **Forbidden tokens & hygiene:** Across all library `.lean` files (excl. `Meta/Tests/` & `Meta/AxiomCheck.lean`): `0 sorry`, `0 admit`, `0` bespoke `axiom`, `0 native_decide`, `0 @[csimp]`, `0 @[extern]`, `0 @[implemented_by]`, `0 unsafe`, `0 partial`, `0 opaque`, `0` umbrella Mathlib imports, `0` missing public docstrings, `0` real `/Users/` paths across `docs/`, `README.md`, `Xiphos/`, and `scripts/`, and `0` code refs to `LiveCompressed`, `MultiCompressed`, or `InteractiveClosureFoBridge`.
+- **Two non-blocking prose/hygiene nits:** (a) `Xiphos/Leakage/SideChannelBridge.lean:58,72` doc-comment prose mentions `` `MultiCompressed` `` (0 code refs); (b) 5 edited `.lean` files lack a trailing EOF newline (`CompressedOracle`, `FailingGracefully`, `InteractiveQROM`, `MultiOracle`, `O2H`).
+- **Fast read-only gates:** `5/5` PASS (`check_endpoint_census.sh` `180/180`, `check_csimp_census.sh` `0`, `check_no_umbrella_imports.sh`, `check_build_coverage.sh` `52/52`, `check_rust_vectors.py --require-ref`).
+
+#### Wave 7 Read-Only Scratch Mutation Test Log (`15/15` Caught; `102/102` Cumulative Waves 1–7)
+
+All 15 mutations were executed read-only via `lake env lean --stdin` (`rc = 1` genuine semantic rejection, zero repo edits):
+
+| ID | Module | Mutation | Exit | Rejection |
+|---|---|---|---:|---|
+| W7-M01 | `UnifiedROM` | Tighten `xiphos_unified_rom_ind_cca2_u12_prob_le` bound to `0` | 1 | `unsolved goals` |
+| W7-M02 | `Game12` | Tighten `u12_zero_s_leakage_prob_le` bound to `0` | 1 | `unsolved goals` |
+| W7-M03 | `LiveCapstone` | Tighten `live_hop12_zero_residual_prob_le` (`liveHop12Bound → 0`) | 1 | `unsolved goals` |
+| W7-M04 | `UnpublishedAndIntegrity` | Tighten `unpub_reencrypt_spread_prob_le` exponent `γ → γ+1` | 1 | `unsolved goals` |
+| W7-M05 | `FailureReduction` | Drop factor `2` in `ffp_corr_le_ng_add_ind` | 1 | `Type mismatch` |
+| W7-M06 | `MixedCompressed` | Halve `qromCollBound` constant `8 → 4` at `q=2, m=4` | 1 | `unsolved goals` |
+| W7-M07 | `CandidateExtraction` | Tighten `extract_bound_le_gammaSpreadError` to `≤ 0` at `(1,1,2)` | 1 | `linarith failed to find a contradiction` |
+| W7-M08 | `HonestExperiment` | Violate M4 `programAt_self` (overwritten value = old value) | 1 | `unsolved goals` |
+| W7-M09 | `LocalValidation` | Drop `decompRestDB` in `decompAllOnDB_eq_comp` | 1 | `Type mismatch` |
+| W7-M10 | `InteractiveQROM` | Tighten `xiphos_interactive_qrom_unlinkability_prob_le` to `≤ 1/4` | 1 | `unsolved goals` |
+| W7-M11 | `Stage1CT` | Assert `IsCT` for branching AEAD decryptor (`symDecryptBranching`) | 1 | `Type mismatch` |
+| W7-M12 | `SideChannelBridge` | Drop `hct` CT hypothesis in `unifiedGame0LeakDist_eq_strip` | 1 | ``Tactic `rfl` failed`` |
+| W7-M13 | `DFR` | Tighten Xiphos-768 Chernoff ROM bridge `2⁻⁸¹ → 2⁻⁸³` (`q=2⁴⁸`) | 1 | `unsolved goals (⊢ False)` |
+| W7-M14 | `QROM/Capstones` | Tighten `gammaSpreadError(2⁴⁰,2⁶⁴,256)` `2⁻¹⁹ → 2⁻²⁰` | 1 | `unsolved goals (⊢ False)` |
+| W7-M15 | `Serialize` | Claim `deserializePk768 (serializePk768 pk)` zeroes `matSeed` | 1 | `unsolved goals` |

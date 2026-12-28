@@ -12,43 +12,11 @@ public import Xiphos.Security.MLWR
 /-!
 # Diversified Public-Key Unlinkability
 
-This module formalizes Diversified Public-Key Unlinkability from `docs/draft-str4d-xiphos.md`
-(Terminology: Unlinkability) and generalizes it to an adversary observing up to `M` diversified
-public keys from each of two independent secret keys `sk_0` and `sk_1`, plus one challenge
-diversified public key `pk*` derived from `sk_b` for a fresh diversifier `d* ∉ {d_0, d_1}`.
-
-## Game and preconditions
-
-* `UnlinkabilityDiversifiers Div M` records the `M` distinct diversifiers for `sk_0`, `M`
-  distinct diversifiers for `sk_1`, and the challenge diversifier `d*` distinct from all of
-  them. `draftUnlinkabilityDiversifiers` specializes to `M = 1` (the draft's 3-key game).
-* **F-01 precondition (`mat_seed` secrecy):** Xiphos derives each diversified matrix seed as
-  `ρ_d = H_div(mat_seed || d)` and expands `A_d = GenMat(ρ_d)`. Modeling the public matrices
-  `(A_{0,1}, ..., A_{0,M}, A_{1,1}, ..., A_{1,M}, A*)` as independent uniform draws rests on
-  `mat_seed_0` and `mat_seed_1` remaining secret and unqueried at `H_div`. Reusing a Xiphos
-  secret key as a Kopis secret key leaks `mat_seed` in the Kopis public key (Finding F-01);
-  `f01LinkabilityAttack` and `f01_leaked_matSeed_links_keys` formalize this exact break.
-
-## Proof route
-
-1. **Asymmetric-to-symmetric equivalence** (`unlinkRealView_false_eq_asymmetric` and
-   `unlinkRealView_true_eq_asymmetric`, *proven*): generating `(M + 1)` samples from `sk_0`
-   and `M` from `sk_1` when `b = false` (or `M` and `M + 1` when `b = true`) has the exact
-   same distribution as generating `(M + 1)` samples from each secret key and exposing the
-   unused `(M + 1)`-th sample only for `sk_b`.
-2. **Two one-shot Decision-MLWR hops** (*proven* in `diversified_pk_unlinkability_prob_le`):
-   replace all `(M + 1)` public keys of `sk_0` with uniform in one `(M + 1)`-block MLWR hop,
-   and all `(M + 1)` public keys of `sk_1` with uniform in one `(M + 1)`-block MLWR hop
-   (zero factor-of-`M` hybrid loss).
-3. **Information-theoretic independence** (`unlinkIdealView_false_eq_true`, *proven*): in the
-   uniform ideal game, the views for `b = false` and `b = true` are equal as `PMF`s, so the
-   ideal distinguishing advantage is `0` and the ideal bit-guessing probability is `2⁻¹`.
-
-## Residual assumptions
-
-`diversified_pk_unlinkability_prob_le` reduces unlinkability to two `(M + 1)`-block
-Multi-Sample Decision-MLWR instances, conditional on `mat_seed` secrecy and uniform `GenMat`
-outputs on fresh matrix seeds.
+Formalizes `M`-key Diversified Public-Key Unlinkability (and the `M = 1` 3-key draft game):
+two secret keys `sk_0, sk_1` publish `M` diversified public keys each, plus one challenge key
+`pk*` from `sk_b` for a fresh diversifier `d*`. Conditional on `mat_seed` secrecy (Finding F-01;
+broken by `f01_leaked_matSeed_links_keys`), `diversified_pk_unlinkability_prob_le` reduces
+unlinkability to two one-shot `(M + 1)`-block Decision-MLWR hops with zero factor-of-`M` loss.
 -/
 
 namespace Xiphos.Security
@@ -169,38 +137,22 @@ theorem mlwrUniformDist_split_last (Matrix Sample : Type*)
       ((mlwrUniformDist Matrix Sample M).bind fun pref =>
         (uniform (Matrix × Sample)).map fun last => (pref, last)) := by
   simp only [mlwrUniformDist, PMF.map_bind, PMF.map_comp, Function.comp_def, PMF.bind_bind]
-  -- Rewrite both `Fin (M + 1) → Matrix` and `Fin (M + 1) → Sample` via `uniform_fin_succ_split`.
-  have hM :
+  have h1 :
       ((uniform (Fin (M + 1) → Matrix)).bind fun A =>
         (uniform (Fin (M + 1) → Sample)).map fun u =>
           ((Fin.init A, Fin.init u), (A (Fin.last M), u (Fin.last M)))) =
-      ((uniform (Fin M → Matrix)).bind fun A0 =>
-        (uniform Matrix).bind fun aLast =>
-          (uniform (Fin M → Sample)).bind fun u0 =>
-            (uniform Sample).map fun uLast =>
-              ((A0, u0), (aLast, uLast))) := by
-    have hsplitA := uniform_fin_succ_split (M := M) (α := Matrix)
-    have hsplitU := uniform_fin_succ_split (M := M) (α := Sample)
-    have h1 :
-        ((uniform (Fin (M + 1) → Matrix)).bind fun A =>
-          (uniform (Fin (M + 1) → Sample)).map fun u =>
-            ((Fin.init A, Fin.init u), (A (Fin.last M), u (Fin.last M)))) =
-        (((uniform (Fin (M + 1) → Matrix)).map fun A => (Fin.init A, A (Fin.last M))).bind
-          fun pairA =>
-            ((uniform (Fin (M + 1) → Sample)).map fun u => (Fin.init u, u (Fin.last M))).map
-              fun pairU => ((pairA.1, pairU.1), (pairA.2, pairU.2))) := by
-      simp [PMF.bind_map, PMF.map_comp, Function.comp_def]
-    rw [h1, hsplitA, hsplitU]
-    simp [PMF.bind_bind, PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
-  rw [hM]
-  -- Commute `aLast` past `u0` and combine `(aLast, uLast)` via `uniform_prod_eq`.
-  rw [← uniform_prod_eq (α := Matrix) (β := Sample)]
-  simp only [PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
-  refine congrArg ((uniform (Fin M → Matrix)).bind ·) (funext fun A0 => ?_)
+      (((uniform (Fin (M + 1) → Matrix)).map fun A => (Fin.init A, A (Fin.last M))).bind
+        fun pairA => ((uniform (Fin (M + 1) → Sample)).map fun u => (Fin.init u, u (Fin.last M))).map
+          fun pairU => ((pairA.1, pairU.1), (pairA.2, pairU.2))) := by
+    simp [PMF.bind_map, PMF.map_comp, Function.comp_def]
+  rw [h1, uniform_fin_succ_split (M := M) (α := Matrix),
+      uniform_fin_succ_split (M := M) (α := Sample), ← uniform_prod_eq (α := Matrix) (β := Sample)]
+  simp only [PMF.bind_bind, PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
+  congr 1; funext A0
   exact PMF.bind_comm (uniform Matrix) (uniform (Fin M → Sample)) _
 
-/-- In the uniform ideal unlinkability game, both `b = false` and `b = true` produce the exact
-same triple of independent uniform components. -/
+/-- In the uniform ideal unlinkability game, both challenge bits yield the same triple of
+independent uniform components. -/
 theorem unlinkIdealView_eq_uniform_triple (Matrix Sample : Type*)
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample] (M : ℕ) (b : Bool) :
     unlinkIdealView Matrix Sample M b =
@@ -222,40 +174,24 @@ theorem unlinkIdealView_eq_uniform_triple (Matrix Sample : Type*)
           (mlwrUniformDist Matrix Sample (M + 1)).map fun inst1 =>
             sel ((Fin.init inst0.1, Fin.init inst0.2), (inst0.1 (Fin.last M), inst0.2 (Fin.last M)))
                 ((Fin.init inst1.1, Fin.init inst1.2), (inst1.1 (Fin.last M), inst1.2 (Fin.last M)))) =
-        ((mlwrUniformDist Matrix Sample (M + 1)).map
-          (fun inst => ((Fin.init inst.1, Fin.init inst.2),
-                        (inst.1 (Fin.last M), inst.2 (Fin.last M))))).bind fun x0 =>
-        ((mlwrUniformDist Matrix Sample (M + 1)).map
-          (fun inst => ((Fin.init inst.1, Fin.init inst.2),
-                        (inst.1 (Fin.last M), inst.2 (Fin.last M))))).map fun x1 => sel x0 x1 := by
-      simp [PMF.bind_map, PMF.map_comp, Function.comp_def]
+        ((mlwrUniformDist Matrix Sample (M + 1)).map fun inst =>
+          ((Fin.init inst.1, Fin.init inst.2), (inst.1 (Fin.last M), inst.2 (Fin.last M)))).bind
+        fun x0 => ((mlwrUniformDist Matrix Sample (M + 1)).map fun inst =>
+          ((Fin.init inst.1, Fin.init inst.2), (inst.1 (Fin.last M), inst.2 (Fin.last M)))).map
+        fun x1 => sel x0 x1 := by simp [PMF.bind_map, PMF.map_comp, Function.comp_def]
     rw [h1, mlwrUniformDist_split_last]
     simp [PMF.bind_bind, PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
   cases b
-  · have h := hfactor fun x0 x1 => (x0.1, x1.1, x0.2)
-    change ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
-        (mlwrUniformDist Matrix Sample (M + 1)).map fun inst1 =>
-          ((Fin.init inst0.1, Fin.init inst0.2), (Fin.init inst1.1, Fin.init inst1.2),
-            (inst0.1 (Fin.last M), inst0.2 (Fin.last M)))) = _
-    rw [h]
-    dsimp only
-    refine congrArg _ (funext fun p0 => ?_)
+  · refine (hfactor fun x0 x1 => (x0.1, x1.1, x0.2)).trans ?_
+    congr 1; funext p0
     rw [PMF.bind_comm (uniform (Matrix × Sample)) (mlwrUniformDist Matrix Sample M)]
-    refine congrArg _ (funext fun p1 => congrArg _ (funext fun star => ?_))
+    congr 1; funext p1; congr 1; funext star
     ext v; rw [PMF.map_apply, Function.comp_apply, PMF.pure_apply]
     by_cases hv : v = (p0, p1, star)
-    · subst hv; simp; simpa [tsum_fintype] using (uniform (Matrix × Sample)).tsum_coe
+    · subst hv; simp only [↓reduceIte]; exact (uniform (Matrix × Sample)).tsum_coe
     · simp [hv]
-  · have h := hfactor fun x0 x1 => (x0.1, x1.1, x1.2)
-    change ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
-        (mlwrUniformDist Matrix Sample (M + 1)).map fun inst1 =>
-          ((Fin.init inst0.1, Fin.init inst0.2), (Fin.init inst1.1, Fin.init inst1.2),
-            (inst1.1 (Fin.last M), inst1.2 (Fin.last M)))) = _
-    rw [h]
-    dsimp only
-    refine congrArg _ (funext fun p0 => ?_)
-    ext v
-    rw [PMF.bind_apply, ENNReal.tsum_mul_right, (uniform (Matrix × Sample)).tsum_coe, one_mul]
+  · refine (hfactor fun x0 x1 => (x0.1, x1.1, x1.2)).trans ?_
+    congr 1; funext p0; dsimp only; exact PMF.bind_const _ _
 
 /-- **Information-theoretic independence in the uniform ideal game.** Once all public keys are
 uniform, the adversary's views for `b = false` and `b = true` are identically distributed. -/
@@ -335,8 +271,7 @@ noncomputable def unlinkDist1 (Matrix Sample : Type*)
       (uniform Bool).bind fun b =>
         (A.run (unlinkViewFromPair inst0 inst1 b)).map fun b' => decide (b' = b)
 
-/-- In the uniform ideal bit-guessing game, every adversary guesses `b` with probability
-exactly `2⁻¹`. -/
+/-- In the uniform ideal bit-guessing game, every adversary guesses `b` with probability `2⁻¹`. -/
 theorem unlinkIdealGuessGame_true_eq_half {Matrix Sample : Type*}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample] {M : ℕ}
     (A : UnlinkabilityAdversary Matrix Sample M) :
@@ -345,64 +280,27 @@ theorem unlinkIdealGuessGame_true_eq_half {Matrix Sample : Type*}
       unlinkIdealGuessGame Matrix Sample M A =
         (uniform Bool).bind fun b =>
           ((unlinkIdealView Matrix Sample M false).bind A.run).map fun b' => decide (b' = b) := by
-    have h1 :
-        unlinkIdealGuessGame Matrix Sample M A =
-          (uniform Bool).bind fun b =>
-            (mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
-              (mlwrUniformDist Matrix Sample (M + 1)).bind fun inst1 =>
-                (A.run (unlinkViewFromPair inst0 inst1 b)).map fun b' => decide (b' = b) := by
-      unfold unlinkIdealGuessGame
-      calc ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
-              (mlwrUniformDist Matrix Sample (M + 1)).bind fun inst1 =>
-                (uniform Bool).bind fun b =>
-                  (A.run (unlinkViewFromPair inst0 inst1 b)).map fun b' => decide (b' = b))
-          = ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
-              (uniform Bool).bind fun b =>
-                (mlwrUniformDist Matrix Sample (M + 1)).bind fun inst1 =>
-                  (A.run (unlinkViewFromPair inst0 inst1 b)).map fun b' => decide (b' = b)) := by
-              refine congrArg ((mlwrUniformDist Matrix Sample (M + 1)).bind ·) (funext fun inst0 => ?_)
-              exact PMF.bind_comm (mlwrUniformDist Matrix Sample (M + 1)) (uniform Bool) _
-        _ = ((uniform Bool).bind fun b =>
-              (mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
-                (mlwrUniformDist Matrix Sample (M + 1)).bind fun inst1 =>
-                  (A.run (unlinkViewFromPair inst0 inst1 b)).map fun b' => decide (b' = b)) :=
-              PMF.bind_comm (mlwrUniformDist Matrix Sample (M + 1)) (uniform Bool) _
-    rw [h1]
-    refine congrArg ((uniform Bool).bind ·) (funext fun b => ?_)
-    have hview :
-        ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
+    unfold unlinkIdealGuessGame
+    simp_rw [PMF.bind_comm (mlwrUniformDist Matrix Sample (M + 1)) (uniform Bool)]
+    congr 1; funext b
+    rw [show ((mlwrUniformDist Matrix Sample (M + 1)).bind fun inst0 =>
           (mlwrUniformDist Matrix Sample (M + 1)).bind fun inst1 =>
             (A.run (unlinkViewFromPair inst0 inst1 b)).map fun b' => decide (b' = b)) =
-        ((unlinkIdealView Matrix Sample M b).bind A.run).map fun b' => decide (b' = b) := by
-      simp [unlinkIdealView, PMF.bind_bind, PMF.bind_map, PMF.map_bind]
-    rw [hview]
-    cases b
-    · rfl
-    · rw [unlinkIdealView_false_eq_true]
-  rw [hgame]
-  set p := (unlinkIdealView Matrix Sample M false).bind A.run
+        ((unlinkIdealView Matrix Sample M b).bind A.run).map fun b' => decide (b' = b) by
+      simp [unlinkIdealView, PMF.bind_bind, PMF.bind_map, PMF.map_bind]]
+    cases b <;> [rfl; rw [unlinkIdealView_false_eq_true]]
+  rw [hgame]; set p := (unlinkIdealView Matrix Sample M false).bind A.run
   rw [PMF.bind_apply, tsum_fintype, Fintype.sum_bool]
-  have htrue : (p.map fun b' => decide (b' = true)) true = p true := by
-    rw [PMF.map_apply, tsum_fintype, Fintype.sum_bool]
-    simp
-  have hfalse : (p.map fun b' => decide (b' = false)) true = p false := by
-    rw [PMF.map_apply, tsum_fintype, Fintype.sum_bool]
-    simp
-  rw [htrue, hfalse, uniform_apply, uniform_apply, Fintype.card_bool, Nat.cast_ofNat,
-    ← mul_add]
-  have hsum : p true + p false = 1 := by
-    have h := p.tsum_coe
-    rwa [tsum_fintype, Fintype.sum_bool] at h
-  rw [hsum, mul_one]
+  have hmap (b : Bool) : (p.map fun b' => decide (b' = b)) true = p b := by
+    rw [PMF.map_apply, tsum_fintype, Fintype.sum_bool]; cases b <;> simp
+  rw [hmap true, hmap false, uniform_apply, uniform_apply, Fintype.card_bool, Nat.cast_ofNat,
+    ← mul_add, show p true + p false = 1 by
+      have h := p.tsum_coe; rwa [tsum_fintype, Fintype.sum_bool] at h, mul_one]
 
-/-- **Diversified public-key unlinkability via two one-shot Decision-MLWR hops.** Under the
-precondition that `mat_seed_0` and `mat_seed_1` remain secret (discharged in the ROM when
-Xiphos keys are not reused as Kopis keys; see F-01 below), any adversary seeing `M` diversified
-public keys from `sk_0`, `M` from `sk_1`, and one challenge key from `sk_b` guesses `b` with
-probability at most `2⁻¹` plus two `(M + 1)`-block Decision-MLWR advantages — one per secret
-key, with zero factor-of-`M` hybrid loss.
-
-Stepped through in the body. -/
+/-- **Diversified public-key unlinkability via two one-shot Decision-MLWR hops.** Conditional on
+`mat_seed_0` and `mat_seed_1` secrecy (see Finding F-01), any adversary guesses `b` with
+probability at most `2⁻¹` plus two `(M + 1)`-block Decision-MLWR advantages (zero factor-of-`M`
+loss). -/
 theorem diversified_pk_unlinkability_prob_le {Secret Matrix Sample : Type*}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
     (cfg : MLWRConfig Secret Matrix Sample) (M : ℕ)
@@ -411,47 +309,17 @@ theorem diversified_pk_unlinkability_prob_le {Secret Matrix Sample : Type*}
       (2 : ℝ≥0∞)⁻¹ +
       mlwrAdvantage cfg (M + 1) (unlinkDist0 cfg M A) +
       mlwrAdvantage cfg (M + 1) (unlinkDist1 Matrix Sample M A) := by
-  -- Hop 1: Replace all `(M + 1)` public keys of `sk_0` with uniform in one MLWR hop.
-  have hHop1 :
-      (unlinkGuessGame cfg M A) true ≤
-        ((mlwrUniformDist Matrix Sample (M + 1)).bind (unlinkDist0 cfg M A).run) true +
-        mlwrAdvantage cfg (M + 1) (unlinkDist0 cfg M A) :=
-    mlwr_oneshot_replace_keys_prob_le cfg (M + 1) (unlinkDist0 cfg M A)
-  -- Commute the uniform `inst0` draw and the real `inst1` draw to expose Hop 2.
-  have hSwap :
-      (mlwrUniformDist Matrix Sample (M + 1)).bind (unlinkDist0 cfg M A).run =
-        (mlwrRealDist cfg (M + 1)).bind (unlinkDist1 Matrix Sample M A).run :=
-    PMF.bind_comm (mlwrUniformDist Matrix Sample (M + 1)) (mlwrRealDist cfg (M + 1)) _
-  -- Hop 2: Replace all `(M + 1)` public keys of `sk_1` with uniform in one MLWR hop.
-  have hHop2 :
-      ((mlwrRealDist cfg (M + 1)).bind (unlinkDist1 Matrix Sample M A).run) true ≤
-        ((mlwrUniformDist Matrix Sample (M + 1)).bind (unlinkDist1 Matrix Sample M A).run) true +
-        mlwrAdvantage cfg (M + 1) (unlinkDist1 Matrix Sample M A) :=
-    mlwr_oneshot_replace_keys_prob_le cfg (M + 1) (unlinkDist1 Matrix Sample M A)
-  -- Identify the post-Hop-2 game with `unlinkIdealGuessGame` (by commuting the two uniform draws).
-  have hIdeal :
-      (mlwrUniformDist Matrix Sample (M + 1)).bind (unlinkDist1 Matrix Sample M A).run =
-        unlinkIdealGuessGame Matrix Sample M A :=
-    PMF.bind_comm (mlwrUniformDist Matrix Sample (M + 1))
-      (mlwrUniformDist Matrix Sample (M + 1)) _
-  -- Combine Hop 1, Hop 2, and exact `2⁻¹` ideal probability.
-  calc (unlinkGuessGame cfg M A) true
-      ≤ ((mlwrUniformDist Matrix Sample (M + 1)).bind (unlinkDist0 cfg M A).run) true +
-          mlwrAdvantage cfg (M + 1) (unlinkDist0 cfg M A) := hHop1
-    _ = ((mlwrRealDist cfg (M + 1)).bind (unlinkDist1 Matrix Sample M A).run) true +
-          mlwrAdvantage cfg (M + 1) (unlinkDist0 cfg M A) := by rw [hSwap]
-    _ ≤ (((mlwrUniformDist Matrix Sample (M + 1)).bind
-            (unlinkDist1 Matrix Sample M A).run) true +
-          mlwrAdvantage cfg (M + 1) (unlinkDist1 Matrix Sample M A)) +
-          mlwrAdvantage cfg (M + 1) (unlinkDist0 cfg M A) := by gcongr
-    _ = (unlinkIdealGuessGame Matrix Sample M A) true +
-          mlwrAdvantage cfg (M + 1) (unlinkDist1 Matrix Sample M A) +
-          mlwrAdvantage cfg (M + 1) (unlinkDist0 cfg M A) := by rw [hIdeal]
-    _ = (2 : ℝ≥0∞)⁻¹ +
-          mlwrAdvantage cfg (M + 1) (unlinkDist0 cfg M A) +
-          mlwrAdvantage cfg (M + 1) (unlinkDist1 Matrix Sample M A) := by
-        rw [unlinkIdealGuessGame_true_eq_half]
-        ac_rfl
+  have hHop1 := mlwr_oneshot_replace_keys_prob_le cfg (M + 1) (unlinkDist0 cfg M A)
+  have hHop2 := mlwr_oneshot_replace_keys_prob_le cfg (M + 1) (unlinkDist1 Matrix Sample M A)
+  refine hHop1.trans ?_
+  rw [show (mlwrUniformDist Matrix Sample (M + 1)).bind (unlinkDist0 cfg M A).run =
+      (mlwrRealDist cfg (M + 1)).bind (unlinkDist1 Matrix Sample M A).run from
+    PMF.bind_comm _ _ _]
+  refine (add_le_add_left hHop2 _).trans_eq ?_
+  rw [show (mlwrUniformDist Matrix Sample (M + 1)).bind (unlinkDist1 Matrix Sample M A).run =
+      unlinkIdealGuessGame Matrix Sample M A from PMF.bind_comm _ _ _,
+    unlinkIdealGuessGame_true_eq_half]
+  ac_rfl
 
 /-- **Draft 3-key unlinkability (`M = 1`).** Specializes `diversified_pk_unlinkability_prob_le`
 to the exact 3-key game in `docs/draft-str4d-xiphos.md` (one key from `sk_0`, one from `sk_1`,

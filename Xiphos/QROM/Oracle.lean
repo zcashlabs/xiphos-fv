@@ -45,27 +45,6 @@ private theorem permOracle_isUnitary {X Y Z : Type*} [Fintype X] [Fintype Y] [Fi
   simp only [QState.inner_eq_sum]
   exact Fintype.sum_equiv E _ _ fun ⟨x, y, z⟩ => by simp [E, hU]
 
-private theorem permOracle_involutive {X Y Z : Type*}
-    (U : QState (X × Y × Z) →ₗ[ℂ] QState (X × Y × Z)) (f : X → Y → Y)
-    (hU : ∀ ψ x y z, U ψ (x, y, z) = ψ (x, f x y, z))
-    (hinv : ∀ x y, f x (f x y) = y) :
-    U.comp U = LinearMap.id := by
-  ext ψ ⟨x, y, z⟩
-  simp [LinearMap.comp_apply, hU, hinv]
-
-private theorem permOracle_basis {X Y Z : Type*} [DecidableEq X] [DecidableEq Y] [DecidableEq Z]
-    (U : QState (X × Y × Z) →ₗ[ℂ] QState (X × Y × Z)) (f : X → Y → Y)
-    (hU : ∀ ψ x y z, U ψ (x, y, z) = ψ (x, f x y, z))
-    (hinv : ∀ x y, f x (f x y) = y) (x : X) (y : Y) (z : Z) :
-    U (QState.basis (x, y, z)) = QState.basis (x, f x y, z) := by
-  ext ⟨x', y', z'⟩
-  have hiff : (x', f x' y', z') = (x, y, z) ↔ (x', y', z') = (x, f x y, z) := by
-    constructor <;> rintro h <;> rcases Prod.mk.inj h with ⟨rfl, hyz⟩ <;>
-      rcases Prod.mk.inj hyz with ⟨hy, rfl⟩
-    · simp [show y' = f x' y by rw [← hinv x' y', hy]]
-    · simp [hy, hinv]
-  simp only [hU, QState.basis, EuclideanSpace.single, PiLp.single_apply, hiff]
-
 private def xorBVEquiv {m : ℕ} (c : BitVec m) : BitVec m ≃ BitVec m :=
   ⟨(· ^^^ c), (· ^^^ c), fun y => by simp [BitVec.xor_assoc], fun y => by simp [BitVec.xor_assoc]⟩
 
@@ -89,24 +68,6 @@ theorem xorOracle_isUnitary {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z]
     [AddCommGroup Y] (H : X → Y) : IsUnitary (xorOracle (Z := Z) H) :=
   permOracle_isUnitary _ (fun x => Equiv.addRight (H x)) (fun _ _ _ _ => rfl)
 
-/-- Under `∀ y : Y, y + y = 0`, `xorOracle H` is involutive. -/
-theorem xorOracle_involutive {X Y Z : Type*} [AddCommGroup Y]
-    (h2 : ∀ y : Y, y + y = 0) (H : X → Y) :
-    (xorOracle (Z := Z) H).comp (xorOracle H) = LinearMap.id :=
-  permOracle_involutive _ (fun x y => y + H x) (fun _ _ _ _ => rfl)
-    fun x y => by rw [add_assoc, h2, add_zero]
-
-/-- On basis states under `∀ y : Y, y + y = 0`, `xorOracle H |x, y, z⟩ = |x, y + H x, z⟩`. -/
-theorem xorOracle_basis {X Y Z : Type*} [AddCommGroup Y] [DecidableEq X] [DecidableEq Y]
-    [DecidableEq Z] (h2 : ∀ y : Y, y + y = 0) (H : X → Y) (x : X) (y : Y) (z : Z) :
-    xorOracle H (QState.basis (x, y, z)) = QState.basis (x, y + H x, z) :=
-  permOracle_basis _ (fun x' y' => y' + H x') (fun _ _ _ _ => rfl)
-    (fun x' y' => by rw [add_assoc, h2, add_zero]) x y z
-
-/-- Characteristic-2 helper: every vector `y : Fin m → ZMod 2` satisfies `y + y = 0`. -/
-theorem zmod2_vec_add_self {m : ℕ} (y : Fin m → ZMod 2) : y + y = 0 := by
-  funext i; change y i + y i = 0; rw [← two_mul, show (2 : ZMod 2) = 0 from rfl, zero_mul]
-
 /-! ## Direct `BitVec m` bitwise-XOR oracle -/
 
 /-- Superposition bitwise-XOR oracle `O_H` on `QState (X × BitVec m × Z)`, mapping `(x, y, z)` to
@@ -122,24 +83,11 @@ def bitVecXorOracle {X Z : Type*} {m : ℕ} (H : X → BitVec m) :
     (ψ : QState (X × BitVec m × Z)) (x : X) (y : BitVec m) (z : Z) :
     bitVecXorOracle H ψ (x, y, z) = ψ (x, y ^^^ H x, z) := rfl
 
-/-- `bitVecXorOracle H` is involutive. -/
-theorem bitVecXorOracle_involutive {X Z : Type*} {m : ℕ} (H : X → BitVec m) :
-    (bitVecXorOracle (Z := Z) H).comp (bitVecXorOracle H) = LinearMap.id :=
-  permOracle_involutive _ (fun x y => y ^^^ H x) (fun _ _ _ _ => rfl)
-    fun x y => by simp [BitVec.xor_assoc]
-
 /-- `bitVecXorOracle H` is unitary on `QState (X × BitVec m × Z)`. -/
 theorem bitVecXorOracle_isUnitary {X Z : Type*} {m : ℕ}
     [Fintype X] [Fintype (BitVec m)] [Fintype Z] (H : X → BitVec m) :
     IsUnitary (bitVecXorOracle (Z := Z) H) :=
   permOracle_isUnitary _ (fun x => xorBVEquiv (H x)) (fun _ _ _ _ => rfl)
-
-/-- On basis states, `bitVecXorOracle H |x, y, z⟩ = |x, y ^^^ H x, z⟩`. -/
-theorem bitVecXorOracle_basis {X Z : Type*} {m : ℕ} [DecidableEq X] [DecidableEq Z]
-    (H : X → BitVec m) (x : X) (y : BitVec m) (z : Z) :
-    bitVecXorOracle H (QState.basis (x, y, z)) = QState.basis (x, y ^^^ H x, z) :=
-  permOracle_basis _ (fun x' y' => y' ^^^ H x') (fun _ _ _ _ => rfl)
-    (fun x' y' => by simp [BitVec.xor_assoc]) x y z
 
 /-! ## Query register projectors -/
 
@@ -169,29 +117,12 @@ theorem queryProj_isProj {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z]
     (S : Set X) [DecidablePred (· ∈ S)] : IsProj (queryProj (Y := Y) (Z := Z) S) :=
   coordProj_isProj _
 
-/-- Every `queryProjCompl S` is an orthogonal projector. -/
-theorem queryProjCompl_isProj {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z]
-    (S : Set X) [DecidablePred (· ∈ S)] : IsProj (queryProjCompl (Y := Y) (Z := Z) S) :=
-  (queryProj_isProj S).compl
-
 /-- Squared norms of fiber query projections sum to `‖ψ‖ ^ 2`. -/
 theorem sum_norm_sq_queryProj_fiber {X Y Z α : Type*}
     [Fintype X] [Fintype Y] [Fintype Z] [Fintype α] [DecidableEq α]
     (f : X → α) (ψ : QState (X × Y × Z)) :
     ∑ a : α, ‖queryProj {x : X | f x = a} ψ‖ ^ 2 = ‖ψ‖ ^ 2 := by
   simpa [queryProj] using sum_norm_sq_coordProj_fiber (fun t : X × Y × Z => f t.1) ψ
-
-/-- Squared norms of singleton query projections sum to `‖ψ‖ ^ 2`. -/
-theorem sum_norm_sq_queryProj_singleton {X Y Z : Type*}
-    [Fintype X] [Fintype Y] [Fintype Z] [DecidableEq X] (ψ : QState (X × Y × Z)) :
-    ∑ x : X, ‖queryProj ({x} : Set X) ψ‖ ^ 2 = ‖ψ‖ ^ 2 := by
-  refine Eq.trans (Finset.sum_congr rfl fun x _ => ?_) (sum_norm_sq_queryProj_fiber id ψ)
-  have hpt : queryProj ({x} : Set X) ψ = queryProj {y : X | id y = x} ψ := by
-    ext ⟨x', y', z'⟩
-    change (if x' ∈ ({x} : Set X) then ψ (x', y', z') else 0) =
-      if id x' = x then ψ (x', y', z') else 0
-    by_cases hx : x' = x <;> simp [hx]
-  rw [hpt]
 
 /-! ## Agreement outside `S` -/
 
@@ -231,14 +162,6 @@ theorem xorOracle_agrees_outside {X Y Z : Type*} [AddCommGroup Y]
     xorOracle G (queryProjCompl S ψ) = xorOracle H (queryProjCompl S ψ) := by
   ext ⟨x, y, z⟩; by_cases hx : x ∈ S <;> simp [hx, hagree]
 
-/-- Difference factorization for `xorOracle` agreeing outside `S`. -/
-theorem xorOracle_sub_eq_queryProj {X Y Z : Type*} [AddCommGroup Y]
-    {G H : X → Y} {S : Set X} [DecidablePred (· ∈ S)]
-    (hagree : ∀ x, x ∉ S → G x = H x) (ψ : QState (X × Y × Z)) :
-    (xorOracle (Z := Z) G - xorOracle (Z := Z) H) ψ =
-      (xorOracle (Z := Z) G - xorOracle (Z := Z) H) (queryProj S ψ) :=
-  oracle_sub_eq_queryProj_of_agrees_outside (xorOracle_agrees_outside hagree) ψ
-
 /-- One-step difference bound for `xorOracle` agreeing outside `S`. -/
 theorem norm_xorOracle_sub_le {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z]
     [AddCommGroup Y] {G H : X → Y} {S : Set X} [DecidablePred (· ∈ S)]
@@ -254,14 +177,6 @@ theorem bitVecXorOracle_agrees_outside {X Z : Type*} {m : ℕ}
     (hagree : ∀ x, x ∉ S → G x = H x) (ψ : QState (X × BitVec m × Z)) :
     bitVecXorOracle G (queryProjCompl S ψ) = bitVecXorOracle H (queryProjCompl S ψ) := by
   ext ⟨x, y, z⟩; by_cases hx : x ∈ S <;> simp [hx, hagree]
-
-/-- Difference factorization for `bitVecXorOracle` agreeing outside `S`. -/
-theorem bitVecXorOracle_sub_eq_queryProj {X Z : Type*} {m : ℕ}
-    {G H : X → BitVec m} {S : Set X} [DecidablePred (· ∈ S)]
-    (hagree : ∀ x, x ∉ S → G x = H x) (ψ : QState (X × BitVec m × Z)) :
-    (bitVecXorOracle (Z := Z) G - bitVecXorOracle (Z := Z) H) ψ =
-      (bitVecXorOracle (Z := Z) G - bitVecXorOracle (Z := Z) H) (queryProj S ψ) :=
-  oracle_sub_eq_queryProj_of_agrees_outside (bitVecXorOracle_agrees_outside hagree) ψ
 
 /-- One-step difference bound for `bitVecXorOracle` agreeing outside `S`. -/
 theorem norm_bitVecXorOracle_sub_le {X Z : Type*} {m : ℕ}
@@ -362,12 +277,6 @@ def stateBeforeQuery {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z] [AddCom
 def runQAlg {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z] [AddCommGroup Y]
     {q : ℕ} (A : QAlg X Y Z q) (H : X → Y) : QState (X × Y × Z) :=
   runQAlgWith A (xorOracle H)
-
-/-- Every intermediate state `stateBeforeQuery A H k` has unit norm. -/
-theorem norm_stateBeforeQuery {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z]
-    [AddCommGroup Y] {q : ℕ} (A : QAlg X Y Z q) (H : X → Y) (k : Fin (q + 1)) :
-    ‖stateBeforeQuery A H k‖ = 1 :=
-  norm_stateBeforeQueryWith A (xorOracle_isUnitary H) k
 
 /-- The final state `runQAlg A H` has unit norm. -/
 theorem norm_runQAlg {X Y Z : Type*} [Fintype X] [Fintype Y] [Fintype Z]

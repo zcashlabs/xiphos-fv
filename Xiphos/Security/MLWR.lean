@@ -11,39 +11,11 @@ public import Xiphos.Oracle.Random
 /-!
 # Multi-sample Decision-MLWR, AEAD IND-CPA, and M-key OW-CPA
 
-This module defines the computational hardness games used by the Xiphos IND-CCA2 and
-diversified-key unlinkability proofs, and proves the one-shot tight `M`-diversifier reduction
-for `M`-key OW-CPA.
-
-## Games and advantages
-
-* `MLWRConfig`, `mlwrRealDist`, and `mlwrUniformDist` formalize the `M`-block Multi-Sample
-  Decision-MLWR game in which `M` public matrices `A_1, ..., A_M` share one secret vector `s`
-  drawn from `secretDist`, yielding `mlwrScalarSamples ℓ n M = ℓ * n * M` scalar LWR samples
-  (`768 * M` for Xiphos-768 and `1024 * M` for Xiphos-1024).
-* `mlwrAdvantage` measures the distinguishing gap `pmfDist` over `ℝ≥0∞` between the real
-  `M`-block distribution and the uniform distribution.
-* `AeadScheme`, `AeadIndCpaAdversary`, and `aeadIndCpaAdvantage` formalize nonce-free one-time
-  AEAD IND-CPA for the enclosing ciphertext under a fresh uniform key.
-* `MKeyPkeScheme`, `MKeyListOwCpaAdversary`, and `MKeyOwCpaAdversary` formalize `M`-key OW-CPA
-  (and its `q`-guess list variant used by ROM query extraction in `Game234`).
-
-## Proof route for `M`-key OW-CPA
-
-1. **One-shot key replacement** (`mlwr_oneshot_replace_keys_prob_le`, *proven*): replace all `M`
-   diversified public keys `(b_1, ..., b_M)` with independent uniform vectors in one `M`-block
-   Decision-MLWR hop, incurring zero factor-of-`M` hybrid loss.
-2. **Ciphertext replacement** (*proven* inside `mKey_listOwCpa_prob_le`): replace the challenge
-   ciphertext `(u*, w*)` with uniform in one single-secret (`1`-block) Decision-MLWR hop.
-3. **Information-theoretic residual** (*proven*): since `maskMsg w m` is bijective in `w`, a
-   uniform mask renders the challenge view independent of `m*`, bounding recovery by
-   `q / |Msg|` (or `1 / |Msg|` for single-guess OW-CPA).
-
-## Residual assumptions
-
-The bounds in this module are reductions to `mlwrAdvantage` (at `M` blocks for the shared
-recipient secret and `1` block for the ephemeral encryption secret). The hardness of
-Multi-Sample Decision-MLWR itself is not proved here.
+Formalizes the `M`-block Multi-Sample Decision-MLWR game (`ℓ * n * M` scalar samples sharing one
+secret `s`), nonce-free one-time AEAD IND-CPA, and `M`-key (list-)OW-CPA. Proves the one-shot
+tight `M`-key OW-CPA reduction (`mKey_listOwCpa_prob_le`, `mKey_owCpa_prob_le`): one `M`-block
+MLWR hop (zero factor-of-`M` loss), one `1`-block ciphertext MLWR hop, and `q / |Msg|`.
+Hardness of Multi-Sample Decision-MLWR itself remains a residual assumption.
 -/
 
 namespace Xiphos.Security
@@ -194,109 +166,70 @@ theorem uniform_prod_eq {α β : Type*} [Fintype α] [Nonempty α] [Fintype β] 
     rw [hzero, mul_zero]
 
 /-- Replacing one coordinate of a uniform `Fin M → α` vector with an independent uniform draw
-from `α` yields the uniform distribution on `Fin M → α`. -/
+from `α` preserves the uniform distribution. -/
 theorem uniform_update_eq {M : ℕ} {α : Type*} [Fintype α] [Nonempty α] (j : Fin M) :
     ((uniform (Fin M → α)).bind fun f => (uniform α).map fun x => Function.update f j x) =
       uniform (Fin M → α) := by
   classical
-  ext g
-  rw [PMF.bind_apply, uniform_apply]
+  ext g; rw [PMF.bind_apply, uniform_apply]
   have hinner (f : Fin M → α) :
       ((uniform α).map fun x => Function.update f j x) g =
         if ∀ k, k ≠ j → f k = g k then (Fintype.card α : ℝ≥0∞)⁻¹ else 0 := by
     rw [PMF.map_apply]
     by_cases hfg : ∀ k, k ≠ j → f k = g k
     · rw [ite_eq_left hfg, tsum_eq_single (g j)]
-      · have hupd : Function.update f j (g j) = g := by
-          funext k
-          by_cases hk : k = j
-          · subst hk; simp
-          · simp [Function.update_of_ne hk, hfg k hk]
+      · have hupd : Function.update f j (g j) = g := funext fun k =>
+          if hk : k = j then hk ▸ by simp else by simp [hk, hfg k hk]
         simp [hupd, uniform_apply]
       · intro x hx
-        have hne : g ≠ Function.update f j x := by
-          intro heq
-          have := congrFun heq j
-          simp at this
-          exact hx this.symm
-        simp [hne]
-    · rw [ite_eq_right hfg]
-      refine ENNReal.tsum_eq_zero.mpr fun x => ?_
-      have hne : g ≠ Function.update f j x := by
-        intro heq
-        apply hfg
-        intro k hk
-        have := congrFun heq k
-        simp [Function.update_of_ne hk] at this
-        exact this.symm
-      simp [hne]
-  simp_rw [hinner, uniform_apply]
-  rw [tsum_fintype]
+        exact ite_eq_right fun heq => hx (by simpa using (congrFun heq j).symm)
+    · rw [ite_eq_right hfg]; refine ENNReal.tsum_eq_zero.mpr fun x => ite_eq_right fun heq => hfg ?_
+      intro k hk; simpa [hk] using (congrFun heq k).symm
+  simp_rw [hinner, uniform_apply]; rw [tsum_fintype]
   have hsum :
       ∑ f : Fin M → α, (Fintype.card (Fin M → α) : ℝ≥0∞)⁻¹ *
         (if ∀ k, k ≠ j → f k = g k then (Fintype.card α : ℝ≥0∞)⁻¹ else 0) =
-      ∑ a : α, (Fintype.card (Fin M → α) : ℝ≥0∞)⁻¹ * (Fintype.card α : ℝ≥0∞)⁻¹ := by
-    let S : Finset (Fin M → α) := Finset.univ.filter fun f => ∀ k, k ≠ j → f k = g k
-    have hrew :
-        ∑ f : Fin M → α, (Fintype.card (Fin M → α) : ℝ≥0∞)⁻¹ *
-          (if ∀ k, k ≠ j → f k = g k then (Fintype.card α : ℝ≥0∞)⁻¹ else 0) =
-        ∑ _f ∈ S, (Fintype.card (Fin M → α) : ℝ≥0∞)⁻¹ * (Fintype.card α : ℝ≥0∞)⁻¹ := by
-      rw [Finset.sum_filter]
-      refine Finset.sum_congr rfl fun f _ => ?_
-      split_ifs <;> simp
-    rw [hrew]
-    refine Finset.sum_bij (fun f _ => f j) (fun _ _ => Finset.mem_univ _) ?_ ?_ (fun _ _ => rfl)
-    · intro f₁ hf₁ f₂ hf₂ heq
-      funext k
-      by_cases hk : k = j
-      · subst hk; exact heq
-      · rw [(Finset.mem_filter.mp hf₁).2 k hk, (Finset.mem_filter.mp hf₂).2 k hk]
-    · intro a _
-      refine ⟨Function.update g j a, ?_, by simp⟩
-      rw [Finset.mem_filter]
-      exact ⟨Finset.mem_univ _, fun k hk => Function.update_of_ne hk a g⟩
+      ∑ _a : α, (Fintype.card (Fin M → α) : ℝ≥0∞)⁻¹ * (Fintype.card α : ℝ≥0∞)⁻¹ := by
+    trans ∑ _f ∈ Finset.univ.filter (fun f : Fin M → α => ∀ k, k ≠ j → f k = g k),
+        (Fintype.card (Fin M → α) : ℝ≥0∞)⁻¹ * (Fintype.card α : ℝ≥0∞)⁻¹
+    · rw [Finset.sum_filter]; exact Finset.sum_congr rfl fun f _ => by split_ifs <;> simp
+    · refine Finset.sum_bij (fun f _ => f j) (fun _ _ => Finset.mem_univ _) ?_ ?_ (fun _ _ => rfl)
+      · intro f₁ hf₁ f₂ hf₂ heq; funext k
+        exact if hk : k = j then hk ▸ heq
+          else (Finset.mem_filter.mp hf₁).2 k hk |>.trans ((Finset.mem_filter.mp hf₂).2 k hk).symm
+      · intro a _; exact ⟨Function.update g j a,
+          Finset.mem_filter.mpr ⟨Finset.mem_univ _, fun k hk => Function.update_of_ne hk a g⟩,
+          by simp⟩
   rw [hsum, Finset.sum_const, Finset.card_univ, nsmul_eq_mul, ← mul_assoc,
     mul_comm (Fintype.card α : ℝ≥0∞), mul_assoc,
     ENNReal.mul_inv_cancel (by exact_mod_cast Fintype.card_ne_zero) (ENNReal.natCast_ne_top _),
     mul_one]
 
-/-- Splitting a uniform `(M + 1)`-tuple into its first `M` entries (`Fin.init`) and its last
-entry (`Fin.last M`) produces independent uniform draws. -/
+/-- Splitting a uniform `(M + 1)`-tuple into `Fin.init` and `Fin.last M` yields independent
+uniform draws. -/
 theorem uniform_fin_succ_split {M : ℕ} {α : Type*} [Fintype α] [Nonempty α] :
     (uniform (Fin (M + 1) → α)).map (fun f => (Fin.init f, f (Fin.last M))) =
       ((uniform (Fin M → α)).bind fun g => (uniform α).map fun x => (g, x)) := by
   rw [uniform_prod_eq]
   refine uniform_map_bijective (fun f => (Fin.init f, f (Fin.last M))) ⟨?_, ?_⟩
-  · intro f₁ f₂ h
-    have hinit : Fin.init f₁ = Fin.init f₂ := congrArg Prod.fst h
-    have hlast : f₁ (Fin.last M) = f₂ (Fin.last M) := congrArg Prod.snd h
-    funext i
-    refine Fin.lastCases hlast (fun j => ?_) i
-    exact congrFun hinit j
-  · rintro ⟨g, x⟩
-    refine ⟨Fin.snoc g x, Prod.ext ?_ (by simp [Fin.snoc_last])⟩
-    funext j
-    simp [Fin.init_snoc]
+  · intro f₁ f₂ h; funext i
+    exact Fin.lastCases (congrArg Prod.snd h) (fun j => congrFun (congrArg Prod.fst h) j) i
+  · rintro ⟨g, x⟩; exact ⟨Fin.snoc g x, Prod.ext (funext fun j => by simp [Fin.init_snoc]) (by simp)⟩
 
-/-- Marginalizing `Fin.init` from a uniform `(M + 1)`-tuple produces a uniform `M`-tuple. -/
+/-- Marginalizing `Fin.init` from a uniform `(M + 1)`-tuple yields `uniform (Fin M → α)`. -/
 theorem uniform_fin_init {M : ℕ} {α : Type*} [Fintype α] [Nonempty α] :
     (uniform (Fin (M + 1) → α)).map Fin.init = uniform (Fin M → α) := by
   have h : (uniform (Fin (M + 1) → α)).map Fin.init =
       ((uniform (Fin (M + 1) → α)).map (fun f => (Fin.init f, f (Fin.last M)))).map Prod.fst := by
-    rw [PMF.map_comp]
-    rfl
+    rw [PMF.map_comp]; rfl
   rw [h, uniform_fin_succ_split]
   simp only [PMF.map_bind, PMF.map_comp, Function.comp_def]
   have hconst (a : Fin M → α) : (uniform α).map (fun _ => a) = PMF.pure a := by
-    ext b
-    rw [PMF.map_apply, PMF.pure_apply]
+    ext b; rw [PMF.map_apply, PMF.pure_apply]
     by_cases hb : b = a
-    · subst hb
-      simp only [↓reduceIte]
-      exact (uniform α).tsum_coe
+    · subst hb; simp only [↓reduceIte]; exact (uniform α).tsum_coe
     · simp [hb]
-  simp_rw [hconst]
-  exact PMF.bind_pure _
+  simp_rw [hconst]; exact PMF.bind_pure _
 
 /-- The probability that a uniform draw from `α` lands in a fixed list `L` is at most
 `L.length / |α|`. -/
@@ -332,16 +265,6 @@ polynomial degree `n`: `ℓ * n * M`. -/
 def mlwrScalarSamples (ℓ n M : ℕ) : ℕ :=
   ℓ * n * M
 
-/-- Xiphos-768 (`ℓ = 3, n = 256`) exposes `768 * M` scalar LWR samples across `M` diversified
-public keys sharing one secret vector `s`. -/
-theorem mlwrScalarSamples_xiphos768 (M : ℕ) : mlwrScalarSamples 3 256 M = 768 * M := by
-  simp [mlwrScalarSamples]
-
-/-- Xiphos-1024 (`ℓ = 4, n = 256`) exposes `1024 * M` scalar LWR samples across `M` diversified
-public keys sharing one secret vector `s`. -/
-theorem mlwrScalarSamples_xiphos1024 (M : ℕ) : mlwrScalarSamples 4 256 M = 1024 * M := by
-  simp [mlwrScalarSamples]
-
 /-- Abstract configuration for a Module-LWR family: a secret distribution `secretDist` and the
 deterministic rounding product `roundProd A s` representing `CompressToR10(Aᵀ * s)`. -/
 structure MLWRConfig (Secret Matrix Sample : Type*) where
@@ -370,12 +293,6 @@ noncomputable def mlwrUniformDist (Matrix Sample : Type*) [Fintype Matrix] [None
   (uniform (Fin M → Matrix)).bind fun A =>
     (uniform (Fin M → Sample)).map fun u => (A, u)
 
-/-- The uniform `M`-block MLWR distribution equals `uniform (MLWRInstance Matrix Sample M)`. -/
-theorem mlwrUniformDist_eq_uniform (Matrix Sample : Type*) [Fintype Matrix] [Nonempty Matrix]
-    [Fintype Sample] [Nonempty Sample] (M : ℕ) :
-    mlwrUniformDist Matrix Sample M = uniform (MLWRInstance Matrix Sample M) :=
-  uniform_prod_eq
-
 /-- Restricting a real `(M + 1)`-block MLWR instance to its first `M` blocks produces the real
 `M`-block MLWR distribution. -/
 theorem mlwrRealDist_init {Secret Matrix Sample : Type*} [Fintype Matrix] [Nonempty Matrix]
@@ -402,18 +319,6 @@ noncomputable def mlwrAdvantage {Secret Matrix Sample : Type*} [Fintype Matrix] 
     [Fintype Sample] [Nonempty Sample] (cfg : MLWRConfig Secret Matrix Sample) (M : ℕ)
     (D : MLWRDistinguisher Matrix Sample M) : ℝ≥0∞ :=
   pmfDist ((mlwrRealDist cfg M).bind D.run) ((mlwrUniformDist Matrix Sample M).bind D.run)
-
-/-- Decision-MLWR advantage is at most `1`. -/
-theorem mlwrAdvantage_le_one {Secret Matrix Sample : Type*} [Fintype Matrix] [Nonempty Matrix]
-    [Fintype Sample] [Nonempty Sample] (cfg : MLWRConfig Secret Matrix Sample) (M : ℕ)
-    (D : MLWRDistinguisher Matrix Sample M) : mlwrAdvantage cfg M D ≤ 1 :=
-  pmfDist_le_one _ _
-
-/-- A distinguisher whose output ignores the MLWR instance has zero advantage. -/
-theorem mlwrAdvantage_const {Secret Matrix Sample : Type*} [Fintype Matrix] [Nonempty Matrix]
-    [Fintype Sample] [Nonempty Sample] (cfg : MLWRConfig Secret Matrix Sample) (M : ℕ)
-    (p : PMF Bool) : mlwrAdvantage cfg M ⟨fun _ => p⟩ = 0 := by
-  simp [mlwrAdvantage, pmfDist_self]
 
 /-- **One-shot tight `M`-diversifier key replacement.** Replacing all `M` diversified public
 keys `(b_1, ..., b_M)` derived from one shared secret `s` with independent uniform vectors
@@ -456,28 +361,6 @@ noncomputable def aeadIndCpaAdvantage {Key State Plaintext Ciphertext : Type*} [
     [Nonempty Key] (scheme : AeadScheme Key Plaintext Ciphertext)
     (A : AeadIndCpaAdversary State Plaintext Ciphertext) : ℝ≥0∞ :=
   pmfDist (aeadIndCpaGame scheme A false) (aeadIndCpaGame scheme A true)
-
-/-- AEAD IND-CPA advantage is at most `1`. -/
-theorem aeadIndCpaAdvantage_le_one {Key State Plaintext Ciphertext : Type*} [Fintype Key]
-    [Nonempty Key] (scheme : AeadScheme Key Plaintext Ciphertext)
-    (A : AeadIndCpaAdversary State Plaintext Ciphertext) : aeadIndCpaAdvantage scheme A ≤ 1 :=
-  pmfDist_le_one _ _
-
-/-- An AEAD adversary whose `guess` ignores the ciphertext has advantage zero. -/
-theorem aeadIndCpaAdvantage_const {Key State Plaintext Ciphertext : Type*} [Fintype Key]
-    [Nonempty Key] (scheme : AeadScheme Key Plaintext Ciphertext)
-    (choose : PMF (Plaintext × Plaintext × State)) (g : State → PMF Bool) :
-    aeadIndCpaAdvantage scheme ⟨choose, fun st _ => g st⟩ = 0 := by
-  simp [aeadIndCpaAdvantage, aeadIndCpaGame, pmfDist_self]
-
-/-- Replacing `m0` with `m1` in the AEAD challenge changes the output probability by at most
-`aeadIndCpaAdvantage`. -/
-theorem aeadIndCpa_game_le {Key State Plaintext Ciphertext : Type*} [Fintype Key] [Nonempty Key]
-    (scheme : AeadScheme Key Plaintext Ciphertext)
-    (A : AeadIndCpaAdversary State Plaintext Ciphertext) :
-    (aeadIndCpaGame scheme A false) true ≤
-      (aeadIndCpaGame scheme A true) true + aeadIndCpaAdvantage scheme A :=
-  le_add_pmfDist _ _
 
 /-! ## M-Key OW-CPA and one-shot tight MLWR reduction -/
 
@@ -642,8 +525,7 @@ theorem uniform_fin1_eval0 {α : Type*} [Fintype α] [Nonempty α] :
     exact ⟨fun _ => a, rfl⟩
 
 /-- Substituting a uniform `(Matrix × Sample)` pair into slot `j` of a uniform `M`-block
-instance leaves `mlwrUniformDist` unchanged while exposing the slot's value as a separate
-variable. -/
+instance leaves `mlwrUniformDist` unchanged. -/
 theorem mlwrUniformDist_update_pair {Matrix Sample : Type*}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample] {M : ℕ} (j : Fin M) :
     ((uniform (Matrix × Sample)).bind fun ab =>
@@ -653,45 +535,22 @@ theorem mlwrUniformDist_update_pair {Matrix Sample : Type*}
   rw [← uniform_prod_eq]
   simp only [mlwrUniformDist, PMF.bind_bind, PMF.bind_map, PMF.map_bind, PMF.map_comp,
     Function.comp_def]
-  calc ((uniform Matrix).bind fun a =>
-          (uniform Sample).bind fun b =>
-            (uniform (Fin M → Matrix)).bind fun A =>
-              (uniform (Fin M → Sample)).map fun u =>
-                (Function.update A j a, Function.update u j b))
-      = ((uniform Matrix).bind fun a =>
-          (uniform (Fin M → Matrix)).bind fun A =>
-            (uniform Sample).bind fun b =>
-              (uniform (Fin M → Sample)).map fun u =>
-                (Function.update A j a, Function.update u j b)) := by
-          congr 1; funext a; exact PMF.bind_comm _ _ _
-    _ = ((uniform (Fin M → Matrix)).bind fun A =>
-          (uniform Matrix).bind fun a =>
-            (uniform Sample).bind fun b =>
-              (uniform (Fin M → Sample)).map fun u =>
-                (Function.update A j a, Function.update u j b)) := PMF.bind_comm _ _ _
-    _ = ((uniform (Fin M → Matrix)).bind fun A =>
-          (uniform Matrix).bind fun a =>
-            (uniform (Fin M → Sample)).bind fun u =>
-              (uniform Sample).map fun b =>
-                (Function.update A j a, Function.update u j b)) := by
-          congr 1; funext A; congr 1; funext a; exact PMF.bind_comm _ _ _
-    _ = ((uniform (Fin M → Matrix)).bind fun A =>
-          (uniform Matrix).bind fun a =>
-            (uniform (Fin M → Sample)).map fun u => (Function.update A j a, u)) := by
-          refine congrArg ((uniform (Fin M → Matrix)).bind ·) (funext fun A =>
-            congrArg ((uniform Matrix).bind ·) (funext fun a => ?_))
-          have h := congrArg (PMF.map (fun u' => (Function.update A j a, u')))
-            (uniform_update_eq (α := Sample) j)
-          simpa [PMF.map_bind, PMF.map_comp, Function.comp_def] using h
-    _ = ((uniform (Fin M → Matrix)).bind fun A =>
-          (uniform (Fin M → Sample)).map fun u => (A, u)) := by
-          have h := congrArg (fun μ => μ.bind fun A' =>
-            (uniform (Fin M → Sample)).map fun u => (A', u))
-            (uniform_update_eq (α := Matrix) j)
-          simpa [PMF.bind_bind, PMF.bind_map, Function.comp_def] using h
+  trans (uniform (Fin M → Matrix)).bind fun A => (uniform Matrix).bind fun a =>
+      (uniform (Fin M → Sample)).bind fun u => (uniform Sample).map fun b =>
+        (Function.update A j a, Function.update u j b)
+  · trans (uniform Matrix).bind fun a => (uniform (Fin M → Matrix)).bind fun A =>
+        (uniform Sample).bind fun b => (uniform (Fin M → Sample)).map fun u =>
+          (Function.update A j a, Function.update u j b)
+    · congr 1; funext a; exact PMF.bind_comm _ _ _
+    · rw [PMF.bind_comm]; congr 1; funext A; congr 1; funext a; exact PMF.bind_comm _ _ _
+  · have hS (A : Fin M → Matrix) (a : Matrix) :=
+      congrArg (PMF.map fun u' => (Function.update A j a, u')) (uniform_update_eq (α := Sample) j)
+    have hM := congrArg (fun μ => μ.bind fun A' => (uniform (Fin M → Sample)).map fun u => (A', u))
+      (uniform_update_eq (α := Matrix) j)
+    simp only [PMF.map_bind, PMF.map_comp, PMF.bind_bind, PMF.bind_map, Function.comp_def] at hS hM
+    simp_rw [hS]; exact hM
 
-/-- Uniform-PK real-ciphertext bridge for the one-shot `M`-key MLWR reduction: substituting the
-slot-`j` key pair from a `1`-block ciphertext MLWR instance matches the uniform `M`-block instance. -/
+/-- Uniform-PK real-ciphertext bridge for the one-shot `M`-key MLWR reduction. -/
 theorem mlwr_replace_keys_and_ct_bridge
     {Secret EncSecret Matrix Sample CtU CtMask CtTag Msg β : Type*}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
@@ -708,43 +567,32 @@ theorem mlwr_replace_keys_and_ct_bridge
         (uniform Msg).bind fun m =>
           body (Function.update bg.1 j (ctInst.1 0).1, Function.update bg.2 j (ctInst.1 0).2)
             ((ctInst.2 0).1, pke.maskMsg (ctInst.2 0).2 m) m) := by
-  have hct :
+  have hrhs :
       ((mlwrRealDist pke.encMlwrConfig 1).bind fun ctInst =>
         (mlwrUniformDist Matrix Sample M).bind fun bg =>
           (uniform Msg).bind fun m =>
             body (Function.update bg.1 j (ctInst.1 0).1, Function.update bg.2 j (ctInst.1 0).2)
               ((ctInst.2 0).1, pke.maskMsg (ctInst.2 0).2 m) m) =
       (pke.encSecretDist.bind fun s' =>
-        (uniform (Matrix × Sample)).bind fun ab =>
-          (mlwrUniformDist Matrix Sample M).bind fun bg =>
-            (uniform Msg).bind fun m =>
-              body (Function.update bg.1 j ab.1, Function.update bg.2 j ab.2)
-                (pke.encrypt ab.1 ab.2 s' m) m) := by
-    simp only [mlwrRealDist, MKeyPkeScheme.encMlwrConfig, MKeyPkeScheme.encrypt,
-      PMF.bind_bind, PMF.bind_map]
-    congr 1; funext s'; rw [← uniform_fin1_eval0 (α := Matrix × Sample), PMF.bind_map]; rfl
-  rw [hct]
-  have hsub :
-      (pke.encSecretDist.bind fun s' =>
-        (uniform (Matrix × Sample)).bind fun ab =>
-          (mlwrUniformDist Matrix Sample M).bind fun bg =>
-            (uniform Msg).bind fun m =>
-              body (Function.update bg.1 j ab.1, Function.update bg.2 j ab.2)
-                (pke.encrypt ab.1 ab.2 s' m) m) =
-      (pke.encSecretDist.bind fun s' =>
         (mlwrUniformDist Matrix Sample M).bind fun inst =>
           (uniform Msg).bind fun m =>
             body inst (pke.encrypt (inst.1 j) (inst.2 j) s' m) m) := by
+    simp only [mlwrRealDist, MKeyPkeScheme.encMlwrConfig, MKeyPkeScheme.encrypt,
+      PMF.bind_bind, PMF.bind_map, Function.comp_def]
     congr 1; funext s'
-    conv_rhs => rw [← mlwrUniformDist_update_pair (Matrix := Matrix) (Sample := Sample) j]
-    simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def, Function.update_self]
-  rw [hsub]
-  calc _ = ((mlwrUniformDist Matrix Sample M).bind fun inst =>
-              pke.encSecretDist.bind fun s' =>
-                (uniform Msg).bind fun m =>
-                  body inst (pke.encrypt (inst.1 j) (inst.2 j) s' m) m) := by
-          congr 1; funext inst; exact PMF.bind_comm _ _ _
-    _ = _ := PMF.bind_comm _ _ _
+    trans (uniform (Matrix × Sample)).bind fun ab =>
+      (mlwrUniformDist Matrix Sample M).bind fun bg =>
+        (uniform Msg).bind fun m =>
+          body (Function.update bg.1 j ab.1, Function.update bg.2 j ab.2)
+            (pke.encU ab.1 s', pke.maskMsg (pke.encMask ab.2 s') m) m
+    · rw [← uniform_fin1_eval0 (α := Matrix × Sample), PMF.bind_map]; rfl
+    · conv_rhs => rw [← mlwrUniformDist_update_pair (Matrix := Matrix) (Sample := Sample) j]
+      simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def, Function.update_self]
+  rw [hrhs]
+  trans (mlwrUniformDist Matrix Sample M).bind fun inst => pke.encSecretDist.bind fun s' =>
+      (uniform Msg).bind fun m => body inst (pke.encrypt (inst.1 j) (inst.2 j) s' m) m
+  · congr 1; funext inst; exact PMF.bind_comm _ _ _
+  · exact PMF.bind_comm _ _ _
 
 /-- Ideal-ciphertext simplification for the one-shot `M`-key MLWR reduction: collapsing the
 `1`-block uniform ciphertext instance and applying bijectivity of `maskMsg · m` yields an
@@ -779,31 +627,27 @@ theorem mlwr_replace_keys_and_ct_ideal
               (uniform CtMask).bind fun w =>
                 body (Function.update bg.1 j ab.1, Function.update bg.2 j ab.2)
                   (u, pke.maskMsg w m) m) := by
-    conv_lhs => unfold mlwrUniformDist
+    unfold mlwrUniformDist
     simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
     rw [← uniform_fin1_eval0 (α := Matrix × Sample), PMF.bind_map]
     congr 1; funext f
     have hg :
         ((uniform (Fin 1 → CtU × CtMask)).bind fun g =>
-          (uniform (Fin M → Matrix)).bind fun A =>
-            (uniform (Fin M → Sample)).bind fun u =>
-              (uniform Msg).bind fun m =>
-                body (Function.update A j (f 0).1, Function.update u j (f 0).2)
-                  ((g 0).1, pke.maskMsg (g 0).2 m) m) =
-        ((uniform (CtU × CtMask)).bind fun uw =>
-          (mlwrUniformDist Matrix Sample M).bind fun bg =>
+          (uniform (Fin M → Matrix)).bind fun A => (uniform (Fin M → Sample)).bind fun u =>
             (uniform Msg).bind fun m =>
-              body (Function.update bg.1 j (f 0).1, Function.update bg.2 j (f 0).2)
-                (uw.1, pke.maskMsg uw.2 m) m) := by
+              body (Function.update A j (f 0).1, Function.update u j (f 0).2)
+                ((g 0).1, pke.maskMsg (g 0).2 m) m) =
+        ((uniform (CtU × CtMask)).bind fun uw =>
+          (mlwrUniformDist Matrix Sample M).bind fun bg => (uniform Msg).bind fun m =>
+            body (Function.update bg.1 j (f 0).1, Function.update bg.2 j (f 0).2)
+              (uw.1, pke.maskMsg uw.2 m) m) := by
       rw [← uniform_fin1_eval0 (α := CtU × CtMask), PMF.bind_map]
       simp only [mlwrUniformDist, PMF.bind_bind, PMF.bind_map, Function.comp_def]
     refine hg.trans ?_
     rw [PMF.bind_comm (uniform (CtU × CtMask)) (mlwrUniformDist Matrix Sample M)]
-    congr 1; funext bg
-    rw [PMF.bind_comm (uniform (CtU × CtMask)) (uniform Msg)]
-    congr 1; funext m
-    rw [← uniform_prod_eq, PMF.bind_bind]
-    simp [PMF.bind_map, Function.comp_def]
+    simp only [mlwrUniformDist, PMF.bind_bind, PMF.bind_map, Function.comp_def]
+    congr 1; funext bg; congr 1; funext u; rw [PMF.bind_comm]; congr 1; funext m
+    rw [← uniform_prod_eq, PMF.bind_bind]; simp [PMF.bind_map, Function.comp_def]
   rw [h1]
   have h2 :
       ((uniform (Matrix × Sample)).bind fun ab =>
@@ -820,22 +664,17 @@ theorem mlwr_replace_keys_and_ct_ideal
               body inst (u, pke.maskMsg w m) m) := by
     conv_rhs => rw [← mlwrUniformDist_update_pair (Matrix := Matrix) (Sample := Sample) j]
     simp [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-  rw [h2]
-  congr 1; funext inst
+  rw [h2]; congr 1; funext inst
   have h3 (m : Msg) (u : CtU) :
       ((uniform CtMask).bind fun w => body inst (u, pke.maskMsg w m) m) =
       ((uniform CtTag).bind fun v => body inst (u, v) m) := by
-    rw [← uniform_map_bijective (fun w => pke.maskMsg w m) (pke.maskMsg_bijective m),
-      PMF.bind_map]; rfl
-  simp_rw [h3]
-  rw [PMF.bind_comm (uniform Msg) (uniform CtU)]
-  congr 1; funext u
-  exact PMF.bind_comm (uniform Msg) (uniform CtTag) _
+    rw [← uniform_map_bijective (fun w => pke.maskMsg w m) (pke.maskMsg_bijective m), PMF.bind_map]
+    rfl
+  simp_rw [h3]; rw [PMF.bind_comm]; congr 1; funext u; exact PMF.bind_comm _ _ _
 
 /-- **One-shot tight `M`-key list-OW-CPA security.** Any adversary making at most `A.maxGuesses`
-guesses after seeing `M` diversified public keys sharing one secret `s` and one challenge
-ciphertext recovers `m*` with probability at most one `M`-block MLWR hop (zero factor-of-`M`
-loss), one `1`-block ciphertext MLWR hop, plus `A.maxGuesses / |Msg|`. -/
+guesses recovers `m*` with probability at most one `M`-block MLWR hop, one `1`-block ciphertext
+MLWR hop, plus `A.maxGuesses / |Msg|`. -/
 theorem mKey_listOwCpa_prob_le
     {Secret EncSecret Matrix Sample CtU CtMask CtTag Msg : Type*}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
@@ -851,12 +690,8 @@ theorem mKey_listOwCpa_prob_le
     (A.guess inst ct).map fun L => decide (m ∈ L)
   have hHop1 := mlwr_oneshot_replace_keys_prob_le pke.keyCfg M (mKeyKeysDistinguisher pke A)
   have hBridge := mlwr_replace_keys_and_ct_bridge pke A.challengeIdx body
-  have hHop2 :
-      ((mlwrRealDist pke.encMlwrConfig 1).bind (mKeyCtDistinguisher pke A).run) true ≤
-        ((mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind
-          (mKeyCtDistinguisher pke A).run) true +
-        mlwrAdvantage pke.encMlwrConfig 1 (mKeyCtDistinguisher pke A) :=
-    le_add_pmfDist _ _
+  have hHop2 := le_add_pmfDist ((mlwrRealDist pke.encMlwrConfig 1).bind (mKeyCtDistinguisher pke A).run)
+    ((mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind (mKeyCtDistinguisher pke A).run)
   have hIdeal :
       ((mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind
         (mKeyCtDistinguisher pke A).run) true ≤
@@ -869,31 +704,19 @@ theorem mKey_listOwCpa_prob_le
                 Function.update bg.2 A.challengeIdx (ctInst.1 0).2)
             ((ctInst.2 0).1, pke.maskMsg (ctInst.2 0).2 m) m) true ≤ _
     rw [hrew]
-    refine pmf_bind_true_le _ _ _ fun inst _ =>
-      pmf_bind_true_le _ _ _ fun u _ =>
-        pmf_bind_true_le _ _ _ fun v _ => ?_
+    refine pmf_bind_true_le _ _ _ fun inst _ => pmf_bind_true_le _ _ _ fun u _ =>
+      pmf_bind_true_le _ _ _ fun v _ => ?_
     change ((uniform Msg).bind fun m => (A.guess inst (u, v)).map fun L => decide (m ∈ L)) true ≤ _
     rw [show ((uniform Msg).bind fun m => (A.guess inst (u, v)).map fun L => decide (m ∈ L)) =
           ((A.guess inst (u, v)).bind fun L => (uniform Msg).map fun m => decide (m ∈ L)) from by
         simp only [PMF.map]; exact PMF.bind_comm _ _ _]
-    refine pmf_bind_true_le _ _ _ fun L hL =>
-      (uniform_mem_list_le L).trans
-        (ENNReal.div_le_div_right (by exact_mod_cast A.guess_len_le inst (u, v) L hL) _)
-  calc (mKeyListOwCpaGame pke A) true
-      ≤ ((mlwrUniformDist Matrix Sample M).bind (mKeyKeysDistinguisher pke A).run) true +
-          mlwrAdvantage pke.keyCfg M (mKeyKeysDistinguisher pke A) := hHop1
-    _ = ((mlwrRealDist pke.encMlwrConfig 1).bind (mKeyCtDistinguisher pke A).run) true +
-          mlwrAdvantage pke.keyCfg M (mKeyKeysDistinguisher pke A) := by
-        rw [show (mlwrUniformDist Matrix Sample M).bind (mKeyKeysDistinguisher pke A).run =
-          (mlwrRealDist pke.encMlwrConfig 1).bind (mKeyCtDistinguisher pke A).run from hBridge]
-    _ ≤ (((mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind
-            (mKeyCtDistinguisher pke A).run) true +
-          mlwrAdvantage pke.encMlwrConfig 1 (mKeyCtDistinguisher pke A)) +
-          mlwrAdvantage pke.keyCfg M (mKeyKeysDistinguisher pke A) := by gcongr
-    _ ≤ ((A.maxGuesses : ℝ≥0∞) / Fintype.card Msg +
-          mlwrAdvantage pke.encMlwrConfig 1 (mKeyCtDistinguisher pke A)) +
-          mlwrAdvantage pke.keyCfg M (mKeyKeysDistinguisher pke A) := by gcongr
-    _ = _ := by ac_rfl
+    exact pmf_bind_true_le _ _ _ fun L hL => (uniform_mem_list_le L).trans
+      (ENNReal.div_le_div_right (by exact_mod_cast A.guess_len_le inst (u, v) L hL) _)
+  refine hHop1.trans ?_
+  rw [show (mlwrUniformDist Matrix Sample M).bind (mKeyKeysDistinguisher pke A).run =
+      (mlwrRealDist pke.encMlwrConfig 1).bind (mKeyCtDistinguisher pke A).run from hBridge]
+  refine (add_le_add_left (hHop2.trans (add_le_add_left hIdeal _)) _).trans_eq ?_
+  unfold mlwrAdvantage; ac_rfl
 
 /-- **One-shot tight `M`-key OW-CPA security.** Specializes `mKey_listOwCpa_prob_le` to a
 single-guess adversary (`maxGuesses = 1`), yielding residual `|Msg|⁻¹`. -/

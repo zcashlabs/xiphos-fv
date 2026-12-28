@@ -84,22 +84,19 @@ theorem two_le_logP : 2 ≤ P.logP := by have := P.hlogT_pos; have := P.hlogT_lt
 /-- `logQ ≥ 3`, from `2 ≤ logP < logQ`. -/
 theorem three_le_logQ : 3 ≤ P.logQ := by have := P.two_le_logP; have := P.hlogP_lt_logQ; omega
 /-- `shiftQP` is positive. -/
-theorem shiftQP_pos : 0 < P.shiftQP := by have := P.hlogP_lt_logQ; unfold shiftQP; omega
+theorem shiftQP_pos : 0 < P.shiftQP := Nat.sub_pos_of_lt P.hlogP_lt_logQ
 /-- `shiftPT` is positive. -/
-theorem shiftPT_pos : 0 < P.shiftPT := by have := P.hlogT_lt_logP; unfold shiftPT; omega
+theorem shiftPT_pos : 0 < P.shiftPT := Nat.sub_pos_of_lt P.hlogT_lt_logP
 /-- Strict ordering `T < p`. -/
 theorem T_lt_p : P.T < P.p := Nat.pow_lt_pow_right (by omega) P.hlogT_lt_logP
 /-- Strict ordering `p < q`. -/
 theorem p_lt_q : P.p < P.q := Nat.pow_lt_pow_right (by omega) P.hlogP_lt_logQ
-
 /-- Power-of-two factorization `q = 2 ^ shiftQP * p`. -/
 theorem q_eq_shift_mul_p : P.q = 2 ^ P.shiftQP * P.p := by
-  unfold q p shiftQP; rw [← Nat.pow_add]; congr 1; have := P.hlogP_lt_logQ; omega
-
+  unfold q p shiftQP; rw [← Nat.pow_add, Nat.sub_add_cancel P.hlogP_lt_logQ.le]
 /-- Power-of-two factorization `p = 2 ^ shiftPT * T`. -/
 theorem p_eq_shift_mul_T : P.p = 2 ^ P.shiftPT * P.T := by
-  unfold p T shiftPT; rw [← Nat.pow_add]; congr 1; have := P.hlogT_lt_logP; omega
-
+  unfold p T shiftPT; rw [← Nat.pow_add, Nat.sub_add_cancel P.hlogT_lt_logP.le]
 /-- `2 ^ shiftQP = 2 * h1`. -/
 theorem two_pow_shiftQP_eq_two_mul_h1 : 2 ^ P.shiftQP = 2 * P.h1 := by
   unfold shiftQP h1; rw [← Nat.pow_succ']; congr 1; have := P.hlogP_lt_logQ; omega
@@ -113,8 +110,8 @@ theorem p_eq_four_mul_quarter : P.p = 4 * 2 ^ (P.logP - 2) := by
 theorem q_eq_four_mul_quarter : P.q = 4 * 2 ^ (P.logQ - 2) := by
   unfold q; rw [show (4 : ℕ) = 2 ^ 2 from rfl, ← Nat.pow_add]; congr 1; have := P.three_le_logQ; omega
 /-- Subtraction inside `h2` never underflows. -/
-theorem half_shiftPT_le_quarter_p : 2 ^ (P.logP - P.logT - 1) ≤ 2 ^ (P.logP - 2) := by
-  apply Nat.pow_le_pow_right (by omega); have := P.hlogT_pos; have := P.hlogT_lt_logP; omega
+theorem half_shiftPT_le_quarter_p : 2 ^ (P.logP - P.logT - 1) ≤ 2 ^ (P.logP - 2) :=
+  Nat.pow_le_pow_right (by omega) (by have := P.hlogT_pos; omega)
 
 end XiphosParams
 
