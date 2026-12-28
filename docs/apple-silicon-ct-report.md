@@ -3,8 +3,8 @@
 **Scope:** Native ARM64 empirical timing audit, ARMv8.4 `PSTATE.DIT` (Data Independent Timing) probe and A/B comparison, and Mach-O release disassembly audit of Xiphos-768 U-12 deferred-check decapsulation (`xiphos::SecretKey::decap` + `sym_decrypt_select::<564>`) vs. the branching control (`chacha20poly1305` 0.11.0).
 
 **Artifacts:**
-- Standalone Rust harness: [`benchmarks/apple_silicon_dudect/`](file:///Users/distractedm1nd/dev/zcash/xiphos-fv/benchmarks/apple_silicon_dudect/Cargo.toml) ([`src/main.rs`](file:///Users/distractedm1nd/dev/zcash/xiphos-fv/benchmarks/apple_silicon_dudect/src/main.rs))
-- Machine-readable results: [`benchmarks/apple_silicon_dudect/results.json`](file:///Users/distractedm1nd/dev/zcash/xiphos-fv/benchmarks/apple_silicon_dudect/results.json)
+- Standalone Rust harness: [`benchmarks/apple_silicon_dudect/`](../benchmarks/apple_silicon_dudect/Cargo.toml) ([`src/main.rs`](../benchmarks/apple_silicon_dudect/src/main.rs))
+- Machine-readable results: [`benchmarks/apple_silicon_dudect/results.json`](../benchmarks/apple_silicon_dudect/results.json)
 - Audited release binary (gitignored): `benchmarks/apple_silicon_dudect/target/release/apple-silicon-dudect` (`752,792` bytes, `opt-level=3`, `lto=false`, `codegen-units=1`, `debug=1`)
 
 ---
