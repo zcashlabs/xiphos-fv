@@ -35,6 +35,13 @@ public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
 public import Xiphos.QROM.MultiCompressed
 public import Xiphos.QROM.LiveCompressed
+public import Xiphos.QROM.HonestExperiment
+public import Xiphos.QROM.MixedCompressed
+public import Xiphos.QROM.LocalValidation
+public import Xiphos.QROM.CandidateExtraction
+public import Xiphos.QROM.FailureReduction
+public import Xiphos.QROM.UnpublishedAndIntegrity
+public import Xiphos.QROM.LiveCapstone
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge
@@ -617,6 +624,94 @@ assert_axioms Xiphos.QROM.compressed_mFfpNg_hit_prob_le
 assert_axioms Xiphos.QROM.xiphos_live_qrom_u12_zero_s_leakage_prob_le
 assert_axioms Xiphos.QROM.xiphos_live_qrom_ind_cca2_u12_prob_le
 
+-- Wave 6 Stage A: Honest Experiment, Partial Decompression, Local Extraction & Failure Reduction
+assert_axioms Xiphos.QROM.avg_programAt_eq_avg_conditioned
+assert_axioms Xiphos.QROM.avg_programAt_joint_eq_avg
+assert_axioms Xiphos.QROM.HonestSample.pubKeys_hpub
+assert_axioms Xiphos.QROM.honestRealDecapOracle_eq_honestDecapOracle
+assert_axioms Xiphos.QROM.honest_game0_to_gameMid_prob_le
+assert_axioms Xiphos.QROM.honest_gameMid_to_game1_prob_le
+assert_axioms Xiphos.QROM.honest_game01_hop_prob_le
+assert_axioms Xiphos.QROM.programmed_compO_preserves_empty
+assert_axioms Xiphos.QROM.decompExceptLift_progCompO
+assert_axioms Xiphos.QROM.compRecordMixedRespUnitary_single_coord
+assert_axioms Xiphos.QROM.mixed_live_preserves_empty
+assert_axioms Xiphos.QROM.mixed_live_equiv_uniform_conditioned
+assert_axioms Xiphos.QROM.mixed_live_equiv_uniform
+assert_axioms Xiphos.QROM.honest_mixed_live_preserves_empty
+assert_axioms Xiphos.QROM.honest_mixed_live_equiv_uniform
+assert_axioms Xiphos.QROM.avg_honest_mixed_live_eq_probHonestGame1
+assert_axioms Xiphos.QROM.norm_comm_stdDecompLocal_subsetProj_le
+assert_axioms Xiphos.QROM.norm_comm_decompAtDB_subsetProjAtDB_le
+assert_axioms Xiphos.QROM.norm_real_vs_diag_db_le
+assert_axioms Xiphos.QROM.abs_measProb_real_vs_diag_db_le
+assert_axioms Xiphos.QROM.abs_measProb_real_vs_diag_db_of_spread_le
+assert_axioms Xiphos.QROM.decompAll_conj_singleCoord_eq_decompAtDB
+assert_axioms Xiphos.QROM.firstCandidate_sound
+assert_axioms Xiphos.QROM.firstCandidate_isSome_iff
+assert_axioms Xiphos.QROM.firstCandidate_twoValued_fiber
+assert_axioms Xiphos.QROM.norm_comm_candRecordOp_compO_le
+assert_axioms Xiphos.QROM.norm_comm_firstCandidate_record_compO_le
+assert_axioms Xiphos.QROM.live_suffix_candidate_disturb_le
+assert_axioms Xiphos.QROM.abs_measProb_hybridDiag_le
+assert_axioms Xiphos.QROM.abs_measProb_hybridRecord_le
+assert_axioms Xiphos.QROM.abs_measProb_extract_hybrid_le
+assert_axioms Xiphos.QROM.abs_measProb_extract_hybrid_spread_le
+assert_axioms Xiphos.QROM.extract_bound_le_gammaSpreadError
+assert_axioms Xiphos.QROM.linear_recorded_round_diff_le
+assert_axioms Xiphos.QROM.RecordedHybridChain.hybrid_step_recorded_prob_le
+assert_axioms Xiphos.QROM.RecordedHybridChain.hybrid_telescope_nat_prob_le
+assert_axioms Xiphos.QROM.RecordedHybridChain.hybrid_telescope_recorded_prob_le
+assert_axioms Xiphos.QROM.ffp_stop_adv_corr_eq
+assert_axioms Xiphos.QROM.ffp_corr_le_dist_adv_add_ind
+assert_axioms Xiphos.QROM.ffp_corr_le_ng_add_ind
+assert_axioms Xiphos.QROM.sum_ffp_le_dist_adv_add_ind
+assert_axioms Xiphos.QROM.sum_ffp_le_ng_add_ind
+assert_axioms Xiphos.QROM.recorded_hybrid_le_mFfpNg_add_ind
+assert_axioms Xiphos.QROM.dbRel_hit_interleaved_prob_le
+assert_axioms Xiphos.QROM.dbRel_hit_interleaved_min_prob_le
+assert_axioms Xiphos.QROM.dbRel_hit_interleaved_density_prob_le
+assert_axioms Xiphos.QROM.ind_dbRel_hit_tail_prob_le
+assert_axioms Xiphos.QROM.ind_dbRel_hit_tail_dual_prob_le
+assert_axioms Xiphos.QROM.ind_dbRel_split_per_input_tail_prob_le
+assert_axioms Xiphos.QROM.ind_mFfpNg_tail_prob_le
+assert_axioms Xiphos.QROM.recorded_hybrid_le_mFfpNg_tail
+
+-- Wave 6 Stage B: Unpublished Diversifiers, PubKey Collisions & Challenge INT-CTXT
+assert_axioms Xiphos.QROM.pubKeySeed_collision_prob_le
+assert_axioms Xiphos.QROM.pubKeyHash_collision_prob_le
+assert_axioms Xiphos.QROM.pubKeyHash_collision_codec_prob_le
+assert_axioms Xiphos.QROM.pubKeyHash_collision_derived_prob_le
+assert_axioms Xiphos.QROM.firstCandidate_twoValued_fiber_of_noColl
+assert_axioms Xiphos.QROM.avg_hPk_trunc_noColl_diff_le
+assert_axioms Xiphos.QROM.unpub_hdiv_prefix_hit_prob_le
+assert_axioms Xiphos.QROM.unpub_hpk_seed_fiber_prob_le
+assert_axioms Xiphos.QROM.unpub_single_rho_pub_collision_prob_le
+assert_axioms Xiphos.QROM.unpub_rho_pub_collision_prob_le
+assert_axioms Xiphos.QROM.unpub_pkh_pub_collision_prob_le
+assert_axioms Xiphos.QROM.unpub_reencrypt_spread_prob_le
+assert_axioms Xiphos.QROM.unpub_reencrypt_o2h_prob_le
+assert_axioms Xiphos.QROM.unpub_div_total_prob_le
+assert_axioms Xiphos.QROM.sandwich_prob_diff_le
+assert_axioms Xiphos.QROM.transcript_sandwich_prob_diff_le
+assert_axioms Xiphos.QROM.interactiveProb_sub_guarded_le_transcriptHitProb
+assert_axioms Xiphos.QROM.qromIntCtxtAdversary_win_prob_eq
+assert_axioms Xiphos.QROM.same_epk_guard_prob_le
+assert_axioms Xiphos.QROM.kdf_hidden_fiber_prob_le
+assert_axioms Xiphos.QROM.diff_epk_guard_prob_le
+assert_axioms Xiphos.QROM.challenge_guard_prob_le
+assert_axioms Xiphos.QROM.live_hop1_pubKeyHash_coll_prob_le
+assert_axioms Xiphos.QROM.live_hop1_extract_hybrid_prob_le
+assert_axioms Xiphos.QROM.live_hop12_zero_residual_prob_le
+assert_axioms Xiphos.QROM.live_hop23_ow_o2h_prob_le
+assert_axioms Xiphos.QROM.live_hop34_mlwr_prob_le
+assert_axioms Xiphos.QROM.live_game4_aead_indCpa_prob_eq
+assert_axioms Xiphos.QROM.honest_live_qrom_ind_cca2_u12_prob_le
+assert_axioms Xiphos.QROM.honest_live_qrom_zero_rounds_eq
+assert_axioms Xiphos.QROM.honest_live_qrom_perfect_correctness_zero
+assert_axioms Xiphos.QROM.honest_live_qrom_honest_enc_accepts_one
+assert_axioms Xiphos.QROM.ffp_and_ow_secret_free_check
+
 -- Stage-1 Constant-Time Leakage & Side-Channel Bridge (Xiphos/Leakage/*.lean)
 assert_computable Xiphos.Leakage.ctSelect
 assert_computable Xiphos.Leakage.ctSelectComp
@@ -678,6 +773,7 @@ assert_axioms Xiphos.Leakage.unifiedGame0LeakDist_eq_strip
 assert_axioms Xiphos.Leakage.leakage_augmented_rom_ind_cca2_prob_le
 assert_axioms Xiphos.Leakage.interactiveProbLeak_eq_strip
 assert_axioms Xiphos.Leakage.probGame0Avg3Leak_eq_strip
+assert_axioms Xiphos.Leakage.probHonestGame0Leak_eq_strip
 assert_axioms Xiphos.Leakage.leakage_augmented_qrom_ind_cca2_prob_le
 assert_axioms Xiphos.Leakage.branching_closure_recovers_pc_oracle
 assert_axioms Xiphos.Leakage.branching_closure_distinguishes_behind_botStage1

@@ -35,6 +35,13 @@ public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
 public import Xiphos.QROM.MultiCompressed
 public import Xiphos.QROM.LiveCompressed
+public import Xiphos.QROM.HonestExperiment
+public import Xiphos.QROM.MixedCompressed
+public import Xiphos.QROM.LocalValidation
+public import Xiphos.QROM.CandidateExtraction
+public import Xiphos.QROM.FailureReduction
+public import Xiphos.QROM.UnpublishedAndIntegrity
+public import Xiphos.QROM.LiveCapstone
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge

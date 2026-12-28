@@ -2,6 +2,7 @@ module
 
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
+public import Xiphos.QROM.LiveCapstone
 public import Xiphos.QROM.MultiCompressed
 public import Xiphos.Security.UnifiedROM
 
@@ -17,9 +18,9 @@ QROM (`MultiCompressed`) IND-CCA2 + Berik U-12 security theorems:
   `s`), `unifiedGame0LeakDist_eq_strip`, and **`leakage_augmented_rom_ind_cca2_prob_le`** (zero
   extra advantage over `xiphos_unified_rom_ind_cca2_u12_prob_le`).
 * **Interactive QROM transfer**: `InteractiveXiphosLeakQAdv`, offline simulator
-  `stripLeakInteractiveQAdv`, `interactiveProbLeak_eq_strip`, and
-  **`leakage_augmented_qrom_ind_cca2_prob_le`** (zero extra advantage over
-  `xiphos_full_interactive_qrom_ind_cca2_u12_prob_le`).
+  `stripLeakInteractiveQAdv`, `interactiveProbLeak_eq_strip`, `probGame0Avg3Leak_eq_strip`,
+  `probHonestGame0Leak_eq_strip`, and **`leakage_augmented_qrom_ind_cca2_prob_le`** (zero extra
+  advantage over the zero-residual `honest_live_qrom_ind_cca2_u12_prob_le`).
 * **Converse attack theorem**: `stage1U12BranchingCT` and
   **`branching_closure_recovers_pc_oracle`** showing that replacing `symDecryptSelect` with
   Rust-style `symDecryptBranching` leaks `aeadTagValid (KDF (H_ss (PkeDecrypt s ct) (H_ct ct)))
@@ -495,55 +496,175 @@ theorem probGame0Avg3Leak_eq_strip {T : XiphosTypes}
   unfold probGame0Avg3Leak InteractiveXiphosEnv.probGame0Avg3
   simp_rw [hct, interactiveProbLeak_eq_strip]
 
-/-- **Interactive-QROM Zero-Leakage Transfer Theorem (`leakage_augmented_qrom_ind_cca2_prob_le`).**
-Any leakage-augmented adaptive quantum adversary `A` receiving constant-time Stage-1 traces
-(`hct`, e.g. from `stage1_u12_isCT`) gains **zero extra advantage** over
-`xiphos_full_interactive_qrom_ind_cca2_u12_prob_le` evaluated on `stripLeakInteractiveQAdv`. -/
-theorem leakage_augmented_qrom_ind_cca2_prob_le {T : XiphosTypes}
-    {Secret EncSecret Matrix Sample CtU CtMask : Type}
+/-- **Leakage-augmented Honest Live Interactive QROM Game 0 probability** over
+`HonestQromConfig`, mirroring `probHonestGame0` with `O_Dec^{U12+Leak}`. -/
+noncomputable def probHonestGame0Leak {T : XiphosTypes}
     [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
     [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note]
+    {M m qD : ℕ} {W : Type} [Fintype W] [DecidableEq W]
+    (cfg : HonestQromConfig T M m)
+    (actualLeak : PublicView T M → HonestSample T m → T.Seed → T.Seed → DecapQuery T → Trace)
+    (A : InteractiveXiphosLeakQAdv T M m qD W) (b : Bool) : ℝ :=
+  letI : Fintype T.Seed := T.fintypeSeed
+  letI : Fintype T.CtHash := T.fintypeCtHash
+  honestSampleAvg cfg fun smp =>
+    let pv := honestView cfg smp b
+    (∑ fbBits : T.CtHash → BitVec m,
+      (∑ z : T.Seed,
+        (∑ ms : T.Seed,
+          avgCtPkFo fun hCt hPk hFO =>
+            interactiveProbLeak A pv
+              (smp.honestGame0Tables cfg ms z fbBits hCt hPk hFO)
+              (fun _ q => (honestRealDecapOracle cfg smp b ms z fbBits hCt hPk hFO q,
+                actualLeak pv smp ms z q))) /
+        (Fintype.card T.Seed : ℝ)) /
+      (Fintype.card T.Seed : ℝ)) /
+    (Fintype.card (T.CtHash → BitVec m) : ℝ)
+
+/-- Exact equality between `probHonestGame0Leak` and `probHonestGame0` on the offline simulator
+whenever `actualLeak` is constant-time (`actualLeak pv smp ms z q = pubTrace pv q`). -/
+theorem probHonestGame0Leak_eq_strip {T : XiphosTypes}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
+    [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note]
+    {M m qD : ℕ} {W : Type} [Fintype W] [DecidableEq W]
+    (cfg : HonestQromConfig T M m)
+    (actualLeak : PublicView T M → HonestSample T m → T.Seed → T.Seed → DecapQuery T → Trace)
+    (pubTrace : PublicView T M → DecapQuery T → Trace)
+    (hct : ∀ pv smp ms z q, actualLeak pv smp ms z q = pubTrace pv q)
+    (A : InteractiveXiphosLeakQAdv T M m qD W) (b : Bool) :
+    probHonestGame0Leak cfg actualLeak A b =
+      probHonestGame0 cfg (stripLeakInteractiveQAdv pubTrace A) b := by
+  unfold probHonestGame0Leak probHonestGame0
+  simp_rw [hct, interactiveProbLeak_eq_strip]
+
+/-- **Interactive-QROM Zero-Leakage Transfer Theorem (`leakage_augmented_qrom_ind_cca2_prob_le`).**
+Any leakage-augmented adaptive quantum adversary `A` receiving constant-time Stage-1 traces
+(`hct`, e.g. from `stage1_u12_isCT`) gains **zero extra advantage** over the zero-residual
+`honest_live_qrom_ind_cca2_u12_prob_le` bound evaluated on `stripLeakInteractiveQAdv`. Contains
+**zero** `CompressedClosureFoResidual` and **zero** `LiveClosureFoResidual` parameters. -/
+theorem leakage_augmented_qrom_ind_cca2_prob_le
+    {T : XiphosTypes} {M m qD γ : ℕ}
+    {W X_ext Z_ext α_ext PubData SecData State_ffp Z_int : Type}
+    {Secret Matrix Sample CtU CtMask CtTag : Type}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+    [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
+    [Fintype X_ext] [DecidableEq X_ext] [Fintype Z_ext]
+    [Fintype α_ext] [DecidableEq α_ext]
+    [Fintype PubData] [Fintype SecData] [Fintype State_ffp] [Fintype Z_int]
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
     [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
-    {M m qD γ : ℕ} {W Z_ffp : Type} [Fintype W] [DecidableEq W] [Fintype Z_ffp]
-    {ε_ik aeadForge : ℝ}
-    (E : InteractiveXiphosEnv T Secret EncSecret Matrix Sample CtU CtMask M m)
-    (actualLeak : PublicView T M → T.AeadKey → T.SharedSecret → T.Seed → T.Seed →
-      DecapQuery T → Trace)
+    [Fintype CtTag] [Nonempty CtTag]
+    (cfg : HonestQromConfig T M m)
+    (br : HonestMlwrBridge (Secret := Secret) (Matrix := Matrix) (Sample := Sample)
+      (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
+    (actualLeak : PublicView T M → HonestSample T m → T.Seed → T.Seed → DecapQuery T → Trace)
     (pubTrace : PublicView T M → DecapQuery T → Trace)
-    (hct : ∀ pv kStar ss ms z q, actualLeak pv kStar ss ms z q = pubTrace pv q)
+    (hct : ∀ pv smp ms z q, actualLeak pv smp ms z q = pubTrace pv q)
     (A : InteractiveXiphosLeakQAdv T M m qD W)
-    (R : CompressedClosureFoResidual E (stripLeakInteractiveQAdv pubTrace A) Z_ffp γ ε_ik aeadForge) :
+    (msgEnum : List T.Msg)
+    (hqOwPos : 0 < (stripLeakInteractiveQAdv pubTrace A).qRO .H_FO +
+      (stripLeakInteractiveQAdv pubTrace A).qRO .H_ss)
+    (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
+      (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
+      (γ := γ) cfg (stripLeakInteractiveQAdv pubTrace A) msgEnum b)
+    (hOwStep : ∀ b : Bool,
+      let A' := stripLeakInteractiveQAdv pubTrace A
+      letI : Fintype T.Msg := T.fintypeMsg
+      letI : Nonempty T.Msg := T.nonemptyMsg
+      letI : Fintype T.PkHash := T.fintypePkHash
+      letI : Nonempty T.PkHash := T.nonemptyPkHash
+      letI : Fintype T.CtHash := T.fintypeCtHash
+      letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+      letI : DecidableEq T.Msg := T.decEqMsg
+      let hne : (XiphosOracleId.H_FO : XiphosOracleId) ≠ XiphosOracleId.H_ss := by decide
+      let x₁₀ : T.Msg × T.PkHash := (Classical.arbitrary T.Msg, Classical.arbitrary T.PkHash)
+      let μ := (mlwrRealDist br.pke.keyCfg M).bind fun inst =>
+        (uniform T.Msg).bind fun mStar =>
+          br.pke.encSecretDist.bind fun rStar =>
+            (uniform (BitVec m)).bind fun kStarBits =>
+              (uniform (T.Seed × T.Div → BitVec m)).bind fun hDiv =>
+                (uniform (T.Ct → BitVec m)).bind fun hCt =>
+                  (uniform (T.Msg × T.CtHash → BitVec m)).bind fun hSs =>
+                    (uniform (T.Seed × T.CtHash → BitVec m)).bind fun hFb =>
+                      (uniform (T.Pk → BitVec m)).bind fun hPk =>
+                        (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
+                          (uniform (T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)).map fun hKdf =>
+                            (inst, mStar, rStar, kStarBits, hDiv, hCt, hSs, hFb, hPk, hFO, hKdf)
+      |probHonestGame2 cfg A' msgEnum b - probHonestGame25 cfg A' msgEnum b| ≤
+        ∑ x, (μ x).toReal *
+          let ⟨inst, mStar, rStar, kStarBits, hDiv, hCt, hSs, hFb, hPk, hFO, hKdf⟩ := x
+          let pk := fun j => br.encodePk (inst.1 j) (inst.2 j)
+          let ctStar := br.encodeCt (br.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar)
+          let kStar := cfg.codec.toAeadKeyEquiv kStarBits
+          let pv : PublicView T M :=
+            ⟨cfg.diversifiers, pk, cfg.ivkC, ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), ctStar⟩⟩
+          let tbl := mkLiveTables hDiv hCt hSs hFb hPk hFO hKdf
+          let Hrest2 := dropOracle2 tbl .H_FO .H_ss
+          let Odec : Fin qD → DecapQuery T → U12Outcome T.Note :=
+            fun _ => liveSimOracleFull cfg pk ctStar hDiv hCt hSs hFb hPk hFO hKdf msgEnum
+          let B := projectToTwoOracles (A'.toInteractiveQAlg pv) hne rfl rfl x₁₀ Hrest2 Odec
+          let S : Set ((T.Msg × T.PkHash) ⊕ (T.Msg × T.CtHash)) := {q | Sum.elim Prod.fst Prod.fst q = mStar}
+          2 * Real.sqrt (((A'.qRO .H_FO + A'.qRO .H_ss : ℕ) : ℝ) *
+            sumFindProbBitVec B (Sum.elim hFO hSs) S))
+    (kdf23Alg : Bool → @QAlg (T.ClassicalSS × T.Epk × T.SharedSecret) (BitVec m) Z_int
+      (@instFintypeProd T.ClassicalSS (T.Epk × T.SharedSecret) _
+        (@instFintypeProd T.Epk T.SharedSecret _ T.fintypeSharedSecret)) _ _
+      ((stripLeakInteractiveQAdv pubTrace A).qRO .H_KDF))
+    (kdf23G : Bool → T.SharedSecret → T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)
+    (kdf23H : Bool → T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)
+    (kdf23Agree : ∀ b ss t, t.2.2 ≠ ss → kdf23G b ss t = kdf23H b t)
+    (kdf23Proj : Bool → QState ((T.ClassicalSS × T.Epk × T.SharedSecret) × BitVec m × Z_int) →ₗ[ℂ]
+      QState ((T.ClassicalSS × T.Epk × T.SharedSecret) × BitVec m × Z_int))
+    (kdf23Proj_isProj : ∀ b,
+      letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+      IsProj (kdf23Proj b))
+    (hKdf23Start : ∀ b,
+      let A' := stripLeakInteractiveQAdv pubTrace A
+      letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+      probHonestGame25 cfg A' msgEnum b =
+        (∑ ss : T.SharedSecret, measProb (kdf23Proj b) (runQAlgBitVec (kdf23Alg b) (kdf23G b ss))) /
+          (Fintype.card T.SharedSecret : ℝ))
+    (hKdf23End : ∀ b,
+      probHonestGame3 cfg (stripLeakInteractiveQAdv pubTrace A) msgEnum b =
+        measProb (kdf23Proj b) (runQAlgBitVec (kdf23Alg b) (kdf23H b)))
+    (hGame3Match : ∀ b,
+      probHonestGame3 cfg (stripLeakInteractiveQAdv pubTrace A) msgEnum b =
+        probHonestGame3Mlwr cfg br.pke br.encodePk br.encodeCt
+          (stripLeakInteractiveQAdv pubTrace A) msgEnum b) :
     let A' := stripLeakInteractiveQAdv pubTrace A
-    let _ : Fintype T.AeadKey := T.fintypeAeadKey
-    let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
-    |probGame0Avg3Leak E actualLeak A false - probGame0Avg3Leak E actualLeak A true| ≤
-      ((2 * (A'.qRO .H_div : ℝ) / Real.sqrt (@Fintype.card T.Seed T.fintypeSeed : ℝ) +
-          2 * (A'.qRO .H_fb : ℝ) / Real.sqrt (@Fintype.card T.Seed T.fintypeSeed : ℝ)) +
-        closureFoSimBound qD (A'.qRO .H_FO) (A'.qRO .H_ct) (A'.qRO .H_pk) m γ
-          (mFfpNgAdvantage E.alg E.codec.toFoRand E.secretVec E.pubKeysRef E.pubPkhRef E.ivkC
-            (R.ffpAdv false)) ε_ik aeadForge +
-        (2 * Real.sqrt (((A'.qRO .H_FO + A'.qRO .H_ss : ℕ) : ℝ) *
-            (buildGame23Avg3Data E A' false).owCpaFindProb) +
-          2 * (A'.qRO .H_KDF : ℝ) /
-            Real.sqrt (@Fintype.card T.SharedSecret T.fintypeSharedSecret : ℝ)) +
-        ((mlwrAdvantage E.keyCfg M (buildGame34Avg3Data E A' false).keysDist).toReal +
-          (mlwrAdvantage E.encCfg 1 (buildGame34Avg3Data E A' false).ctDist).toReal)) +
-      ((2 * (A'.qRO .H_div : ℝ) / Real.sqrt (@Fintype.card T.Seed T.fintypeSeed : ℝ) +
-          2 * (A'.qRO .H_fb : ℝ) / Real.sqrt (@Fintype.card T.Seed T.fintypeSeed : ℝ)) +
-        closureFoSimBound qD (A'.qRO .H_FO) (A'.qRO .H_ct) (A'.qRO .H_pk) m γ
-          (mFfpNgAdvantage E.alg E.codec.toFoRand E.secretVec E.pubKeysRef E.pubPkhRef E.ivkC
-            (R.ffpAdv true)) ε_ik aeadForge +
-        (2 * Real.sqrt (((A'.qRO .H_FO + A'.qRO .H_ss : ℕ) : ℝ) *
-            (buildGame23Avg3Data E A' true).owCpaFindProb) +
-          2 * (A'.qRO .H_KDF : ℝ) /
-            Real.sqrt (@Fintype.card T.SharedSecret T.fintypeSharedSecret : ℝ)) +
-        ((mlwrAdvantage E.keyCfg M (buildGame34Avg3Data E A' true).keysDist).toReal +
-          (mlwrAdvantage E.encCfg 1 (buildGame34Avg3Data E A' true).ctDist).toReal)) +
-      (aeadIndCpaAdvantage ⟨E.alg.aeadEncrypt⟩ (buildInteractiveAeadAdvAvg3 E A')).toReal := by
-  rw [probGame0Avg3Leak_eq_strip E actualLeak pubTrace hct A false,
-    probGame0Avg3Leak_eq_strip E actualLeak pubTrace hct A true]
-  exact xiphos_full_interactive_qrom_ind_cca2_u12_prob_le E (stripLeakInteractiveQAdv pubTrace A) R
+    letI : Fintype T.AeadKey := T.fintypeAeadKey
+    letI : Nonempty T.AeadKey := T.nonemptyAeadKey
+    letI : Fintype T.Msg := T.fintypeMsg
+    letI : Nonempty T.Msg := T.nonemptyMsg
+    letI : DecidableEq T.Msg := T.decEqMsg
+    let perBit (b : Bool) : ℝ :=
+      2 * ((A'.qRO .H_div : ℝ) + (A'.qRO .H_fb : ℝ)) / Real.sqrt (2 ^ m : ℝ) +
+      (((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ m : ℝ) +
+        unpubDivError M (A'.qRO .H_div) (A'.qRO .H_pk) qD (2 ^ m) (2 ^ m) γ +
+        ((aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b) (W12 b).intCtxtAdv).toReal +
+          (qD : ℝ) * (W12 b).εFresh +
+          2 * (A'.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ)) +
+        gammaSpreadError qD (A'.qRO .H_FO) γ +
+        (2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv (W12 b).ffpGame (W12 b).ffpAdv +
+          ((qD : ℝ) + 1) * ((W12 b).ffpTailT +
+            min 1 (8 * (A'.qRO .H_FO : ℝ) ^ 2 * (W12 b).ffpTailG (W12 b).ffpTailT)))) +
+      (2 * ((A'.qRO .H_FO + A'.qRO .H_ss : ℕ) : ℝ) *
+        Real.sqrt (((mKeyOwCpaGame br.pke
+          (liveOwCpaAdversary cfg br.encodePk br.encodeCt A' msgEnum b hqOwPos)) true).toReal) +
+        2 * (A'.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ)) +
+      ((mlwrAdvantage br.pke.keyCfg M
+          (liveGame34KeysDist cfg br.pke br.encodePk br.encodeCt A' msgEnum b)).toReal +
+        (mlwrAdvantage br.pke.encMlwrConfig 1
+          (liveGame34CtDist cfg br.pke br.encodePk br.encodeCt A' msgEnum b)).toReal)
+    |probHonestGame0Leak cfg actualLeak A false - probHonestGame0Leak cfg actualLeak A true| ≤
+      perBit false + perBit true +
+      (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
+        (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt A' msgEnum)).toReal := by
+  rw [probHonestGame0Leak_eq_strip cfg actualLeak pubTrace hct A false,
+    probHonestGame0Leak_eq_strip cfg actualLeak pubTrace hct A true]
+  exact honest_live_qrom_ind_cca2_u12_prob_le cfg br (stripLeakInteractiveQAdv pubTrace A)
+    msgEnum hqOwPos W12 hOwStep kdf23Alg kdf23G kdf23H kdf23Agree kdf23Proj kdf23Proj_isProj
+    hKdf23Start hKdf23End hGame3Match
 
 /-! ## Converse attack theorem: branching AEAD recovers a pre-FO PC oracle -/
 

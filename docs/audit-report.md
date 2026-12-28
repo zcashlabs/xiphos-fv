@@ -56,7 +56,7 @@ Remaining open formalization gaps:
    - **Wave 3 Rust Differential Vectors (`Xiphos/Fixtures/RustVectors.lean`, `scripts/check_rust_vectors.py`):** Verified `vectors/xiphos768.json` SHA-256 (`a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`) via `shasum -a 256`, cross-checked `vendor/kopis/src/pke.rs` (`compress_to_r10`, `compress_to_rt`, `decode_msg`) against Python and Lean formulas, confirmed zero `native_decide`, zero raised `maxHeartbeats`, fast kernel build (~1.6s cached / ~5s cold), and ran `python3 scripts/check_rust_vectors.py --require-ref` independently (PASS, 10 pks & 20 cts round-tripped).
    - **Wave 3 Release Files (`LICENSE-MIT`, `LICENSE-APACHE`, `README.md`, `docs/xiphos-security-analysis.md`):** Verified dual MIT / Apache-2.0 texts, verified `README.md` adheres strictly to the minimal zero-claims build/CI/license format (`#57`), and verified all 80 cited fully-qualified `Xiphos.*` declarations (and 220 total resolved Lean declarations) in `docs/xiphos-security-analysis.md` elaborate cleanly against `import Xiphos` via `lake env lean --stdin` with zero overclaiming.
 2. **Model bridge seam:** `Xiphos/Kopis/Bridge.lean` ties `Kopis.PKE` + `Kopis.Serialize` to `Xiphos.Spec` and `Xiphos.Security.MLWR`; `Xiphos/Kopis/DFR.lean` ties `Kopis.Ring` + `Kopis.PKE` (`pkeDecrypt_eq_of_not_kopisNoiseQExceeds`, `kopis{768,1024}_pke_decrypt_fail_prob_le_of_noise_model`) to the ROM/QROM DFR expressions; `Xiphos/Fixtures/RustVectors.lean` exercises `kopis768XiphosPrimitives` on concrete non-zero inputs; `Xiphos/Security/UnifiedROM.lean` wires one `UnifiedCcaAdversary` across Games 0→4; and `Xiphos/QROM/InteractiveQROM.lean` wires one `InteractiveXiphosQAdv` / `InteractiveUnlinkQAdv` directly into `Xiphos.QROM.XiphosQROM` and `Xiphos.QROM.Capstones`.
-3. **Instantiation seam:** Numeric bounds are instantiated at deployed Xiphos-768 and Xiphos-1024 literals (`M = 10^6`, `2^256`, `δ = 2⁻¹³⁶`/`2⁻¹⁶⁵` and Chernoff `2⁻¹³¹`/`2⁻¹⁵⁹`, `qH = 2^48`/`2^64`, `qD = 2^32`/`2^40`, `γ = 256, 320, 360`) across `Capstones.lean`, `UnifiedROM.lean`, `Kopis/Spread.lean`, `Kopis/DFR.lean`, `QROM/Capstones.lean`, and `QROM/InteractiveQROM.lean` via exact `norm_num` / rational dyadic squaring (zero `native_decide`).
+3. **Instantiation seam:** Numeric bounds are instantiated at deployed Xiphos-768 and Xiphos-1024 literals (`M = 10^6`, `2^256`, `δ = 2⁻¹³⁶`/`2⁻¹⁶⁵` and Chernoff `2⁻¹³¹`/`2⁻¹⁵⁹`, `qH = 2^48`/`2^64`, `qD = 2^32`/`2^40`, `γ = 256, 320, 360` *(superseded in Wave 6 §9 — Committee Bug M5 proved `γ > 256` unsatisfiable for `256`-bit `H_FO` seeds; current `Xiphos/QROM/Capstones.lean` uses `γ = 224, 240, 256`)*) across `Capstones.lean`, `UnifiedROM.lean`, `Kopis/Spread.lean`, `Kopis/DFR.lean`, `QROM/Capstones.lean`, and `QROM/InteractiveQROM.lean` via exact `norm_num` / rational dyadic squaring (zero `native_decide`).
 4. **Assumed vs. proven seam:** Every computational, statistical, rounding-error modeling, execution, and interactive Hop 1→2 bridge assumption is explicitly named in theorem hypotheses, module docstrings, and `docs/xiphos-security-analysis.md` (§2, §4.2). Zero hidden axioms or silent preconditions.
 5. **Scope seam:** Classical ROM, concrete Kopis algebraic/wire/spread/Chernoff-DFR/differential-vector layers, deterministic Batch/U-12, and interactive 7-oracle Hilbert-space QROM (with explicit `InteractiveClosureFoBridge`) are sharply delimited; automated Rust extraction, hardware constant-time execution, correlated-error DFR convolution, and internal Hop 1→2 compressed-oracle lifting are explicitly out of scope.
 6. **Trusted base seam:** Independently verified `Xiphos/TrustBoundary.lean` on `fe4b693`: **493** direct fully-qualified pins (**326 `assert_axioms`** + **167 `assert_computable`**; **0** `+native`; **0** deleted pins across Waves 1–3) and `Xiphos/CensusCheck.lean` (`assert_endpoint_census`). Across all **42** default-target modules (**38** non-test modules, **37,949 LOC**, **1,053** theorems/lemmas, **781** defs/structures; **35** core library modules excluding `Meta/` and `CensusCheck.lean`): **0 `sorry`**, **0 bespoke `axiom`**, **0 `native_decide`** in library proofs, **0 `@[csimp]`**, **0 `@[extern]`/`@[implemented_by]`/`unsafe`/`partial`/`opaque`**, **0 `set_option linter.* false`**, **0** structure field defaults, **0** missing docstrings, **0** mechanical `proof-comment-style` red flags. All **152/152** semantic endpoints are directly pinned.
@@ -515,3 +515,113 @@ All 15 mutations were executed read-only via `lake env lean --stdin` (zero worki
 | W5-M13 | `LiveCompressed.lean` (`xiphos_live_qrom_u12_zero_s_leakage_prob_le`) | Drop `+ 2 * qD` from `closureFoSimBound` collision budgets | **CAUGHT** (`Type mismatch`) |
 | W5-M14 | `LiveCompressed.lean` (`interactive_compressed3_slice3_extract_tight_error_bound`) | Tighten `suffixFOQueryCount` factor `8` → `4` | **CAUGHT** (`Type mismatch`) |
 | W5-M15 | `SideChannelBridge.lean` (`probGame0Avg3Leak_eq_strip`) | Drop `hct` hypothesis on interactive QROM transfer via `by intro; rfl` | **CAUGHT** (`Tactic rfl failed: Expected the goal to be a binary relation`) |
+
+---
+
+## 9. Wave 6 Independent Red-Team Audit (`wave6-zero-residual-qrom`, vs. `804fa49`)
+
+Independent red-team audit of all seven new Wave 6 QROM modules (`HonestExperiment.lean`, `MixedCompressed.lean`, `LocalValidation.lean`, `CandidateExtraction.lean`, `FailureReduction.lean`, `UnpublishedAndIntegrity.lean`, `LiveCapstone.lean`), modified `Xiphos/QROM/Capstones.lean` (Committee Bug M5), rewired `Xiphos/Leakage/SideChannelBridge.lean`, `Xiphos.lean` / `Xiphos/TrustBoundary.lean` integration, and `docs/xiphos-security-analysis.md`. Zero edits made by the auditor to any `.lean` file, `Xiphos.lean`, `Xiphos/TrustBoundary.lean`, `README.md`, `docs/xiphos-security-analysis.md`, `docs/apple-silicon-ct-report.md`, or `benchmarks/`.
+
+**Wave 6 verdict:** **PASS — zero blocking defects, zero `LiveClosureFoResidual` / `CompressedClosureFoResidual` / `InteractiveClosureFoBridge` references in `LiveCapstone.lean` or `SideChannelBridge.lean`, zero forbidden tokens across all 45 core library files, zero missing public docstrings across all 9 Wave 6 files, 6/6 CI & differential gates green (`lake build --wfail` in `1.61s`, `3,104` jobs), `681` direct `TrustBoundary.lean` pins (`596 → 681`, `+85` `assert_axioms`, `0` pruned, `216/216` endpoints pinned), all 35 checked headline theorems on standard Lean axioms only, 18/18 fresh read-only scratch mutation tests caught (87/87 cumulative Waves 1–6), and zero `/Users/` paths in Wave 6 docs.** Non-blocking docstring/witness-precision findings are recorded transparently in §9.4.
+
+### 9.1 CI & Differential Gates (6/6 PASS)
+
+| Gate | Command | Result |
+|---|---|---|
+| Default-target build | `/usr/bin/time -p lake build --wfail` (`Xiphos`, `MetaCheck`, `CensusCheck`) | **PASS** (3,104 jobs, 0 warnings, 0 errors; **`real 1.61s`**, `user 1.02s`, `sys 2.11s` warm) |
+| Endpoint census | `./scripts/check_endpoint_census.sh` | **PASS** (`endpoint census: 216 endpoint declaration(s), all pinned.`) |
+| `@[csimp]` census | `./scripts/check_csimp_census.sh` | **PASS** (`csimp census: 0 csimp declaration(s), all covered.`) |
+| No umbrella imports | `./scripts/check_no_umbrella_imports.sh` | **PASS** (0 violations) |
+| Build coverage | `./scripts/check_build_coverage.sh` | **PASS** (`3 target(s)` agree with CI; `54 module(s), all covered by the default targets.`) |
+| Rust differential vectors | `python3 scripts/check_rust_vectors.py --require-ref` | **PASS** (`vectors/xiphos768.json` SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`, 10 pks & 20 cts round-tripped, `vendor/kopis/src/{consts,pke,ser}.rs` matched) |
+
+**Unchanged-surface verification vs. `804fa49`:** `git diff --stat 804fa49 -- README.md Xiphos/Oracle Xiphos/Meta Xiphos/Security Xiphos/Kopis Xiphos/Fixtures docs/apple-silicon-ct-report.md benchmarks/` is **completely empty** (0 lines changed).
+
+### 9.2 Exact LOC & `TrustBoundary.lean` Pin Diff (`804fa49` → `wave6-zero-residual-qrom`)
+
+| File | `804fa49` | `wave6-zero-residual-qrom` | Delta |
+|---|---:|---:|---:|
+| `Xiphos/QROM/HonestExperiment.lean` | 0 | 1,028 | +1,028 |
+| `Xiphos/QROM/MixedCompressed.lean` | 0 | 1,991 | +1,991 |
+| `Xiphos/QROM/LocalValidation.lean` | 0 | 908 | +908 |
+| `Xiphos/QROM/CandidateExtraction.lean` | 0 | 1,446 | +1,446 |
+| `Xiphos/QROM/FailureReduction.lean` | 0 | 1,334 | +1,334 |
+| `Xiphos/QROM/UnpublishedAndIntegrity.lean` | 0 | 1,758 | +1,758 |
+| `Xiphos/QROM/LiveCapstone.lean` | 0 | 2,068 | +2,068 |
+| `Xiphos/QROM/Capstones.lean` | — | 457 | +61 *(+98/−37)* |
+| `Xiphos/Leakage/SideChannelBridge.lean` | 666 | 787 | +121 *(+169/−48)* |
+| `Xiphos/TrustBoundary.lean` | 683 | 779 | +96 |
+| **7 new Wave 6 modules total** | **0** | **10,533** | **+10,533** |
+| **Non-test `Xiphos/` (49 files, excl. `Meta/Tests`)** | **36,852** | **47,663** | **+10,811** |
+| **All `Xiphos/**/*.lean` (53 files, incl. `Meta/Tests` 578L)** | **37,430** | **48,241** | **+10,811** |
+| **`Xiphos.lean`** | — | **48** | **+7 imports** |
+
+- **`TrustBoundary.lean` pin accounting (`fv-preflight` §1.5):** **596 → 681** (**`+85` added, `0` pruned, `0` `+native`**, **216/216** semantic endpoints pinned):
+
+| Category | `804fa49` | Pruned | Added (Wave 6 Stage A) | Added (Wave 6 Stage B + Bridge) | `wave6-zero-residual-qrom` |
+|---|---:|---:|---:|---:|---:|
+| `assert_axioms` | 400 | 0 | +51 | +34 | **485** |
+| `assert_computable` | 196 | 0 | 0 | 0 | **196** |
+| `+native(...)` | 0 | 0 | 0 | 0 | **0** |
+| **Total direct pins** | **596** | **0** | **+51** | **+34** | **681** |
+
+- **Axiom verification (`#print axioms`, 35 headline Wave 6 theorems via `lake env lean --stdin`):**
+  - `[propext, Quot.sound]` (computable): `firstCandidate_sound`, `firstCandidate_isSome_iff`.
+  - `[propext, Classical.choice, Quot.sound]` (all remaining 33): `HonestSample.pubKeys_hpub`, `honestRealDecapOracle_eq_honestDecapOracle`, `honest_game01_hop_prob_le`, `programmed_compO_preserves_empty`, `avg_honest_mixed_live_eq_probHonestGame1`, `norm_comm_decompAtDB_subsetProjAtDB_le`, `abs_measProb_real_vs_diag_db_of_spread_le`, `firstCandidate_twoValued_fiber`, `live_suffix_candidate_disturb_le`, `extract_bound_le_gammaSpreadError`, `linear_recorded_round_diff_le`, `dbRel_hit_interleaved_prob_le`, `recorded_hybrid_le_mFfpNg_tail`, `pubKeyHash_collision_derived_prob_le`, `unpub_div_total_prob_le`, `qromIntCtxtAdversary_win_prob_eq`, `challenge_guard_prob_le`, `Capstones.gamma_le_m_of_nonempty`, `Capstones.gamma_le_256_of_isGammaSpread`, `Capstones.xiphos768_hhm22_escapes_hhk17_cliff_capstone`, `Capstones.xiphos768_qrom_finite_security`, `Capstones.xiphos1024_qrom_finite_security`, `live_hop12_zero_residual_prob_le`, `live_hop23_ow_o2h_prob_le`, `live_hop34_mlwr_prob_le`, `live_game4_aead_indCpa_prob_eq`, `honest_live_qrom_ind_cca2_u12_prob_le`, `honest_live_qrom_zero_rounds_eq`, `honest_live_qrom_perfect_correctness_zero`, `honest_live_qrom_honest_enc_accepts_one`, `ffp_and_ow_secret_free_check`, `Leakage.probHonestGame0Leak_eq_strip`, `Leakage.leakage_augmented_qrom_ind_cca2_prob_le`.
+
+### 9.3 Evaluation of All 12 Wave 6 Completion Criteria
+
+| # | Criterion | Verdict | Independent Verification Summary |
+|---|---|---|---|
+| 1 | **M1** — live `D_FO` simulator vs. frozen `E.simDecapOracle` | **PASS** | `HonestExperiment.lean` defines live `honestDecapOracle` / `honestRealDecapOracle` (`honestRealDecapOracle_eq_honestDecapOracle`); `MixedCompressed.lean` executes against live compressed `H_FO` (`runHonestMixedLive`, `avg_honest_mixed_live_eq_probHonestGame1`). |
+| 2 | **M2** — `hpub` definitionally linking `s` and `pubKeys` | **PASS** | `HonestSample.pubKeys_hpub` proved by `rfl`, pinned in `TrustBoundary.lean`, `#print axioms` clean, `W6-M01` caught. |
+| 3 | **M3** — `probNoCollLive` removed; birthday `M(M-1)/(2 N_h)` only | **PASS** | `0` hits for `probNoCollLive` across all 7 new files + `SideChannelBridge.lean`; `UnpublishedAndIntegrity.lean` proves `pubKeySeed_collision_prob_le`, `pubKeyHash_collision_prob_le`, `pubKeyHash_collision_codec_prob_le`, `pubKeyHash_collision_derived_prob_le` (`W6-M09` caught). |
+| 4 | **M4** — authentic `ct*` + single-point `H_KDF` programming | **PASS** | `HonestSample.programHKdf` uses single-point `programAt (smp.challengeKdfKey cfg) smp.kStarBits smp.hKdf`; `honest_game01_hop_prob_le` bounds Hop `0 → 1` (`W6-M02` caught). |
+| 5 | **M5** — `γ ≤ 256` everywhere in `Capstones.lean` | **PASS** | `gamma_le_m_of_nonempty` & `gamma_le_256_of_isGammaSpread` added; bridges tightened to `hγ : γ ≤ 256`; `0` occurrences of `320`/`360` in `Capstones.lean` (code or comments); bounds tightened to `2^-26/2^-34/2^-42` at `(2^48, 2^32)` and `2^-2/2^-10/2^-18` at `(2^64, 2^40)` (`W6-M11`/`M12`/`M13` caught); `docs/xiphos-security-analysis.md` updated cleanly (0 stale `320`/`360` or `2^-41`/`2^-17`/`2^-49`/`2^-58`/`2^-73` spread claims). |
+| 6 | Zero `LiveClosureFoResidual` / `CompressedClosureFoResidual` in headline theorems | **PASS** | `0` code hits for `LiveClosureFoResidual`, `CompressedClosureFoResidual`, and `InteractiveClosureFoBridge` in both `LiveCapstone.lean` and `SideChannelBridge.lean`. |
+| 7 | Explicit accounting of remaining structural witness links | **PASS (with §9.4 docstring-precision notes)** | `LiveHop12Witness` (incl. `hUnpubEq`, `ffpDom`, boundary `h*Start`/`h*End`), `hOwStep`, `kdf23*`, and `hGame3Match` inspected in full and accurately disclosed in `docs/xiphos-security-analysis.md` (§4.2 & §5.1). |
+| 8 | All 4 mandatory non-vacuity sanity theorems (genuine vs. trivial) | **PASS (see §9.4 breakdown)** | Sanity 1 & 2 fully genuine; Sanity 3 genuine on `liveSimOracleFull` + quantum Born-rule path (assumes `findDbCandidate?` hit in `huniq_enc`); Sanity 4 mixes genuine invariance equalities `(1),(2)` with `rfl` projections `(3),(4)` backed by secret-free constructor types. |
+| 9 | `TrustBoundary.lean` pin accounting (`596 → 681`) | **PASS** | Verified `+85` `assert_axioms`, `0` pruned, `0` `+native`, `485 assert_axioms + 196 assert_computable = 681`, `216/216` endpoints pinned. |
+| 10 | `0` forbidden tokens / `0` missing public docstrings / `README.md` untouched | **PASS** | `0` forbidden tokens across all 45 core library files (code only, comments stripped); `0` missing public docstrings across all 9 Wave 6 files; `README.md`, `Xiphos/Oracle/*`, `Xiphos/Meta/*` 100% untouched. |
+| 11 | `>= 12` fresh mutation tests caught | **PASS** | **18/18** fresh read-only scratch mutation tests caught via `lake env lean --stdin` (**87/87** cumulative Waves 1–6). |
+| 12 | `6/6` CI gates green & zero `/Users/` paths in Wave 6 docs | **PASS** | All 6/6 CI & differential gates green (`lake build --wfail` in `1.61s`); `0` `/Users/` hits in `docs/xiphos-security-analysis.md`, `docs/audit-report.md`, and `README.md`. |
+
+### 9.4 Red-Team Precision Notes (Non-Blocking)
+
+1. **`LiveHop12Witness` docstring precision (`Xiphos/QROM/LiveCapstone.lean`):**
+   - Field `hUnpubEq` has type `|probNoColl - probNoUnpub| ≤ pDiv + pPkFiber + pRhoColl + pPkhColl + pSpread` — an **inequality** witness (with caller-supplied sub-bounds `hUnpubDiv`, `hUnpubPkFiber`, `hUnpubColl`, `hUnpubSpread` not derived automatically from `runHonestMixedLive`), although its docstring calls it an "Exact equality". (`docs/xiphos-security-analysis.md` accurately describes it as an inequality witness.)
+   - The `LiveHop12Witness` structure docstring states "zero residual probability-gap inequality fields anywhere in this structure", which overstates slightly because `hUnpubEq` and `ffpDom` are inequality fields, and `honest_live_qrom_ind_cca2_u12_prob_le` additionally carries `hOwStep` (explicit two-oracle O2H inequality), `kdf23*` (explicit hidden-`ss*`-fiber decoupling interface), `hGame3Match` (identifying `probHonestGame3` with `probHonestGame3Mlwr`), and caller-supplied intermediate probabilities (`probNoColl`, `probNoUnpub`, `probSameGuard`, `probKdfGuard`, `probGuarded`, `probExtracted`) bridged by `h*Start`/`h*End` equalities. Crucially, unlike the superseded `LiveClosureFoResidual` / `CompressedClosureFoResidual` black-box structures, every stage is wired through proved Stage A/B1 theorems and explicitly constructed RHS adversaries (`ffpAdv`, `intCtxtAdv`, `liveOwCpaAdversary`, `liveGame34KeysDist`, `liveGame34CtDist`, `liveAeadIndCpaAdv`).
+2. **Detailed verdict on the 4 mandatory non-vacuity sanity theorems (`Xiphos/QROM/LiveCapstone.lean`):**
+   - `honest_live_qrom_zero_rounds_eq`: **Genuine** — proves `probHonestGame1 = probHonestGame2` identically at `qD = 0` with zero extra hypotheses (`W6-M14` caught).
+   - `honest_live_qrom_perfect_correctness_zero`: **Genuine** — proves `mFfpNgGameCorrProb = 0 ∧ δStar = 0 ∧ ∀ i, p i = 0` from perfect PKE correctness, any `StoppingSimLink`, and nonnegativity (`W6-M15` caught).
+   - `honest_live_qrom_honest_enc_accepts_one`: **Genuine on `liveSimOracleFull` + quantum Born-rule path (with disclosed precondition)** — proves `liveSimMeasProb = 1` for a 1-round adversary submitting a real ciphertext (`W6-M17` caught), though `huniq_enc` supplies `findDbCandidate? ... = some (j, msg, pt)` directly and `hmem`, `hdiv`, `huniq_enc.1` are unused (`have _ := ...`).
+   - `ffp_and_ow_secret_free_check`: **Mixed structural witness** — conjuncts (1) `honestView_eq_of_public_eq` and (2) `qromIntCtxtAdversary` equality under swapped secrets are genuine; conjuncts (3) `.challengeIdx = cfg.challengeIdx` and (4) `.readCandidate = readCand` are `rfl` projections backed by the syntactic absence of `HonestSample` / `SecretVec` / `SecData` in `liveOwCpaAdversary` and `mkSecretFreeMFfpNgAdv`.
+3. **Minor hygiene inventory (all non-blocking):**
+   - `▸` casts in code (comments stripped): `0` in `HonestExperiment`, `LocalValidation`, `CandidateExtraction`, `FailureReduction`, `Capstones`, and `SideChannelBridge`; `12` in `MixedCompressed.lean`, `1` in `UnpublishedAndIntegrity.lean`, `1` in `LiveCapstone.lean`.
+   - Missing private docstrings across the 9 Wave 6 files (**0 missing public**): `MixedCompressed` 1 (`prod_stdDecompMat_mul_self_except`), `LocalValidation` 1 (`prod_stdDecompMat_mul_self_aux`), `CandidateExtraction` 1 (`list_findSome`), `Capstones` 2 (`qrom_u12_zero_s_leakage_256_le`, `qrom_ind_cca2_u12_256_le`).
+   - `Step [0-9]` proof-body comments: `LocalValidation.lean` (2), `LiveCapstone.lean` (5).
+
+### 9.5 Wave 6 Read-Only Scratch Mutation Test Log (18/18 Caught; 87/87 Cumulative)
+
+All 18 mutations were executed read-only via `lake env lean --stdin` (zero working-tree edits). Draft attempts with wrong namespace qualifiers or argument order were discarded and re-run cleanly so every recorded catch below is a genuine mathematical/type rejection:
+
+| ID | Target | Mutation | Kernel Rejection |
+|---|---|---|---|
+| W6-M01 | `HonestExperiment.lean` (`pubKeys_hpub`) | Link `(smp.pubKeys cfg j).2` to `j.rev` instead of `j` | **CAUGHT** (`Type mismatch`) |
+| W6-M02 | `HonestExperiment.lean` (`honest_game01_hop_prob_le`) | Tighten factor `2` → `1` | **CAUGHT** (`Type mismatch`) |
+| W6-M03 | `MixedCompressed.lean` (`progCompO_eq_compO_on_outside`) | Drop vanishing-at-`xStar` hypothesis | **CAUGHT** (`Tactic rfl failed`) |
+| W6-M04 | `LocalValidation.lean` (`abs_measProb_real_vs_diag_db_of_spread_le`) | Tighten spread factor `2 * √2` → `√2` | **CAUGHT** (`Type mismatch`) |
+| W6-M05 | `CandidateExtraction.lean` (`extract_bound_le_gammaSpreadError`) | Halve `gammaSpreadError` RHS | **CAUGHT** (`Type mismatch`) |
+| W6-M06 | `CandidateExtraction.lean` (`norm_comm_candRecordOp_compO_le`) | Tighten commutator factor `4` → `2` | **CAUGHT** (`Type mismatch`) |
+| W6-M07 | `FailureReduction.lean` (`dbRel_hit_interleaved_prob_le`) | Tighten interleaved DB-hit factor `8` → `4` | **CAUGHT** (`Type mismatch`) |
+| W6-M08 | `FailureReduction.lean` (`ffp_corr_le_ng_add_ind`) | Drop factor `2` on `mFfpNgBitGuessAdv` | **CAUGHT** (`Type mismatch`) |
+| W6-M09 | `UnpublishedAndIntegrity.lean` (`pubKeyHash_collision_prob_le`) | Halve birthday bound `2 * |PkHash|` → `4 * |PkHash|` | **CAUGHT** (`Type mismatch`) |
+| W6-M10 | `UnpublishedAndIntegrity.lean` (`challenge_guard_prob_le`) | Drop `2 * qKdf / √|SharedSecret|` term | **CAUGHT** (`Type mismatch`) |
+| W6-M11 | `Capstones.lean` (M5 ceiling) | Attempt to prove `320 ≤ 256` | **CAUGHT** (`unsolved goals`) |
+| W6-M12 | `Capstones.lean` (`xiphos768_qrom_finite_security`) | Tighten `(2^48, 2^32, γ=256)` from `2^-42` → `2^-43` | **CAUGHT** (`Type mismatch`) |
+| W6-M13 | `Capstones.lean` (`xiphos768_qrom_finite_security`) | Tighten `(2^64, 2^40, γ=256)` from `2^-18` → `2^-19` | **CAUGHT** (`Type mismatch`) |
+| W6-M14 | `LiveCapstone.lean` (`honest_live_qrom_zero_rounds_eq`) | Apply `qD = 0` sanity theorem at `qD = 1` | **CAUGHT** (`Application type mismatch`) |
+| W6-M15 | `LiveCapstone.lean` (`honest_live_qrom_perfect_correctness_zero`) | Mutate `δStar = 0` → `δStar = 1` | **CAUGHT** (`Type mismatch`) |
+| W6-M16 | `SideChannelBridge.lean` (`probHonestGame0Leak_eq_strip`) | Drop `hct` constant-time hypothesis via `by intro; rfl` | **CAUGHT** (`Tactic rfl failed`) |
+| W6-M17 | `LiveCapstone.lean` (`honest_live_qrom_honest_enc_accepts_one`) | Mutate acceptance probability `1` → `0` | **CAUGHT** (`Type mismatch`) |
+| W6-M18 | `UnpublishedAndIntegrity.lean` (`unpub_div_total_prob_le`) | Drop `qD * (2^γ)⁻¹` spread term from `unpubDivError` | **CAUGHT** (`Type mismatch`) |
