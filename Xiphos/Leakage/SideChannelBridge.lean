@@ -3,7 +3,6 @@ module
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.QROM.LiveCapstone
-public import Xiphos.QROM.MultiCompressed
 public import Xiphos.Security.UnifiedROM
 
 @[expose] public section
@@ -12,7 +11,7 @@ public import Xiphos.Security.UnifiedROM
 # Zero-leakage transfer bridge (Classical ROM and Interactive QROM) and PC-oracle attack
 
 Connects `Xiphos.Leakage.Stage1CT` to the end-to-end Classical-ROM (`UnifiedROM`) and Interactive
-QROM (`MultiCompressed`) IND-CCA2 + Berik U-12 security theorems:
+QROM (`LiveCapstone`) IND-CCA2 + Berik U-12 security theorems:
 
 * **Classical ROM transfer**: `CcaLeakAdversary`, offline simulator `stripLeakAdv` (zero access to
   `s`), `unifiedGame0LeakDist_eq_strip`, and **`leakage_augmented_rom_ind_cca2_prob_le`** (zero
@@ -26,6 +25,91 @@ QROM (`MultiCompressed`) IND-CCA2 + Berik U-12 security theorems:
   Rust-style `symDecryptBranching` leaks `aeadTagValid (KDF (H_ss (PkeDecrypt s ct) (H_ct ct)))
   encCt` **before** FO re-encryption rejects `ct` (a direct 1-bit plaintext-checking oracle).
 -/
+
+namespace Xiphos.QROM
+
+open Xiphos.Oracle Xiphos.Security Xiphos.Spec
+
+/-- Local `Fintype` instance for `DecapQuery T`. -/
+local instance instFintypeDecapQuerySBQ (T : XiphosTypes)
+    [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Ct] : Fintype (DecapQuery T) :=
+  instFintypeDecapQuery T
+
+/-- Local `Fintype` instance for `U12Outcome α`. -/
+local instance instFintypeU12OutcomeSBQ (α : Type) [Fintype α] : Fintype (U12Outcome α) :=
+  instFintypeU12Outcome α
+
+/-- Disjoint union of three oracle domains sharing codomain `BitVec m`. -/
+abbrev CompDom3 (D₁ D₂ D₃ : Type) := D₁ ⊕ D₂ ⊕ D₃
+
+/-- Xiphos specialization packing `(H_ct, H_pk, H_FO)` into one `CompDom3` domain. -/
+abbrev XiphosCompDom3 (T : XiphosTypes) := CompDom3 T.Ct T.Pk (T.Msg × T.PkHash)
+
+/-- Table family excluding three distinguished oracle slots `i₁, i₂, i₃`. -/
+abbrev OtherTables3 (ι : Type) (dom : ι → Type) (outBits : ι → ℕ) (i₁ i₂ i₃ : ι) :=
+  (j : {j : ι // j ≠ i₁ ∧ j ≠ i₂ ∧ j ≠ i₃}) → (dom j.1 → BitVec (outBits j.1))
+
+/-- Drop three oracles `i₁, i₂, i₃` from a full table family. -/
+def dropOracle3 {ι : Type} {dom : ι → Type} {outBits : ι → ℕ}
+    (H : MultiTables ι dom outBits) (i₁ i₂ i₃ : ι) : OtherTables3 ι dom outBits i₁ i₂ i₃ :=
+  fun j => H j.1
+
+/-- Merge `H_rest3` with three oracle tables `(H₁, H₂, H₃)`. -/
+def mergeTables3 {ι : Type} [DecidableEq ι] {dom : ι → Type} {outBits : ι → ℕ}
+    (i₁ i₂ i₃ : ι) (H_rest3 : OtherTables3 ι dom outBits i₁ i₂ i₃)
+    (H₁ : dom i₁ → BitVec (outBits i₁))
+    (H₂ : dom i₂ → BitVec (outBits i₂))
+    (H₃ : dom i₃ → BitVec (outBits i₃)) : MultiTables ι dom outBits := fun j =>
+  if h1 : j = i₁ then h1 ▸ H₁
+  else if h2 : j = i₂ then h2 ▸ H₂
+  else if h3 : j = i₃ then h3 ▸ H₃
+  else H_rest3 ⟨j, h1, h2, h3⟩
+
+/-- Uniform average over all `(H_ct, H_pk, H_FO)` table triples (packed as
+`XiphosCompDom3 T → BitVec m`). Inlined from the superseded `MultiCompressed` module to preserve
+`probGame0Avg3Leak` and `probGame0Avg3Leak_eq_strip`. -/
+noncomputable def avgCompDom3 {T : XiphosTypes} [Fintype T.Ct] [Fintype T.Pk] {m : ℕ}
+    (f : (XiphosCompDom3 T → BitVec m) → ℝ) : ℝ :=
+  letI : Fintype T.Msg := T.fintypeMsg; letI : Fintype T.PkHash := T.fintypePkHash
+  (∑ H : XiphosCompDom3 T → BitVec m, f H) /
+    (Fintype.card (XiphosCompDom3 T → BitVec m) : ℝ)
+
+/-- Replace `(H_ct, H_pk, H_FO)` slots of `H` with the three slices of `H3`. Inlined from the
+superseded `MultiCompressed` module to preserve `probGame0Avg3Leak` and
+`probGame0Avg3Leak_eq_strip`. -/
+def spliceTables3 {T : XiphosTypes} {m : ℕ}
+    (H : MultiTables XiphosOracleId (xiphosQDom T) (fun _ => m))
+    (H3 : XiphosCompDom3 T → BitVec m) : MultiTables XiphosOracleId (xiphosQDom T) (fun _ => m) :=
+  mergeTables3 .H_ct .H_pk .H_FO (dropOracle3 H .H_ct .H_pk .H_FO)
+    (fun c => H3 (Sum.inl c))
+    (fun p => H3 (Sum.inr (Sum.inl p)))
+    (fun x => H3 (Sum.inr (Sum.inr x)))
+
+/-- Uniform-`(H_ct, H_pk, H_FO)` Game 0 probability (`H_div(mat_seed,·)` and `H_fb(z,·)` coupled;
+classical `O_dec` fixed on `E.baseTables`). Inlined from the superseded `MultiCompressed` module
+to preserve `probGame0Avg3Leak_eq_strip`. -/
+noncomputable def InteractiveXiphosEnv.probGame0Avg3 {T : XiphosTypes}
+    {Secret EncSecret Matrix Sample CtU CtMask : Type}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
+    [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note]
+    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
+    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
+    {M m qD : ℕ} {W : Type} [Fintype W] [DecidableEq W]
+    (E : InteractiveXiphosEnv T Secret EncSecret Matrix Sample CtU CtMask M m)
+    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) : ℝ :=
+  letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+  letI : Fintype T.Seed := T.fintypeSeed
+  letI : Fintype T.Msg := T.fintypeMsg; letI : Fintype T.PkHash := T.fintypePkHash
+  avgCompDom3 fun H3 =>
+    ∑ s, (E.gameRealSampleDist s).toReal *
+      ((∑ ss : T.SharedSecret, (∑ z : T.Seed, (∑ ms : T.Seed,
+        let pv := E.viewOf s.1 s.2.1 (E.alg.aeadEncrypt s.2.2 (if b then E.pt1 else E.pt0))
+        interactiveProb (A.toInteractiveQAlg pv) (spliceTables3 (E.game0Tables s.2.2 ss ms z) H3)
+          (fun _ => E.realDecapOracle s.2.2 ss pv)) /
+        (Fintype.card T.Seed : ℝ)) / (Fintype.card T.Seed : ℝ)) /
+      (Fintype.card T.SharedSecret : ℝ))
+
+end Xiphos.QROM
 
 namespace Xiphos.Leakage
 

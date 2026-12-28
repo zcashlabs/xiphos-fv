@@ -33,8 +33,6 @@ public import Xiphos.QROM.XiphosQROM
 public import Xiphos.QROM.Capstones
 public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
-public import Xiphos.QROM.MultiCompressed
-public import Xiphos.QROM.LiveCompressed
 public import Xiphos.QROM.HonestExperiment
 public import Xiphos.QROM.MixedCompressed
 public import Xiphos.QROM.LocalValidation
@@ -576,53 +574,6 @@ assert_computable Xiphos.QROM.InteractiveXiphosEnv.simDecapOracle +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkQAdv.toInteractiveQAlg +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkEnv.oracle1 +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkEnv.oracle01 +choice
-
--- Disjoint-Union CompDom3 Compressed Oracle & Full Interactive QROM (Xiphos/QROM/MultiCompressed.lean)
-assert_axioms Xiphos.QROM.interactive_compressed3_equiv_uniform
-assert_axioms Xiphos.QROM.xiphosComp3_equiv_uniform
-assert_axioms Xiphos.QROM.interactive_compressed3_coll1_prob_le
-assert_axioms Xiphos.QROM.interactive_compressed3_coll2_prob_le
-assert_axioms Xiphos.QROM.interactive_compressed3_noColl_proj_prob_le
-assert_axioms Xiphos.QROM.interactive_compressed3_slice3_extract_error_bound
-assert_axioms Xiphos.QROM.unqueried_fo_enc_prob_le
-assert_axioms Xiphos.QROM.xiphosComp3_noColl_proj_prob_le
-assert_axioms Xiphos.QROM.xiphosComp3_fo_extract_error_bound
-assert_axioms Xiphos.QROM.game0_hfo_replace_indep_semiclassical_prob_le
-assert_axioms Xiphos.QROM.game0_hfo_replace_indep_hidden_msg_prob_le
-assert_axioms Xiphos.QROM.game0_hfo_replace_indep_256_prob_le
-assert_axioms Xiphos.QROM.xiphos_game0Avg3_to_game1Avg3_prob_le
-assert_axioms Xiphos.QROM.xiphos_game1Avg3_to_noCollAvg3_prob_le
-assert_axioms Xiphos.QROM.xiphos_full_interactive_qrom_u12_zero_s_leakage_prob_le
-assert_axioms Xiphos.QROM.xiphos_full_interactive_qrom_ind_cca2_u12_prob_le
-assert_axioms Xiphos.QROM.xiphos768_full_interactive_qrom_capstone
-assert_axioms Xiphos.QROM.xiphos1024_full_interactive_qrom_capstone
-
--- Live-Database Compressed Oracle QROM (Xiphos/QROM/LiveCompressed.lean)
-assert_axioms Xiphos.QROM.decompAllLift_slice3_dynamic_rel_prob_le
-assert_axioms Xiphos.QROM.interactive_compressed3_slice3_extract_tight_error_bound
-assert_axioms Xiphos.QROM.sum_fo_extract_disturbance_tight_le_gammaSpreadError
-assert_axioms Xiphos.QROM.decompAllLift_runInteractiveLiveDB
-assert_axioms Xiphos.QROM.validCompState_runInteractiveLiveDB
-assert_axioms Xiphos.QROM.liveDB_equiv_uniform_interactiveProb
-assert_axioms Xiphos.QROM.xiphosThreeStageLiveOracle_run_eq
-assert_axioms Xiphos.QROM.decompAllLift_liveAncStateAt
-assert_axioms Xiphos.QROM.measProb_liveAncillaDB_eq_liveDB
-assert_axioms Xiphos.QROM.live_compressed3_coll1_prob_le
-assert_axioms Xiphos.QROM.live_compressed3_coll2_prob_le
-assert_axioms Xiphos.QROM.live_compressed3_noColl_proj_prob_le
-assert_axioms Xiphos.QROM.liveAncMeasProb_sub_noColl_le
-assert_axioms Xiphos.QROM.liveAncMeasProb_eq_avg
-assert_axioms Xiphos.QROM.probGame1Live_eq_avgCompDom3
-assert_axioms Xiphos.QROM.xiphos_game0Live_to_game1Live_prob_le
-assert_axioms Xiphos.QROM.probGame0Live_eq_avg_foReprog
-assert_axioms Xiphos.QROM.game0Live_hfo_decouple_semiclassical_prob_le
-assert_axioms Xiphos.QROM.game0Live_hfo_decouple_hidden_msg_prob_le
-assert_axioms Xiphos.QROM.xiphos_live_coll_proj_prob_le
-assert_axioms Xiphos.QROM.xiphos_live_unextracted_valid_ct_prob_le
-assert_axioms Xiphos.QROM.live_decap_vs_sim_trichotomy
-assert_axioms Xiphos.QROM.compressed_mFfpNg_hit_prob_le
-assert_axioms Xiphos.QROM.xiphos_live_qrom_u12_zero_s_leakage_prob_le
-assert_axioms Xiphos.QROM.xiphos_live_qrom_ind_cca2_u12_prob_le
 
 -- Wave 6 Stage A: Honest Experiment, Partial Decompression, Local Extraction & Failure Reduction
 assert_axioms Xiphos.QROM.avg_programAt_eq_avg_conditioned
