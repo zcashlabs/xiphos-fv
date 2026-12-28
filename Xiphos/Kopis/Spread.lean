@@ -335,22 +335,116 @@ def kopisSpreadDistinguisherCore (P : XiphosParams) (targetB : VecR (ZMod P.p) P
 noncomputable def kopisSpreadDistinguisher (P : XiphosParams) (targetB : VecR (ZMod P.p) P.n P.ℓ) :
     MLWRDistinguisher (MatR (ZMod P.q) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ) 1 :=
   ⟨fun inst => PMF.pure (kopisSpreadDistinguisherCore P targetB inst)⟩
-/-- Kopis ciphertext distribution under uniform `A` and ephemeral secret `s' ← secretDist`. -/
-noncomputable def kopisRandMatCtDist (P : XiphosParams)
+/-- Canonical uniform distribution over `BitVec 256`, defined via `BitVec.ofFin` on
+`Fin (2 ^ 256)` so it does not require or duplicate a global `Fintype (BitVec 256)` instance. -/
+noncomputable def uniformBitVec256 : PMF (BitVec 256) :=
+  (uniform (Fin (2 ^ 256))).map BitVec.ofFin
+
+/-- `uniformBitVec256` equals `uniform (BitVec 256)` for any `Fintype (BitVec 256)` instance. -/
+theorem uniformBitVec256_eq_uniform [Fintype (BitVec 256)] :
+    uniformBitVec256 = uniform (BitVec 256) :=
+  uniform_map_bijective BitVec.ofFin
+    ⟨fun _ _ h => congrArg BitVec.toFin h, fun b => ⟨b.toFin, BitVec.ofFin_toFin b⟩⟩
+
+/-- **Fixed-key seeded ciphertext `γ`-spreadness** over `H_FO` randomness `r ← Uniform (BitVec 256)`.
+For every fixed public key `pk` and message `m`, every ciphertext occurs with probability at most
+`2 ^ (-γ)`. -/
+def IsSeededPkeGammaSpread {Pk Msg Ct : Type*}
+    (enc : Pk → Msg → BitVec 256 → Ct) (γ : ℕ) : Prop :=
+  ∀ pk m, IsGammaSpread (uniformBitVec256.map (enc pk m)) γ
+
+/-- Monotonicity of `IsSeededPkeGammaSpread`. -/
+theorem IsSeededPkeGammaSpread.mono {Pk Msg Ct : Type*}
+    {enc : Pk → Msg → BitVec 256 → Ct} {γ₁ γ₂ : ℕ}
+    (h : IsSeededPkeGammaSpread enc γ₂) (hle : γ₁ ≤ γ₂) :
+    IsSeededPkeGammaSpread enc γ₁ :=
+  fun pk m => (h pk m).mono hle
+
+/-- `IsSeededPkeGammaSpread` is `IsPkeGammaSpread` specialized to `randDist = uniformBitVec256`. -/
+theorem IsSeededPkeGammaSpread.to_isPkeGammaSpread {Pk Msg Ct : Type*}
+    {enc : Pk → Msg → BitVec 256 → Ct} {γ : ℕ}
+    (h : IsSeededPkeGammaSpread enc γ) :
+    IsPkeGammaSpread uniformBitVec256 enc γ := h
+
+/-- Equivalence between `IsSeededPkeGammaSpread` and `IsPkeGammaSpread (uniform (BitVec 256))`
+under any `Fintype (BitVec 256)` instance. -/
+theorem isSeededPkeGammaSpread_iff_uniform [Fintype (BitVec 256)] {Pk Msg Ct : Type*}
+    (enc : Pk → Msg → BitVec 256 → Ct) (γ : ℕ) :
+    IsSeededPkeGammaSpread enc γ ↔ IsPkeGammaSpread (uniform (BitVec 256)) enc γ := by
+  simp only [IsSeededPkeGammaSpread, IsPkeGammaSpread, uniformBitVec256_eq_uniform]
+
+/-- Any `γ`-spread distribution pushed forward from `uniformBitVec256` satisfies `γ ≤ 256`. -/
+theorem IsSeededPkeGammaSpread.gamma_le_256 {Pk Msg Ct : Type*} [Nonempty Pk] [Nonempty Msg]
+    {enc : Pk → Msg → BitVec 256 → Ct} {γ : ℕ}
+    (h : IsSeededPkeGammaSpread enc γ) : γ ≤ 256 := by
+  classical
+  let pk₀ : Pk := Classical.arbitrary Pk
+  let m₀ : Msg := Classical.arbitrary Msg
+  let f : Fin (2 ^ 256) → Ct := fun r => enc pk₀ m₀ (BitVec.ofFin r)
+  have hfmap : (uniform (Fin (2 ^ 256))).map f = uniformBitVec256.map (enc pk₀ m₀) := by
+    unfold uniformBitVec256; rw [PMF.map_comp]; rfl
+  have hle_sum : (1 : ℝ≥0∞) ≤
+      ((2 ^ 256 : ℕ) : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ := by
+    calc (1 : ℝ≥0∞)
+        = ∑' c : Ct, ((uniform (Fin (2 ^ 256))).map f) c := ((uniform (Fin (2 ^ 256))).map f).tsum_coe.symm
+      _ = ∑ c ∈ Finset.univ.image f, ((uniform (Fin (2 ^ 256))).map f) c := by
+          refine tsum_eq_sum fun c hc => ?_
+          rw [PMF.map_apply]; refine ENNReal.tsum_eq_zero.mpr fun r => ?_
+          simp only [ite_eq_right_iff]; intro heq
+          exact absurd (Finset.mem_image.mpr ⟨r, Finset.mem_univ r, heq.symm⟩) hc
+      _ ≤ ∑ _c ∈ Finset.univ.image f, ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ :=
+          Finset.sum_le_sum fun c _ => hfmap ▸ h pk₀ m₀ c
+      _ = ((Finset.univ.image f).card : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ := by
+          rw [Finset.sum_const, nsmul_eq_mul]
+      _ ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ := by
+          gcongr
+          exact_mod_cast (Finset.card_image_le (f := f) (s := Finset.univ)).trans_eq (by simp)
+  have h2γ_le : ((2 ^ γ : ℕ) : ℝ≥0∞) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞) := by
+    have hne0 : ((2 ^ γ : ℕ) : ℝ≥0∞) ≠ 0 := by exact_mod_cast (Nat.two_pow_pos γ).ne'
+    have hmul : (1 : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞) ≤
+        ((2 ^ 256 : ℕ) : ℝ≥0∞) * ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ * ((2 ^ γ : ℕ) : ℝ≥0∞) := by gcongr
+    rwa [one_mul, mul_assoc, ENNReal.inv_mul_cancel hne0 (ENNReal.natCast_ne_top _), mul_one] at hmul
+  exact (Nat.pow_le_pow_iff_right (by norm_num : 1 < 2)).mp (Nat.cast_le (α := ℝ≥0∞).mp h2γ_le)
+
+/-- **Assumption A4 (fixed-key seeded `γ`-spreadness).** Postulates that for every fixed public
+key `pk` and message `m`, encrypting with `H_FO` randomness `r ← Uniform (BitVec 256)` via
+`genSecret` is `γ`-spread with a birthday-safe parameter `γ ≤ 255` (honestly `γ ≤ 254` / `255`
+rather than a strict 1-to-1 bijection `γ = 256`).
+
+The random-matrix CBD helper `kopisRandMatCbdCtHelper` averages over a uniform matrix `A` and an
+ideal `CBD_μ` secret `s'`, so it does **not** discharge this fixed-key `H_FO`-seed assumption. -/
+structure FixedKeySeededSpreadAssumptionA4 (P : XiphosParams)
+    (genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ) (γ : ℕ) : Prop where
+  /-- Birthday-safe exponent ceiling (`γ ≤ 255`). -/
+  hγ_le_255 : γ ≤ 255
+  /-- Fixed-key seeded spreadness over `r ← Uniform (BitVec 256)`. -/
+  hspread : IsSeededPkeGammaSpread
+    (fun pk m r => pkeEncryptFromNonce P pk m (genSecret r)) γ
+
+/-- Random-matrix CBD helper distribution: samples ephemeral secret `s' ← secretDist` and a fresh
+uniform matrix `A ← U(R_q^{ℓ×ℓ})`, then encrypts `m` under `(A, vecB)`.
+
+**Note (CF-08):** This helper averages over a uniform random matrix `A` and an unseeded `CBD`
+secret `s'`. It does **not** establish fixed-key `H_FO`-seed spreadness
+(`IsSeededPkeGammaSpread` / `FixedKeySeededSpreadAssumptionA4`). -/
+noncomputable def kopisRandMatCbdCtHelper (P : XiphosParams)
     (secretDist : PMF (VecR (ZMod P.q) P.n P.ℓ))
     (vecB : VecR (ZMod P.p) P.n P.ℓ) (m : Poly2 P) : PMF (PkeCiphertext P) :=
   secretDist.bind fun s' => (uniform (MatR (ZMod P.q) P.n P.ℓ)).map fun A =>
     pkeEncryptFromNonce P ⟨A, vecB⟩ m s'
 
-/-- **LWR-to-spread reduction for Kopis PKE.** -/
+/-- **Random-matrix CBD MLWR-to-spread helper for Kopis PKE.** Bounds point masses of
+`kopisRandMatCbdCtHelper` (averaged over uniform `A` and `s' ← secretDist`) by
+`2 ^ (-(logP * n * ℓ))` plus a `1`-block MLWR advantage. Does **not** discharge fixed-key
+`H_FO`-seed spreadness (`FixedKeySeededSpreadAssumptionA4`). -/
 theorem kopis_gamma_spread_of_mlwr_error_bound (P : XiphosParams)
     (secretDist : PMF (VecR (ZMod P.q) P.n P.ℓ))
     (vecB : VecR (ZMod P.p) P.n P.ℓ) (m : Poly2 P) (c : PkeCiphertext P) :
-    kopisRandMatCtDist P secretDist vecB m c ≤
+    kopisRandMatCbdCtHelper P secretDist vecB m c ≤
       ((2 ^ (P.logP * P.n * P.ℓ) : ℕ) : ℝ≥0∞)⁻¹ +
         mlwrAdvantage (kopisEncVecMlwrConfig P secretDist) 1
           (kopisSpreadDistinguisher P c.vecBPrime) := by
-  have hproj : kopisRandMatCtDist P secretDist vecB m c ≤
+  have hproj : kopisRandMatCbdCtHelper P secretDist vecB m c ≤
       ((mlwrRealDist (kopisEncVecMlwrConfig P secretDist) 1).bind
         (kopisSpreadDistinguisher P c.vecBPrime).run) true := by
     have hreal : ((mlwrRealDist (kopisEncVecMlwrConfig P secretDist) 1).bind
@@ -361,7 +455,7 @@ theorem kopis_gamma_spread_of_mlwr_error_bound (P : XiphosParams)
         kopisSpreadDistinguisherCore, PMF.bind_bind, PMF.bind_map]
       refine congrArg (fun μ => μ true) (congrArg (secretDist.bind ·) (funext fun _ => ?_))
       rw [← uniform_fin1_eval0 (α := MatR (ZMod P.q) P.n P.ℓ), PMF.map_comp]; rfl
-    rw [hreal]; unfold kopisRandMatCtDist; rw [PMF.bind_apply, PMF.bind_apply]
+    rw [hreal]; unfold kopisRandMatCbdCtHelper; rw [PMF.bind_apply, PMF.bind_apply]
     refine ENNReal.tsum_le_tsum fun s' => ?_; gcongr
     rw [PMF.map_apply, PMF.map_apply]; refine ENNReal.tsum_le_tsum fun A => ?_
     by_cases hct : c = pkeEncryptFromNonce P ⟨A, vecB⟩ m s'
@@ -385,37 +479,40 @@ theorem kopis_gamma_spread_of_mlwr_error_bound (P : XiphosParams)
   exact hproj.trans ((mlwr_oneshot_replace_keys_prob_le (kopisEncVecMlwrConfig P secretDist) 1
     (kopisSpreadDistinguisher P c.vecBPrime)).trans (by rw [hunif]))
 
-/-- **Kopis-768 LWR-to-spread bound (deployed literal `2 ^ (-7680)`).** -/
+/-- **Kopis-768 random-matrix CBD helper bound (deployed literal `2 ^ (-7680)`).** Does not
+discharge fixed-key `H_FO`-seed spreadness (`FixedKeySeededSpreadAssumptionA4`). -/
 theorem kopis768_gamma_spread_of_mlwr_error_bound
     (vecB : VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
     (m : Poly2 xiphos768Params) (c : PkeCiphertext xiphos768Params) :
-    kopisRandMatCtDist xiphos768Params (cbdSecretPMF xiphos768Params) vecB m c ≤
+    kopisRandMatCbdCtHelper xiphos768Params (cbdSecretPMF xiphos768Params) vecB m c ≤
       ((2 ^ 7680 : ℕ) : ℝ≥0∞)⁻¹ +
         mlwrAdvantage (kopisEncVecMlwrConfig xiphos768Params (cbdSecretPMF xiphos768Params)) 1
           (kopisSpreadDistinguisher xiphos768Params c.vecBPrime) := by
   simpa only [show xiphos768Params.logP * xiphos768Params.n * xiphos768Params.ℓ = 7680 from rfl]
     using kopis_gamma_spread_of_mlwr_error_bound xiphos768Params (cbdSecretPMF xiphos768Params) vecB m c
 
-/-- **Kopis-1024 LWR-to-spread bound (deployed literal `2 ^ (-10240)`).** -/
+/-- **Kopis-1024 random-matrix CBD helper bound (deployed literal `2 ^ (-10240)`).** Does not
+discharge fixed-key `H_FO`-seed spreadness (`FixedKeySeededSpreadAssumptionA4`). -/
 theorem kopis1024_gamma_spread_of_mlwr_error_bound
     (vecB : VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
     (m : Poly2 xiphos1024Params) (c : PkeCiphertext xiphos1024Params) :
-    kopisRandMatCtDist xiphos1024Params (cbdSecretPMF xiphos1024Params) vecB m c ≤
+    kopisRandMatCbdCtHelper xiphos1024Params (cbdSecretPMF xiphos1024Params) vecB m c ≤
       ((2 ^ 10240 : ℕ) : ℝ≥0∞)⁻¹ +
         mlwrAdvantage (kopisEncVecMlwrConfig xiphos1024Params (cbdSecretPMF xiphos1024Params)) 1
           (kopisSpreadDistinguisher xiphos1024Params c.vecBPrime) := by
   simpa only [show xiphos1024Params.logP * xiphos1024Params.n * xiphos1024Params.ℓ = 10240 from rfl]
     using kopis_gamma_spread_of_mlwr_error_bound xiphos1024Params (cbdSecretPMF xiphos1024Params) vecB m c
 
-/-- If `1`-block MLWR advantage is at most `2 ^ (-(γ + 1))` and `γ + 1 ≤ logP * n * ℓ`, then
-`kopisRandMatCtDist` is `γ`-spread. -/
+/-- If `1`-block MLWR advantage is at most `2 ^ (-(γ + 1))` and `γ + 1 ≤ logP * n * ℓ`, then the
+random-matrix CBD helper `kopisRandMatCbdCtHelper` is `γ`-spread. Does not discharge fixed-key
+`H_FO`-seed spreadness (`FixedKeySeededSpreadAssumptionA4`). -/
 theorem kopis_isGammaSpread_of_mlwr_bound (P : XiphosParams)
     (secretDist : PMF (VecR (ZMod P.q) P.n P.ℓ))
     (vecB : VecR (ZMod P.p) P.n P.ℓ) (m : Poly2 P) (γ : ℕ) (hγ : γ + 1 ≤ P.logP * P.n * P.ℓ)
     (hmlwr : ∀ c : PkeCiphertext P,
       mlwrAdvantage (kopisEncVecMlwrConfig P secretDist) 1
         (kopisSpreadDistinguisher P c.vecBPrime) ≤ ((2 ^ (γ + 1) : ℕ) : ℝ≥0∞)⁻¹) :
-    IsGammaSpread (kopisRandMatCtDist P secretDist vecB m) γ := fun c => by
+    IsGammaSpread (kopisRandMatCbdCtHelper P secretDist vecB m) γ := fun c => by
   have h2 : ((2 ^ (P.logP * P.n * P.ℓ) : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ (γ + 1) : ℕ) : ℝ≥0∞)⁻¹ :=
     ENNReal.inv_le_inv.mpr (by exact_mod_cast Nat.pow_le_pow_right (by omega) hγ)
   exact (kopis_gamma_spread_of_mlwr_error_bound P secretDist vecB m c).trans

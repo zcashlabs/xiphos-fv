@@ -8,90 +8,31 @@ public import Xiphos.Security.UnifiedROM
 @[expose] public section
 
 /-!
-# Zero-leakage transfer bridge (Classical ROM and Interactive QROM) and PC-oracle attack
+# Coupled Stage-1 zero-leakage transfer bridge (Classical ROM and Interactive QROM)
 
-Connects `Xiphos.Leakage.Stage1CT` to end-to-end Classical-ROM (`UnifiedROM`) and Interactive
-QROM (`LiveCapstone`) IND-CCA2 + Berik U-12 security theorems:
+Connects `Xiphos.Leakage.Stage1CT` directly to end-to-end Classical-ROM (`UnifiedROM`) and
+Interactive QROM (`LiveCapstone`) IND-CCA2 + Berik U-12 security theorems without uncoupled
+`actualLeak` / `hct` callbacks:
 
-* **Classical ROM transfer**: `stripLeakAdv`, `unifiedGame0LeakDist_eq_strip`, and
-  `leakage_augmented_rom_ind_cca2_prob_le`.
+* **Direct game-wired instrumentation**: `Stage1LeafCTContracts` holds only public-input-only leaf
+  primitive trace contracts (no secret keys, seeds, or oracle tables). `gameXiphosPrimitives`,
+  `gameNoteLayer`, and `gameStage1CTOps` wire those contracts to the game's live `XiphosAlg`,
+  secret tuple `(s, z, matSeed)`, and oracle tables `O`. `stage1GameLeak` is defined directly as
+  `(stage1U12CT (gameStage1CTOps ...) ⟨dq.ctX, dq.aeadCt, dq.epk⟩ ⟨()⟩).2`, with functional
+  equivalence to `DeferredOrderStage1` and `decapU12With` (`stage1GameLeak_val_eq`,
+  `stage1GameLeak_stage2_eq_decapU12With`). `Stage1LeafCTContracts.ofStage1CTOps` extracts exact
+  traces from any concrete `Stage1CTOps` (such as `kopisStage1CTOps`, including real returned loop
+  accumulators and `ctEqBytes`).
+* **Classical ROM transfer**: `decapU12Game0LeakComp`, `compileCcaLeakGame0`,
+  `unifiedGame0LeakDist`, and `leakage_augmented_rom_ind_cca2_prob_le` (generic strip lemma kept
+  private).
 * **Interactive QROM transfer**: `stripLeakInteractiveQAdv`, `interactiveProbLeak_eq_strip`,
-  `probGame0Avg3Leak_eq_strip`, `probHonestGame0Leak_eq_strip`, and
-  `leakage_augmented_qrom_ind_cca2_prob_le` (zero `CompressedClosureFoResidual` /
-  `LiveClosureFoResidual` parameters).
+  `probHonestGame0Leak`, and `leakage_augmented_qrom_ind_cca2_prob_le` wired directly to
+  `honest_live_qrom_ind_cca2_u12_prob_le` (legacy Wave 5 `CompDom3` / `probGame0Avg3` shims
+  removed; generic strip lemma kept private).
 * **Converse attack**: `stage1U12BranchingCT`, `branching_closure_recovers_pc_oracle`, and
   `branching_closure_distinguishes_behind_botStage1`.
 -/
-
-namespace Xiphos.QROM
-
-open Xiphos.Oracle Xiphos.Security Xiphos.Spec
-
-local instance instFintypeDecapQuerySBQ (T : XiphosTypes)
-    [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Ct] : Fintype (DecapQuery T) :=
-  instFintypeDecapQuery T
-local instance instFintypeU12OutcomeSBQ (α : Type) [Fintype α] : Fintype (U12Outcome α) :=
-  instFintypeU12Outcome α
-
-/-- Disjoint union of three oracle domains sharing codomain `BitVec m`. -/
-abbrev CompDom3 (D₁ D₂ D₃ : Type) := D₁ ⊕ D₂ ⊕ D₃
-/-- Xiphos specialization packing `(H_ct, H_pk, H_FO)` into one `CompDom3` domain. -/
-abbrev XiphosCompDom3 (T : XiphosTypes) := CompDom3 T.Ct T.Pk (T.Msg × T.PkHash)
-/-- Table family excluding three distinguished oracle slots `i₁, i₂, i₃`. -/
-abbrev OtherTables3 (ι : Type) (dom : ι → Type) (outBits : ι → ℕ) (i₁ i₂ i₃ : ι) :=
-  (j : {j : ι // j ≠ i₁ ∧ j ≠ i₂ ∧ j ≠ i₃}) → (dom j.1 → BitVec (outBits j.1))
-
-/-- Drop three oracles `i₁, i₂, i₃` from a full table family. -/
-def dropOracle3 {ι : Type} {dom : ι → Type} {outBits : ι → ℕ}
-    (H : MultiTables ι dom outBits) (i₁ i₂ i₃ : ι) : OtherTables3 ι dom outBits i₁ i₂ i₃ :=
-  fun j => H j.1
-
-/-- Merge `H_rest3` with three oracle tables `(H₁, H₂, H₃)`. -/
-def mergeTables3 {ι : Type} [DecidableEq ι] {dom : ι → Type} {outBits : ι → ℕ}
-    (i₁ i₂ i₃ : ι) (H_rest3 : OtherTables3 ι dom outBits i₁ i₂ i₃)
-    (H₁ : dom i₁ → BitVec (outBits i₁)) (H₂ : dom i₂ → BitVec (outBits i₂))
-    (H₃ : dom i₃ → BitVec (outBits i₃)) : MultiTables ι dom outBits := fun j =>
-  if h1 : j = i₁ then h1 ▸ H₁ else if h2 : j = i₂ then h2 ▸ H₂
-  else if h3 : j = i₃ then h3 ▸ H₃ else H_rest3 ⟨j, h1, h2, h3⟩
-
-/-- Uniform average over all `(H_ct, H_pk, H_FO)` table triples. Inlined from the superseded
-`MultiCompressed` module to preserve `probGame0Avg3Leak_eq_strip`. -/
-noncomputable def avgCompDom3 {T : XiphosTypes} [Fintype T.Ct] [Fintype T.Pk] {m : ℕ}
-    (f : (XiphosCompDom3 T → BitVec m) → ℝ) : ℝ :=
-  letI : Fintype T.Msg := T.fintypeMsg; letI : Fintype T.PkHash := T.fintypePkHash
-  (∑ H : XiphosCompDom3 T → BitVec m, f H) / (Fintype.card (XiphosCompDom3 T → BitVec m) : ℝ)
-
-/-- Replace `(H_ct, H_pk, H_FO)` slots of `H` with the three slices of `H3`. -/
-def spliceTables3 {T : XiphosTypes} {m : ℕ}
-    (H : MultiTables XiphosOracleId (xiphosQDom T) (fun _ => m))
-    (H3 : XiphosCompDom3 T → BitVec m) : MultiTables XiphosOracleId (xiphosQDom T) (fun _ => m) :=
-  mergeTables3 .H_ct .H_pk .H_FO (dropOracle3 H .H_ct .H_pk .H_FO)
-    (fun c => H3 (Sum.inl c)) (fun p => H3 (Sum.inr (Sum.inl p))) (fun x => H3 (Sum.inr (Sum.inr x)))
-
-/-- Uniform-`(H_ct, H_pk, H_FO)` Game 0 probability. Inlined from the superseded
-`MultiCompressed` module to preserve `probGame0Avg3Leak_eq_strip`. -/
-noncomputable def InteractiveXiphosEnv.probGame0Avg3 {T : XiphosTypes}
-    {Secret EncSecret Matrix Sample CtU CtMask : Type}
-    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
-    [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note]
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
-    {M m qD : ℕ} {W : Type} [Fintype W] [DecidableEq W]
-    (E : InteractiveXiphosEnv T Secret EncSecret Matrix Sample CtU CtMask M m)
-    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) : ℝ :=
-  letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Fintype T.SharedSecret := T.fintypeSharedSecret
-  letI : Fintype T.Seed := T.fintypeSeed; letI : Fintype T.Msg := T.fintypeMsg
-  letI : Fintype T.PkHash := T.fintypePkHash
-  avgCompDom3 fun H3 =>
-    ∑ s, (E.gameRealSampleDist s).toReal *
-      ((∑ ss : T.SharedSecret, (∑ z : T.Seed, (∑ ms : T.Seed,
-        let pv := E.viewOf s.1 s.2.1 (E.alg.aeadEncrypt s.2.2 (if b then E.pt1 else E.pt0))
-        interactiveProb (A.toInteractiveQAlg pv) (spliceTables3 (E.game0Tables s.2.2 ss ms z) H3)
-          (fun _ => E.realDecapOracle s.2.2 ss pv)) /
-        (Fintype.card T.Seed : ℝ)) / (Fintype.card T.Seed : ℝ)) /
-      (Fintype.card T.SharedSecret : ℝ))
-
-end Xiphos.QROM
 
 namespace Xiphos.Leakage
 
@@ -103,6 +44,400 @@ local instance instFintypeDecapQuerySB (T : XiphosTypes)
   instFintypeDecapQuery T
 local instance instFintypeU12OutcomeSB (α : Type) [Fintype α] : Fintype (U12Outcome α) :=
   instFintypeU12Outcome α
+
+/-! ## Public leaf-primitive CT contracts wired directly to `stage1U12CT` -/
+
+/-- Public-input-only constant-time trace contracts for the 14 primitive slots inside
+`Stage1CTOps`. None of these fields can observe secret keys, seeds, plaintexts, or oracle tables;
+they depend solely on the public query tuple `(ctX, aeadCt, epk)`. -/
+structure Stage1LeafCTContracts (T : XiphosTypes) where
+  /-- Public all-zero masking plaintext used on failed AEAD decryption before `extractDiv`. -/
+  zeroPlaintext : T.Plaintext
+  /-- Public trace contract for `XiphosExpandSecretKey`. -/
+  expandSkTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for Kopis `PkeDecrypt`. -/
+  pkeDecryptTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for `H_ct`. -/
+  hCtTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for `H_ss`. -/
+  hSsTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for `H_fb`. -/
+  hFbTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for the enclosing hybrid KDF. -/
+  kdfTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for branchless AEAD decryption. -/
+  symDecryptTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for fixed-offset diversifier extraction. -/
+  extractDivTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for `H_div`. -/
+  hDivTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for Kopis `derivePkFromRho`. -/
+  derivePkFromRhoTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for `H_pk`. -/
+  hPkTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for `H_fo`. -/
+  hFoTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for Kopis `PkeEncrypt`. -/
+  pkeEncryptTrace : T.Ct → T.AeadCt → T.Epk → Trace
+  /-- Public trace contract for constant-time ciphertext equality (`ctEqBytes`). -/
+  ctEqCtTrace : T.Ct → T.AeadCt → T.Epk → Trace
+
+/-- Canonical public leakage trace emitted by `stage1U12CT` for `contracts` and query `dq`, in
+exact execution order. -/
+def publicStage1Trace {T : XiphosTypes} (contracts : Stage1LeafCTContracts T)
+    (dq : DecapQuery T) : Trace :=
+  contracts.expandSkTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.pkeDecryptTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.hCtTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.hSsTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.hFbTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.kdfTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.symDecryptTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.extractDivTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.hDivTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.derivePkFromRhoTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.hPkTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.hFoTrace dq.ctX dq.aeadCt dq.epk ++
+  (contracts.pkeEncryptTrace dq.ctX dq.aeadCt dq.epk ++
+  contracts.ctEqCtTrace dq.ctX dq.aeadCt dq.epk))))))))))))
+
+/-- Extract public-input-only `Stage1LeafCTContracts` from any concrete `Stage1CTOps` instance
+(such as `kopisStage1CTOps`, carrying the exact traces of its real returned `fixedLoop`
+accumulators and `ctEqBytes`). Dummy non-public witnesses are used solely to evaluate the
+non-interfering trace projection. -/
+def Stage1LeafCTContracts.ofStage1CTOps {T : XiphosTypes}
+    {P : XiphosPrimitives} {L : Xiphos.U12.NoteLayer P}
+    (toPub : T.Ct → T.AeadCt → T.Epk → Stage1Pub P L T.Epk)
+    (ops : Stage1CTOps P L T.Epk) (zeroPlaintext : T.Plaintext)
+    (sk : P.Sk) (s : P.SecVec) (z ms : P.Seed) (m : P.Msg) (cth : P.CtHash)
+    (k : P.K) (sym : L.SymKey) (pt : L.Plaintext) (d : P.D)
+    (pk : P.Pk) (pkh : P.PkHash) (r : P.PkeRand) (c : P.Ct) :
+    Stage1LeafCTContracts T where
+  zeroPlaintext := zeroPlaintext
+  expandSkTrace ct enc epk := (ops.expandSkCT (toPub ct enc epk) sk).2
+  pkeDecryptTrace ct enc epk := (ops.pkeDecryptCT (toPub ct enc epk) s (toPub ct enc epk).ct).2
+  hCtTrace ct enc epk := (ops.hCtCT (toPub ct enc epk) (toPub ct enc epk).ct).2
+  hSsTrace ct enc epk := (ops.hSsCT (toPub ct enc epk) m cth).2
+  hFbTrace ct enc epk := (ops.hFbCT (toPub ct enc epk) z cth).2
+  kdfTrace ct enc epk := (ops.kdfCT (toPub ct enc epk) k).2
+  symDecryptTrace ct enc epk := (ops.symDecryptCT (toPub ct enc epk) sym (toPub ct enc epk).encCt).2
+  extractDivTrace ct enc epk := (ops.extractDivCT (toPub ct enc epk) pt).2
+  hDivTrace ct enc epk := (ops.hDivCT (toPub ct enc epk) ms d).2
+  derivePkFromRhoTrace ct enc epk := (ops.derivePkFromRhoCT (toPub ct enc epk) s ms).2
+  hPkTrace ct enc epk := (ops.hPkCT (toPub ct enc epk) pk).2
+  hFoTrace ct enc epk := (ops.hFoCT (toPub ct enc epk) m pkh).2
+  pkeEncryptTrace ct enc epk := (ops.pkeEncryptCT (toPub ct enc epk) r pk m).2
+  ctEqCtTrace ct enc epk := (ops.ctEqCt (toPub ct enc epk) (toPub ct enc epk).ct c).2
+
+/-- `publicStage1Trace` of `Stage1LeafCTContracts.ofStage1CTOps` agrees bit-for-bit with
+`(stage1U12CT ops pub sec).2` for every secret key `sec`. -/
+theorem publicStage1Trace_ofStage1CTOps_eq {T : XiphosTypes}
+    {P : XiphosPrimitives} {L : Xiphos.U12.NoteLayer P}
+    (toPub : T.Ct → T.AeadCt → T.Epk → Stage1Pub P L T.Epk)
+    (ops : Stage1CTOps P L T.Epk) (zeroPlaintext : T.Plaintext)
+    (sk : P.Sk) (s : P.SecVec) (z ms : P.Seed) (m : P.Msg) (cth : P.CtHash)
+    (k : P.K) (sym : L.SymKey) (pt : L.Plaintext) (d : P.D)
+    (pk : P.Pk) (pkh : P.PkHash) (r : P.PkeRand) (c : P.Ct)
+    (dq : DecapQuery T) (sec : Stage1Sec P) :
+    publicStage1Trace
+      (Stage1LeafCTContracts.ofStage1CTOps toPub ops zeroPlaintext sk s z ms m cth k sym pt d
+        pk pkh r c) dq =
+      (stage1U12CT ops (toPub dq.ctX dq.aeadCt dq.epk) sec).2 := by
+  simp only [publicStage1Trace, Stage1LeafCTContracts.ofStage1CTOps, stage1U12CT, CTComp.bind_snd,
+    ctSelect_snd, ctAndCT_snd, List.nil_append, List.append_nil]
+  rw [ops.expandSkCT_ct _ sk sec.sk, ops.pkeDecryptCT_ct _ s _ _,
+    ops.hSsCT_ct _ m _ cth _, ops.hFbCT_ct _ z _ cth _, ops.kdfCT_ct _ k _,
+    ops.symDecryptCT_ct _ sym _ _, ops.extractDivCT_ct _ pt _, ops.hDivCT_ct _ ms _ d _,
+    ops.derivePkFromRhoCT_ct _ s _ ms _, ops.hPkCT_ct _ pk _, ops.hFoCT_ct _ m _ pkh _,
+    ops.pkeEncryptCT_ct _ r _ pk _ m _, ops.ctEqCt_ct _ _ _ c _]
+
+/-- `XiphosPrimitives` view over a game's live `XiphosAlg`, secret tuple `(s, z, matSeed)`, and
+live oracle table family `O`. -/
+def gameXiphosPrimitives {T : XiphosTypes} (alg : XiphosAlg T)
+    (s : T.SecretVec) (z matSeed : T.Seed) (O : (xiphosOracleSpec T).Tables) :
+    XiphosPrimitives where
+  Sk := Unit
+  SecVec := T.SecretVec
+  Seed := T.Seed
+  D := T.Div
+  Pk := T.Pk
+  PkHash := T.PkHash
+  Msg := T.Msg
+  Ct := T.Ct
+  CtHash := T.CtHash
+  K := T.SharedSecret
+  FoHead := Unit
+  PkeRand := T.FoRand
+  decEqCt := T.decEqCt
+  zeroDiv := alg.zeroDiv
+  expandSk _ := { s, z, matSeed }
+  H_div ms d := O .H_div (ms, d)
+  H_pk pk := O .H_pk pk
+  H_fo m pkh := { kopisSharedSecret := (), pkeRand := O .H_FO (m, pkh) }
+  H_ct ct := O .H_ct ct
+  H_ss m cth := O .H_ss (m, cth)
+  H_fb z' cth := O .H_fb (z', cth)
+  pkeEncrypt := alg.pkeEncrypt
+  pkeDecrypt := alg.pkeDecrypt
+  derivePkFromRho := alg.derivePk
+
+/-- `NoteLayer` view over a game's live `XiphosAlg`, oracle tables `O`, classical viewing key
+`ivkC`, and query ephemeral public key `epk`. -/
+def gameNoteLayer {T : XiphosTypes} (alg : XiphosAlg T)
+    (s : T.SecretVec) (z matSeed : T.Seed) (O : (xiphosOracleSpec T).Tables)
+    (ivkC : T.ClassicalIvk) (epk : T.Epk) :
+    Xiphos.U12.NoteLayer (gameXiphosPrimitives alg s z matSeed O) where
+  Plaintext := T.Plaintext
+  Note := T.Note
+  EncCt := T.AeadCt
+  SymKey := T.AeadKey
+  kdf ssX := O .H_KDF (alg.kaAgree ivkC epk, epk, ssX)
+  aeadDecrypt := alg.aeadDecrypt
+  extractDiv := alg.extractDiv
+  checkNote := alg.checkNote ivkC epk
+
+/-- Live-table `Stage1CTOps` pairing the game's real primitives with public-input-only leaf trace
+contracts `contracts`. -/
+def gameStage1CTOps {T : XiphosTypes} (alg : XiphosAlg T) (contracts : Stage1LeafCTContracts T)
+    (s : T.SecretVec) (z matSeed : T.Seed) (O : (xiphosOracleSpec T).Tables)
+    (ivkC : T.ClassicalIvk) (epk : T.Epk) :
+    Stage1CTOps (gameXiphosPrimitives alg s z matSeed O)
+      (gameNoteLayer alg s z matSeed O ivkC epk) T.Epk where
+  zeroPlaintext := contracts.zeroPlaintext
+  expandSkCT pub _ := ({ s, z, matSeed }, contracts.expandSkTrace pub.ct pub.encCt pub.epk)
+  pkeDecryptCT pub s' ct := (alg.pkeDecrypt s' ct, contracts.pkeDecryptTrace pub.ct pub.encCt pub.epk)
+  hCtCT pub ct := (O .H_ct ct, contracts.hCtTrace pub.ct pub.encCt pub.epk)
+  hSsCT pub m cth := (O .H_ss (m, cth), contracts.hSsTrace pub.ct pub.encCt pub.epk)
+  hFbCT pub z' cth := (O .H_fb (z', cth), contracts.hFbTrace pub.ct pub.encCt pub.epk)
+  kdfCT pub k := (O .H_KDF (alg.kaAgree ivkC epk, epk, k), contracts.kdfTrace pub.ct pub.encCt pub.epk)
+  symDecryptCT pub k cEnc := (alg.aeadDecrypt k cEnc, contracts.symDecryptTrace pub.ct pub.encCt pub.epk)
+  extractDivCT pub pt := (alg.extractDiv pt, contracts.extractDivTrace pub.ct pub.encCt pub.epk)
+  hDivCT pub ms d := (O .H_div (ms, d), contracts.hDivTrace pub.ct pub.encCt pub.epk)
+  derivePkFromRhoCT pub s' rho := (alg.derivePk s' rho, contracts.derivePkFromRhoTrace pub.ct pub.encCt pub.epk)
+  hPkCT pub pk := (O .H_pk pk, contracts.hPkTrace pub.ct pub.encCt pub.epk)
+  hFoCT pub m pkh := ({ kopisSharedSecret := (), pkeRand := O .H_FO (m, pkh) },
+    contracts.hFoTrace pub.ct pub.encCt pub.epk)
+  pkeEncryptCT pub r pk m := (alg.pkeEncrypt r pk m, contracts.pkeEncryptTrace pub.ct pub.encCt pub.epk)
+  ctEqCt pub c₁ c₂ := (@decide (c₁ = c₂) (T.decEqCt c₁ c₂), contracts.ctEqCtTrace pub.ct pub.encCt pub.epk)
+  expandSkCT_val _ _ := rfl
+  pkeDecryptCT_val _ _ _ := rfl
+  hCtCT_val _ _ := rfl
+  hSsCT_val _ _ _ := rfl
+  hFbCT_val _ _ _ := rfl
+  kdfCT_val _ _ := rfl
+  symDecryptCT_val _ _ _ := rfl
+  extractDivCT_val _ _ := rfl
+  hDivCT_val _ _ _ := rfl
+  derivePkFromRhoCT_val _ _ _ := rfl
+  hPkCT_val _ _ := rfl
+  hFoCT_val _ _ _ := rfl
+  pkeEncryptCT_val _ _ _ _ := rfl
+  ctEqCt_val _ _ _ := rfl
+  expandSkCT_ct _ _ _ := rfl
+  pkeDecryptCT_ct _ _ _ _ := rfl
+  hSsCT_ct _ _ _ _ _ := rfl
+  hFbCT_ct _ _ _ _ _ := rfl
+  kdfCT_ct _ _ _ := rfl
+  symDecryptCT_ct _ _ _ _ := rfl
+  extractDivCT_ct _ _ _ := rfl
+  hDivCT_ct _ _ _ _ _ := rfl
+  derivePkFromRhoCT_ct _ _ _ _ _ := rfl
+  hPkCT_ct _ _ _ := rfl
+  hFoCT_ct _ _ _ _ _ := rfl
+  pkeEncryptCT_ct _ _ _ _ _ _ _ := rfl
+  ctEqCt_ct _ _ _ _ _ := rfl
+
+/-- Stage-1 leakage trace defined directly as the trace projection of `stage1U12CT` evaluated on
+the game's live primitives, secrets `(s, z, matSeed)`, and oracle tables `O`. -/
+def stage1GameLeak {T : XiphosTypes} (alg : XiphosAlg T) (contracts : Stage1LeafCTContracts T)
+    (s : T.SecretVec) (z matSeed : T.Seed) (O : (xiphosOracleSpec T).Tables)
+    (ivkC : T.ClassicalIvk) (dq : DecapQuery T) : Trace :=
+  (stage1U12CT (gameStage1CTOps alg contracts s z matSeed O ivkC dq.epk)
+    ⟨dq.ctX, dq.aeadCt, dq.epk⟩ ⟨()⟩).2
+
+/-- `stage1GameLeak` equals `publicStage1Trace contracts dq` independently of all secrets and
+oracle tables (proved directly from `stage1U12CT`, with no external `hct` assumption). -/
+theorem stage1GameLeak_eq_publicStage1Trace {T : XiphosTypes} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (z matSeed : T.Seed)
+    (O : (xiphosOracleSpec T).Tables) (ivkC : T.ClassicalIvk) (dq : DecapQuery T) :
+    stage1GameLeak alg contracts s z matSeed O ivkC dq = publicStage1Trace contracts dq := by
+  simp only [stage1GameLeak, stage1U12CT, gameStage1CTOps, publicStage1Trace, CTComp.bind_snd,
+    Xiphos.Leakage.ctSelect, ctAndCT_snd, List.nil_append, List.append_nil]
+
+/-- `stage1GameLeak` agrees bit-for-bit with the trace of any concrete `Stage1CTOps` (such as
+`kopisStage1CTOps`) from which `contracts` was extracted. -/
+theorem stage1GameLeak_ofStage1CTOps_eq {T : XiphosTypes}
+    {P : XiphosPrimitives} {L : Xiphos.U12.NoteLayer P}
+    (alg : XiphosAlg T) (toPub : T.Ct → T.AeadCt → T.Epk → Stage1Pub P L T.Epk)
+    (ops : Stage1CTOps P L T.Epk) (zeroPlaintext : T.Plaintext)
+    (sk : P.Sk) (sP : P.SecVec) (zP msP : P.Seed) (m : P.Msg) (cth : P.CtHash)
+    (k : P.K) (sym : L.SymKey) (pt : L.Plaintext) (d : P.D)
+    (pk : P.Pk) (pkh : P.PkHash) (r : P.PkeRand) (c : P.Ct)
+    (s : T.SecretVec) (z matSeed : T.Seed) (O : (xiphosOracleSpec T).Tables)
+    (ivkC : T.ClassicalIvk) (dq : DecapQuery T) (sec : Stage1Sec P) :
+    stage1GameLeak alg
+      (Stage1LeafCTContracts.ofStage1CTOps toPub ops zeroPlaintext sk sP zP msP m cth k sym pt d
+        pk pkh r c) s z matSeed O ivkC dq =
+      (stage1U12CT ops (toPub dq.ctX dq.aeadCt dq.epk) sec).2 := by
+  rw [stage1GameLeak_eq_publicStage1Trace]
+  exact publicStage1Trace_ofStage1CTOps_eq toPub ops zeroPlaintext sk sP zP msP m cth k sym pt d
+    pk pkh r c dq sec
+
+/-- Value projection of the game-wired `stage1U12CT` equals `DeferredOrderStage1` on the game's
+live primitives and oracle tables `O`. -/
+theorem stage1GameLeak_val_eq {T : XiphosTypes} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (z matSeed : T.Seed)
+    (O : (xiphosOracleSpec T).Tables) (ivkC : T.ClassicalIvk) (dq : DecapQuery T) :
+    (stage1U12CT (gameStage1CTOps alg contracts s z matSeed O ivkC dq.epk)
+      ⟨dq.ctX, dq.aeadCt, dq.epk⟩ ⟨()⟩).1 =
+      Xiphos.U12.DeferredOrderStage1 (gameXiphosPrimitives alg s z matSeed O)
+        (gameNoteLayer alg s z matSeed O ivkC dq.epk) () dq.ctX dq.aeadCt :=
+  stage1U12CT_val_eq _ _ _
+
+/-- Composing `DeferredOrderStage2` with the game-wired `stage1U12CT` value reproduces the game's
+3-outcome `decapU12With` oracle verbatim. -/
+theorem stage1GameLeak_stage2_eq_decapU12With {T : XiphosTypes} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (z matSeed : T.Seed)
+    (O : (xiphosOracleSpec T).Tables) (ivkC : T.ClassicalIvk) (dq : DecapQuery T) :
+    let out1 := (stage1U12CT (gameStage1CTOps alg contracts s z matSeed O ivkC dq.epk)
+      ⟨dq.ctX, dq.aeadCt, dq.epk⟩ ⟨()⟩).1
+    let out2 := Xiphos.U12.DeferredOrderStage2 (gameXiphosPrimitives alg s z matSeed O)
+      (gameNoteLayer alg s z matSeed O ivkC dq.epk) out1
+    (match out2 with
+      | .botStage1 => U12Outcome.botStage1
+      | .botStage2 => U12Outcome.botStage2
+      | .note n => U12Outcome.note n) =
+      decapU12With alg s (fun d => O .H_div (matSeed, d)) ivkC O dq := by
+  dsimp only
+  rw [stage1GameLeak_val_eq]
+  unfold Xiphos.U12.DeferredOrderStage2 decapU12With
+  cases hs1 : Xiphos.U12.DeferredOrderStage1 (gameXiphosPrimitives alg s z matSeed O)
+      (gameNoteLayer alg s z matSeed O ivkC dq.epk) () dq.ctX dq.aeadCt with
+  | botStage1 =>
+    dsimp only
+    cases ha : alg.aeadDecrypt (O .H_KDF (alg.kaAgree ivkC dq.epk, dq.epk,
+        O .H_ss (alg.pkeDecrypt s dq.ctX, O .H_ct dq.ctX))) dq.aeadCt with
+    | none => rfl
+    | some pt =>
+      by_cases hct : dq.ctX = alg.pkeEncrypt
+          (O .H_FO (alg.pkeDecrypt s dq.ctX,
+            O .H_pk (alg.derivePk s (O .H_div (matSeed, alg.extractDiv pt)))))
+          (alg.derivePk s (O .H_div (matSeed, alg.extractDiv pt))) (alg.pkeDecrypt s dq.ctX)
+      · have hv : Xiphos.U12.FoValid (gameXiphosPrimitives alg s z matSeed O)
+            (gameNoteLayer alg s z matSeed O ivkC dq.epk) () dq.ctX dq.aeadCt pt := ⟨ha, hct⟩
+        have hok := (Xiphos.U12.deferredOrderStage1_eq_ok_iff
+          (gameXiphosPrimitives alg s z matSeed O)
+          (gameNoteLayer alg s z matSeed O ivkC dq.epk) () dq.ctX dq.aeadCt pt).mpr hv
+        rw [hs1] at hok; cases hok
+      · exact (ite_eq_right hct).symm
+  | okStage1 pt =>
+    have ⟨ha, hct⟩ := (Xiphos.U12.deferredOrderStage1_eq_ok_iff
+      (gameXiphosPrimitives alg s z matSeed O)
+      (gameNoteLayer alg s z matSeed O ivkC dq.epk) () dq.ctX dq.aeadCt pt).mp hs1
+    dsimp only [gameXiphosPrimitives, gameNoteLayer, XiphosProvisionalKey, XiphosPkeDecrypt,
+      XiphosSkToPk, XiphosDerivePublicKey, XiphosExpandSecretKey, XiphosEncap] at ha hct ⊢
+    rw [ha]; dsimp only; rw [ite_eq_left hct]
+    cases alg.checkNote ivkC dq.epk pt <;> rfl
+
+/-- Constant-table `Stage1CTOps` built from the seven live oracle answers returned during a single
+`decapU12Game0Comp` evaluation. -/
+def gameQueriedStage1CTOps {T : XiphosTypes} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (z matSeed : T.Seed)
+    (ivkC : T.ClassicalIvk) (epk : T.Epk)
+    (cth : T.CtHash) (ssX : T.SharedSecret) (dummyMatSeed : T.Seed) (kEnc : T.AeadKey)
+    (rhoD : T.Seed) (pkhD : T.PkHash) (rPrime : T.FoRand) :
+    Stage1CTOps
+      (gameXiphosPrimitives alg s z matSeed
+        (fun i => match i with
+          | .H_div => fun _ => rhoD | .H_ct => fun _ => cth | .H_ss => fun _ => ssX
+          | .H_fb => fun _ => dummyMatSeed | .H_pk => fun _ => pkhD
+          | .H_FO => fun _ => rPrime | .H_KDF => fun _ => kEnc))
+      (gameNoteLayer alg s z matSeed
+        (fun i => match i with
+          | .H_div => fun _ => rhoD | .H_ct => fun _ => cth | .H_ss => fun _ => ssX
+          | .H_fb => fun _ => dummyMatSeed | .H_pk => fun _ => pkhD
+          | .H_FO => fun _ => rPrime | .H_KDF => fun _ => kEnc) ivkC epk)
+      T.Epk :=
+  gameStage1CTOps alg contracts s z matSeed _ ivkC epk
+
+/-- Trace projection of `stage1U12CT` on the live queried oracle answers of `decapU12Game0Comp`. -/
+def queriedStage1Trace {T : XiphosTypes} (alg : XiphosAlg T) (contracts : Stage1LeafCTContracts T)
+    (s : T.SecretVec) (z matSeed : T.Seed) (ivkC : T.ClassicalIvk) (dq : DecapQuery T)
+    (cth : T.CtHash) (ssX : T.SharedSecret) (dummyMatSeed : T.Seed) (kEnc : T.AeadKey)
+    (rhoD : T.Seed) (pkhD : T.PkHash) (rPrime : T.FoRand) : Trace :=
+  (stage1U12CT
+    (gameQueriedStage1CTOps alg contracts s z matSeed ivkC dq.epk cth ssX dummyMatSeed kEnc
+      rhoD pkhD rPrime)
+    ⟨dq.ctX, dq.aeadCt, dq.epk⟩ ⟨()⟩).2
+
+/-- `queriedStage1Trace` equals `publicStage1Trace contracts dq` independently of all secrets and
+oracle responses. -/
+theorem queriedStage1Trace_eq_publicStage1Trace {T : XiphosTypes} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (z matSeed : T.Seed)
+    (ivkC : T.ClassicalIvk) (dq : DecapQuery T)
+    (cth : T.CtHash) (ssX : T.SharedSecret) (dummyMatSeed : T.Seed) (kEnc : T.AeadKey)
+    (rhoD : T.Seed) (pkhD : T.PkHash) (rPrime : T.FoRand) :
+    queriedStage1Trace alg contracts s z matSeed ivkC dq cth ssX dummyMatSeed kEnc rhoD pkhD rPrime =
+      publicStage1Trace contracts dq :=
+  stage1GameLeak_eq_publicStage1Trace alg contracts s z matSeed _ ivkC dq
+
+/-- Leakage-augmented single-`matSeed` Game 0 decryption oracle performing the exact same seven
+oracle queries as `Model.decapU12Game0Comp` and attaching `queriedStage1Trace` from
+`stage1U12CT`. -/
+def decapU12Game0LeakComp {T : XiphosTypes} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (matSeed z : T.Seed)
+    (ivkC : T.ClassicalIvk) (q : DecapQuery T) :
+    MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note × Trace) :=
+  let m := alg.pkeDecrypt s q.ctX
+  let ecdhSS := alg.kaAgree ivkC q.epk
+  .query .H_ct q.ctX fun cth =>
+  .query .H_ss (m, cth) fun ssX =>
+  .query .H_fb (z, cth) fun dummyMatSeed =>
+  .query .H_KDF (ecdhSS, q.epk, ssX) fun kEnc =>
+  let pt? := alg.aeadDecrypt kEnc q.aeadCt
+  let (selMatSeed, selD) := match pt? with
+    | some pt => (matSeed, alg.extractDiv pt)
+    | none => (dummyMatSeed, alg.zeroDiv)
+  .query .H_div (selMatSeed, selD) fun rhoD =>
+  let pkD := alg.derivePk s rhoD
+  .query .H_pk pkD fun pkhD =>
+  .query .H_FO (m, pkhD) fun rPrime =>
+  let ctPrime := alg.pkeEncrypt rPrime pkD m
+  let tr := queriedStage1Trace alg contracts s z matSeed ivkC q cth ssX dummyMatSeed kEnc
+    rhoD pkhD rPrime
+  match pt? with
+  | none => .pure (.botStage1, tr)
+  | some pt =>
+    if q.ctX = ctPrime then
+      match alg.checkNote ivkC q.epk pt with
+      | none => .pure (.botStage2, tr)
+      | some n => .pure (.note n, tr)
+    else
+      .pure (.botStage1, tr)
+
+/-- Binding `decapU12Game0LeakComp` to a continuation that substitutes `publicStage1Trace` agrees
+identically with binding `Model.decapU12Game0Comp`. -/
+theorem decapU12Game0LeakComp_bind_eq {T : XiphosTypes} {α : Type} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (matSeed z : T.Seed)
+    (ivkC : T.ClassicalIvk) (q : DecapQuery T)
+    (k : U12Outcome T.Note × Trace → MultiOracleComp (xiphosOracleSpec T) α) :
+    (decapU12Game0LeakComp alg contracts s matSeed z ivkC q >>= k) =
+      (decapU12Game0Comp alg s matSeed z ivkC q >>= fun out =>
+        k (out, publicStage1Trace contracts q)) := by
+  unfold decapU12Game0LeakComp decapU12Game0Comp
+  dsimp only [Bind.bind, MultiOracleComp.bind]
+  congr 1; funext cth; congr 1; funext ssX; congr 1; funext dummyMatSeed; congr 1; funext kEnc
+  congr 1; funext rhoD; congr 1; funext pkhD; congr 1; funext rPrime
+  rw [queriedStage1Trace_eq_publicStage1Trace]
+  generalize alg.aeadDecrypt kEnc q.aeadCt = opt
+  cases opt with
+  | none => rfl
+  | some pt =>
+    dsimp only
+    by_cases hct : q.ctX = alg.pkeEncrypt rPrime (alg.derivePk s rhoD) (alg.pkeDecrypt s q.ctX)
+    · rw [ite_eq_left hct, ite_eq_left hct]
+      cases alg.checkNote ivkC q.epk pt <;> rfl
+    · rw [ite_eq_right hct, ite_eq_right hct]; rfl
 
 /-! ## Classical ROM: leakage-augmented `O_Dec^{U12+Leak}` and zero-leakage transfer -/
 
@@ -159,164 +494,185 @@ def stripUnifiedLeakAdv {T : XiphosTypes} {M : ℕ}
   { run view := stripLeakAdv (pubTrace view) (A.run view), qRO := A.qRO, qD := A.qD
     queryBound view := stripLeakAdv_queryBound (pubTrace view) (A.queryBound view) }
 
-/-- Compile a `CcaLeakAdv` against real `O_Dec^{U12+Leak}` answering `(out, actualLeak q)`. -/
-def compileCcaLeakGame0 {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
-    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
-    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (actualLeak : DecapQuery T → Trace) :
+/-- Compile a `CcaLeakAdv` against the real single-`matSeed` Game 0 oracle `decapU12Game0LeakComp`
+whose leakage trace comes directly from `stage1U12CT`. -/
+def compileCcaLeakGame0 {T : XiphosTypes} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (matSeed z : T.Seed)
+    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) :
     CcaLeakAdv T Bool → MultiOracleComp (xiphosOracleSpec T) Bool
   | .pure b => .pure b
   | .roQuery i t k => .query i t fun r =>
-      compileCcaLeakGame0 alg s pubKeys unpubSeed ivkC challenge actualLeak (k r)
+      compileCcaLeakGame0 alg contracts s matSeed z ivkC challenge (k r)
   | .decQuery dq k =>
     if dq = challenge then
-      compileCcaLeakGame0 alg s pubKeys unpubSeed ivkC challenge actualLeak
-        (k (.botStage1, actualLeak dq))
+      compileCcaLeakGame0 alg contracts s matSeed z ivkC challenge
+        (k (.botStage1, publicStage1Trace contracts dq))
     else
-      decapU12Game1Comp alg s pubKeys unpubSeed ivkC dq >>= fun out =>
-        compileCcaLeakGame0 alg s pubKeys unpubSeed ivkC challenge actualLeak
-          (k (out, actualLeak dq))
+      decapU12Game0LeakComp alg contracts s matSeed z ivkC dq >>= fun res =>
+        compileCcaLeakGame0 alg contracts s matSeed z ivkC challenge (k res)
 
-/-- **Exact simulation identity for `compileCcaLeakGame0`.** -/
-theorem compileCcaLeakGame0_eq_strip {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
-    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
-    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T)
-    (actualLeak pubTrace : DecapQuery T → Trace) (heq : ∀ dq, actualLeak dq = pubTrace dq) :
+/-- Internal helper: `compileCcaLeakGame0` reduces identically to `Model.compileCcaGame0` run by
+the offline simulator `stripLeakAdv (publicStage1Trace contracts)`. -/
+private theorem compileCcaLeakGame0_eq_strip_aux {T : XiphosTypes} (alg : XiphosAlg T)
+    (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (matSeed z : T.Seed)
+    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) :
     ∀ A : CcaLeakAdv T Bool,
-      compileCcaLeakGame0 alg s pubKeys unpubSeed ivkC challenge actualLeak A =
-        compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge (stripLeakAdv pubTrace A)
+      compileCcaLeakGame0 alg contracts s matSeed z ivkC challenge A =
+        compileCcaGame0 alg s matSeed z ivkC challenge
+          (stripLeakAdv (publicStage1Trace contracts) A)
   | .pure _ => rfl
   | .roQuery i t k => by
-    simp only [compileCcaLeakGame0, compileCcaGame1, stripLeakAdv]
-    congr 1; funext r; exact compileCcaLeakGame0_eq_strip alg s pubKeys unpubSeed ivkC challenge
-      actualLeak pubTrace heq (k r)
+    simp only [compileCcaLeakGame0, compileCcaGame0, stripLeakAdv]
+    congr 1; funext r
+    exact compileCcaLeakGame0_eq_strip_aux alg contracts s matSeed z ivkC challenge (k r)
   | .decQuery dq k => by
-    simp only [compileCcaLeakGame0, compileCcaGame1, stripLeakAdv, heq dq]
+    simp only [compileCcaLeakGame0, compileCcaGame0, stripLeakAdv]
     split_ifs
-    · exact compileCcaLeakGame0_eq_strip alg s pubKeys unpubSeed ivkC challenge
-        actualLeak pubTrace heq (k (.botStage1, pubTrace dq))
-    · congr 1; funext out; exact compileCcaLeakGame0_eq_strip alg s pubKeys unpubSeed ivkC challenge
-        actualLeak pubTrace heq (k (out, pubTrace dq))
+    · exact compileCcaLeakGame0_eq_strip_aux alg contracts s matSeed z ivkC challenge
+        (k (.botStage1, publicStage1Trace contracts dq))
+    · rw [decapU12Game0LeakComp_bind_eq]
+      congr 1; funext out
+      exact compileCcaLeakGame0_eq_strip_aux alg contracts s matSeed z ivkC challenge
+        (k (out, publicStage1Trace contracts dq))
 
-/-- Game 0 computation with `O_Dec^{U12+Leak}` returning the real Stage-1 leakage trace. -/
-def toGame01LeakComp {T : XiphosTypes} {Sample CtU CtMask CtTag : Type} {M : ℕ}
-    (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
-    (s : T.SecretVec) (rho : Fin M → T.Seed) (matSeed z unpubSeed : T.Seed)
-    (mStar : T.Msg) (b : Bool)
-    (actualLeak : PublicView T M → T.SecretVec → T.Seed → T.Seed → T.Seed → DecapQuery T → Trace)
-    (A : UnifiedCcaLeakAdversary T M) : MultiOracleComp (xiphosOracleSpec T) Bool :=
+/-- Game 0 computation with `O_Dec^{U12+Leak}` mirroring `UnifiedROM.toGame0Comp` and returning
+the live `stage1U12CT` leakage trace via `decapU12Game0LeakComp`. -/
+def toGame0LeakComp {T : XiphosTypes} {EncSecret Matrix Sample CtU CtMask CtTag : Type} {M : ℕ}
+    (ucfg : UnifiedConfig T EncSecret Matrix Sample CtU CtMask CtTag M)
+    (contracts : Stage1LeafCTContracts T)
+    (s : T.SecretVec) (matSeed z : T.Seed)
+    (mStar : T.Msg) (b : Bool) (A : UnifiedCcaLeakAdversary T M) :
+    MultiOracleComp (xiphosOracleSpec T) Bool :=
   let cfg := ucfg.cfg
-  let inst : MLWRInstance T.Seed Sample M := (rho, fun j => cfg.pke.keyCfg.roundProd (rho j) s)
+  queryDivSeedsFin matSeed M cfg.diversifiers >>= fun rho =>
+  let inst : MLWRInstance T.Seed Sample M :=
+    (rho, fun j => cfg.seededPke.keyCfg.roundProd (rho j) s)
   let pkStar := cfg.alg.derivePk s (rho cfg.challengeIdx)
   .query .H_pk pkStar fun pkhStar =>
   .query .H_FO (mStar, pkhStar) fun rStar =>
-  let ctRaw := cfg.pke.encrypt (rho cfg.challengeIdx)
-    (cfg.pke.keyCfg.roundProd (rho cfg.challengeIdx) s) rStar mStar
-  .query .H_ct (cfg.encodeCt ctRaw) fun cthStar =>
+  let ctRaw := cfg.seededPke.encrypt (rho cfg.challengeIdx)
+    (cfg.seededPke.keyCfg.roundProd (rho cfg.challengeIdx) s) (cfg.genSecret rStar) mStar
+  let ctStar := cfg.encodeCt ctRaw
+  .query .H_ct ctStar fun cthStar =>
   .query .H_ss (mStar, cthStar) fun ssStar =>
   .query .H_KDF (cfg.challengeEcdhSS, cfg.epkStar, ssStar) fun kStar =>
   let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
-  let pubKeys : Fin M → T.Div × T.Pk := fun j => (cfg.diversifiers j, view.pubKeys j)
-  compileCcaLeakGame0 cfg.alg s pubKeys unpubSeed cfg.ivkC view.challenge
-    (actualLeak view s matSeed z unpubSeed) (A.run view)
+  compileCcaLeakGame0 cfg.alg contracts s matSeed z cfg.ivkC view.challenge (A.run view)
 
 section ClassicalTransfer
-variable {T : XiphosTypes} {Sample CtU CtMask CtTag : Type}
-  [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
-  [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] {M : ℕ}
-  (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M)
+variable {T : XiphosTypes} {EncSecret Matrix Sample CtU CtMask CtTag : Type}
+  [Fintype Sample] [Nonempty Sample]
+  [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
+  [Fintype CtTag] [Nonempty CtTag] {M : ℕ}
+  (ucfg : UnifiedConfig T EncSecret Matrix Sample CtU CtMask CtTag M)
 
-/-- **Leakage-augmented Unified Game 0 distribution** over `O_Dec^{U12+Leak}`. -/
-noncomputable def unifiedGame0LeakDist
-    (actualLeak : PublicView T M → T.SecretVec → T.Seed → T.Seed → T.Seed → DecapQuery T → Trace)
+/-- **Leakage-augmented real single-`matSeed` Unified Game 0 distribution** over `O_Dec^{U12+Leak}`,
+wired directly to `stage1U12CT` via `decapU12Game0LeakComp` (no uncoupled `actualLeak` callback). -/
+noncomputable def unifiedGame0LeakDist (contracts : Stage1LeafCTContracts T)
     (A : UnifiedCcaLeakAdversary T M) (b : Bool) : PMF Bool :=
   ucfg.cfg.pke.keyCfg.secretDist.bind fun s =>
-    (uniform (Fin M → T.Seed)).bind fun rho =>
-      (uniform T.Seed).bind fun unpubSeed =>
+    (uniform T.Seed).bind fun matSeed =>
+      (uniform T.Seed).bind fun z =>
         (uniform T.Msg).bind fun mStar =>
-          ((uniform T.Seed).bind fun matSeed =>
-            (uniform T.Seed).bind fun z =>
-              (toGame01LeakComp ucfg s rho matSeed z unpubSeed mStar b actualLeak A).runRandom
-                (initLog01 ucfg.cfg.diversifiers rho matSeed z)).map Prod.fst
+          ((toGame0LeakComp ucfg contracts s matSeed z mStar b A).runRandom []).map Prod.fst
 
-omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
-  [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- **Zero-leakage ROM simulation identity.** Constant-time leakage drops cleanly to
-`stripUnifiedLeakAdv pubTrace A`. -/
-theorem unifiedGame0LeakDist_eq_strip
-    (actualLeak : PublicView T M → T.SecretVec → T.Seed → T.Seed → T.Seed → DecapQuery T → Trace)
-    (pubTrace : PublicView T M → DecapQuery T → Trace)
-    (hct : ∀ view s ms z us dq, actualLeak view s ms z us dq = pubTrace view dq)
+omit [Fintype Sample] [Nonempty Sample]
+  [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
+  [Fintype CtTag] [Nonempty CtTag] in
+/-- Internal helper: `unifiedGame0LeakDist` equals `unifiedGame0Dist` on the offline simulator
+`stripUnifiedLeakAdv (fun _ => publicStage1Trace contracts) A`. -/
+private theorem unifiedGame0LeakDist_eq_strip_aux (contracts : Stage1LeafCTContracts T)
     (A : UnifiedCcaLeakAdversary T M) (b : Bool) :
-    unifiedGame0LeakDist ucfg actualLeak A b =
-      unifiedGame0Dist ucfg (stripUnifiedLeakAdv pubTrace A) b := by
-  have hcomp : ∀ s rho ms z us mStar,
-      toGame01LeakComp ucfg s rho ms z us mStar b actualLeak A =
-        toGame01Comp ucfg s rho us mStar b (stripUnifiedLeakAdv pubTrace A) := by
-    intro s rho ms z us mStar
-    unfold toGame01LeakComp toGame01Comp stripUnifiedLeakAdv; dsimp only
-    congr 1; funext _; congr 1; funext _; congr 1; funext _; congr 1; funext _; congr 1; funext _
-    exact compileCcaLeakGame0_eq_strip _ _ _ _ _ _ _ _ (hct _ s ms z us) _
+    unifiedGame0LeakDist ucfg contracts A b =
+      unifiedGame0Dist ucfg
+        (stripUnifiedLeakAdv (fun _ => publicStage1Trace contracts) A) b := by
+  have hcomp : ∀ s matSeed z mStar,
+      toGame0LeakComp ucfg contracts s matSeed z mStar b A =
+        toGame0Comp ucfg s matSeed z mStar b
+          (stripUnifiedLeakAdv (fun _ => publicStage1Trace contracts) A) := by
+    intro s matSeed z mStar
+    unfold toGame0LeakComp toGame0Comp stripUnifiedLeakAdv
+    dsimp only
+    congr 1; funext rho; congr 1; funext pkhStar; congr 1; funext rStar
+    congr 1; funext cthStar; congr 1; funext ssStar; congr 1; funext kStar
+    exact compileCcaLeakGame0_eq_strip_aux _ _ _ _ _ _ _ _
   unfold unifiedGame0LeakDist unifiedGame0Dist
-  congr 1; funext s; congr 1; funext rho; congr 1; funext us; congr 1; funext mStar
-  congr 1; congr 1; funext ms; congr 1; funext z; rw [hcomp s rho ms z us mStar]
+  congr 1; funext s; congr 1; funext matSeed; congr 1; funext z; congr 1; funext mStar
+  rw [hcomp s matSeed z mStar]
 
-/-- **Classical-ROM Zero-Leakage Transfer Theorem (`leakage_augmented_rom_ind_cca2_prob_le`).** -/
+/-- **Classical-ROM Zero-Leakage Transfer Theorem (`leakage_augmented_rom_ind_cca2_prob_le`).**
+Any leakage-augmented adaptive adversary observing the live `stage1U12CT` trace on real
+single-`matSeed` Game 0 achieves zero extra advantage over
+`xiphos_unified_rom_ind_cca2_u12_prob_le` on the offline simulator (no uncoupled
+`actualLeak` / `hct` callback). -/
 theorem leakage_augmented_rom_ind_cca2_prob_le
-    (hderivePkInj : ∀ s : T.SecretVec, Function.Injective (ucfg.cfg.alg.derivePk s))
     {δ_DFR γ ε_aead : ℝ≥0∞}
-    (hDFR : ∀ (s : T.SecretVec) (rho : T.Seed) (m : T.Msg),
-      (uniform T.FoRand).toOuterMeasure
-        {r | ucfg.cfg.alg.pkeDecrypt s
-          (ucfg.cfg.alg.pkeEncrypt r (ucfg.cfg.alg.derivePk s rho) m) ≠ m} ≤ δ_DFR)
-    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
-      (uniform T.FoRand).toOuterMeasure {r | ucfg.cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
-    (hAead : ∀ (c : T.AeadCt),
-      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
-    (actualLeak : PublicView T M → T.SecretVec → T.Seed → T.Seed → T.Seed → DecapQuery T → Trace)
-    (pubTrace : PublicView T M → DecapQuery T → Trace)
-    (hct : ∀ view s ms z us dq, actualLeak view s ms z us dq = pubTrace view dq)
-    (A : UnifiedCcaLeakAdversary T M) :
-    let A' := stripUnifiedLeakAdv pubTrace A
+    (hDFR : ∑' s, ucfg.cfg.pke.keyCfg.secretDist s *
+      ∑' rho : Fin M → T.Seed, (uniform (Fin M → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤ δ_DFR)
+    (hSpread : ∀ pk m' ct, (uniform T.FoRand).toOuterMeasure
+      {r | ucfg.cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ c, (uniform T.AeadKey).toOuterMeasure
+      {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (contracts : Stage1LeafCTContracts T) (A : UnifiedCcaLeakAdversary T M) :
+    let A' := stripUnifiedLeakAdv (fun _ => publicStage1Trace contracts) A
     let u12 : ℝ≥0∞ :=
-      (A'.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed + (A'.qRO .H_FO : ℝ≥0∞) * δ_DFR +
-      (A'.qD : ℝ≥0∞) * (ε_aead + ((A'.qRO .H_KDF + A'.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
+      (A'.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
+      (A'.qRO .H_FO : ℝ≥0∞) * δ_DFR +
+      (A'.qD : ℝ≥0∞) * (ε_aead +
+        ((A'.qRO .H_KDF + A'.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
         ((M + A'.qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
         (A'.qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)
-    pmfDist (unifiedGame0LeakDist ucfg actualLeak A false)
-            (unifiedGame0LeakDist ucfg actualLeak A true) ≤
-      7 * (mlwrAdvantage ucfg.cfg.pke.keyCfg M (mKeyKeysDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A' false)) +
-          mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1 (mKeyCtDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A' false)) +
-          mlwrAdvantage ucfg.cfg.pke.keyCfg M (mKeyKeysDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A' true)) +
-          mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1 (mKeyCtDistinguisher ucfg.cfg.pke (unifiedGuardOwCpaAdversary ucfg A' true))) +
-      (mlwrAdvantage ucfg.cfg.pke.keyCfg M (game34KeysDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') false) +
-        mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1 (game34CtDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') false) +
-        mlwrAdvantage ucfg.cfg.pke.keyCfg M (game34KeysDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') true) +
-        mlwrAdvantage ucfg.cfg.pke.encMlwrConfig 1 (game34CtDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') true)) +
-      aeadIndCpaAdvantage ucfg.cfg.aeadScheme (game4AeadAdversary ucfg.cfg (toGame2Adversary ucfg.cfg.alg A')) +
+    pmfDist (unifiedGame0LeakDist ucfg contracts A false)
+            (unifiedGame0LeakDist ucfg contracts A true) ≤
+      7 * (mlwrAdvantage ucfg.cfg.seededPke.keyCfg M
+            (mKeyKeysDistinguisher ucfg.cfg.seededPke (unifiedGuardOwCpaAdversary ucfg A' false)) +
+          mlwrAdvantage ucfg.cfg.seededPke.encMlwrConfig 1
+            (mKeyCtDistinguisher ucfg.cfg.seededPke (unifiedGuardOwCpaAdversary ucfg A' false)) +
+          samplerDistAdvantage ucfg.cfg.genSecret ucfg.cfg.pke.encSecretDist
+            (unifiedGuardGenSecretDist ucfg A' false) +
+          mlwrAdvantage ucfg.cfg.seededPke.keyCfg M
+            (mKeyKeysDistinguisher ucfg.cfg.seededPke (unifiedGuardOwCpaAdversary ucfg A' true)) +
+          mlwrAdvantage ucfg.cfg.seededPke.encMlwrConfig 1
+            (mKeyCtDistinguisher ucfg.cfg.seededPke (unifiedGuardOwCpaAdversary ucfg A' true)) +
+          samplerDistAdvantage ucfg.cfg.genSecret ucfg.cfg.pke.encSecretDist
+            (unifiedGuardGenSecretDist ucfg A' true)) +
+      (samplerDistAdvantage ucfg.cfg.genSecret ucfg.cfg.pke.encSecretDist
+          (game34GenSecretDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') false) +
+        mlwrAdvantage ucfg.cfg.seededPke.keyCfg M
+          (game34KeysDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') false) +
+        mlwrAdvantage ucfg.cfg.seededPke.encMlwrConfig 1
+          (game34CtDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') false) +
+        samplerDistAdvantage ucfg.cfg.genSecret ucfg.cfg.pke.encSecretDist
+          (game34GenSecretDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') true) +
+        mlwrAdvantage ucfg.cfg.seededPke.keyCfg M
+          (game34KeysDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') true) +
+        mlwrAdvantage ucfg.cfg.seededPke.encMlwrConfig 1
+          (game34CtDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A') true)) +
+      aeadIndCpaAdvantage ucfg.cfg.aeadScheme
+        (game4AeadAdversary ucfg.cfg (toGame2Adversary ucfg.cfg.alg A')) +
       (aeadIntCtxtAdvantage ucfg.cfg.alg ucfg.cfg.pt0 (unifiedIntCtxtAdversary ucfg A') +
         aeadIntCtxtAdvantage ucfg.cfg.alg ucfg.cfg.pt1 (unifiedIntCtxtAdversary ucfg A')) +
-      2 * (((A'.qRO .H_div + A'.qD + A'.qRO .H_fb : ℕ) : ℝ≥0∞) / Fintype.card T.Seed + δ_DFR +
-        (A'.qD : ℝ≥0∞) * ε_aead + 8 * u12 +
+      2 * (game01FullErr (T := T) A'.qRO A'.qD +
+        δ_DFR +
+        (A'.qD : ℝ≥0∞) * ε_aead +
+        8 * u12 +
         7 * (((A'.qRO .H_FO + A'.qRO .H_ss + A'.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Msg) +
         7 * (((A'.qRO .H_KDF + A'.qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret) +
         7 * (((1 + A'.qRO .H_pk + A'.qD).choose 2 : ℕ) / Fintype.card T.PkHash +
           ((A'.qRO .H_div + A'.qD : ℕ) : ℝ≥0∞) / Fintype.card T.Seed) +
         3 * (((1 + A'.qRO .H_ct + A'.qD).choose 2 : ℕ) / Fintype.card T.CtHash) +
-        8 * ((A'.qD : ℝ≥0∞) * γ) + (A'.qRO .H_FO : ℝ≥0∞) * γ +
-        13 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) + 9 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash)) := by
-  rw [unifiedGame0LeakDist_eq_strip ucfg actualLeak pubTrace hct A false,
-    unifiedGame0LeakDist_eq_strip ucfg actualLeak pubTrace hct A true]
-  exact xiphos_unified_rom_ind_cca2_u12_prob_le ucfg hderivePkInj hDFR hSpread hAead
-    (stripUnifiedLeakAdv pubTrace A)
+        8 * ((A'.qD : ℝ≥0∞) * γ) +
+        (A'.qRO .H_FO : ℝ≥0∞) * γ +
+        13 * ((M.choose 2 : ℕ) / Fintype.card T.Seed) +
+        9 * ((M.choose 2 : ℕ) / Fintype.card T.PkHash)) := by
+  rw [unifiedGame0LeakDist_eq_strip_aux ucfg contracts A false,
+    unifiedGame0LeakDist_eq_strip_aux ucfg contracts A true]
+  exact xiphos_unified_rom_ind_cca2_u12_prob_le ucfg hDFR hSpread hAead
+    (stripUnifiedLeakAdv (fun _ => publicStage1Trace contracts) A)
 
 end ClassicalTransfer
-
-/-- Direct specialization confirming `stage1U12CT` satisfies the ROM zero-leakage hypothesis. -/
-theorem stage1_u12_ct_satisfies_rom_leak_eq {P : XiphosPrimitives} {L : Xiphos.U12.NoteLayer P}
-    {Epk : Type} (ops : Stage1CTOps P L Epk) (defaultSec : Stage1Sec P)
-    (pub : Stage1Pub P L Epk) (sec : Stage1Sec P) :
-    (stage1U12CT ops pub sec).2 = publicTrace (stage1U12CT ops) defaultSec pub :=
-  stage1U12CT_trace_eq_publicTrace ops defaultSec pub sec
 
 /-! ## Interactive QROM: leakage-augmented `O_Dec^{U12+Leak}` and zero-leakage transfer -/
 
@@ -426,70 +782,42 @@ theorem interactiveProbLeak_eq_strip (A : InteractiveXiphosLeakQAdv T M m qD W) 
   rw [branchStateAuxLeak_eq_strip A pv pubTrace H O_dec qD (le_refl qD) qs]
   simp only [InteractiveXiphosQAdv.toInteractiveQAlg, stripLeakInteractiveQAdv, enrichTranscript_realize]
 
-/-- **Leakage-augmented Uniform-`(H_ct, H_pk, H_FO)` Interactive QROM Game 0 probability.** -/
-noncomputable def probGame0Avg3Leak {Secret EncSecret Matrix Sample CtU CtMask : Type}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
-    (E : InteractiveXiphosEnv T Secret EncSecret Matrix Sample CtU CtMask M m)
-    (actualLeak : PublicView T M → T.AeadKey → T.SharedSecret → T.Seed → T.Seed → DecapQuery T → Trace)
-    (A : InteractiveXiphosLeakQAdv T M m qD W) (b : Bool) : ℝ :=
-  letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Fintype T.SharedSecret := T.fintypeSharedSecret
-  letI : Fintype T.Seed := T.fintypeSeed; letI : Fintype T.Msg := T.fintypeMsg
-  letI : Fintype T.PkHash := T.fintypePkHash
-  avgCompDom3 fun H3 =>
-    ∑ s, (E.gameRealSampleDist s).toReal *
-      ((∑ ss : T.SharedSecret, (∑ z : T.Seed, (∑ ms : T.Seed,
-        let pv := E.viewOf s.1 s.2.1 (E.alg.aeadEncrypt s.2.2 (if b then E.pt1 else E.pt0))
-        interactiveProbLeak A pv (spliceTables3 (E.game0Tables s.2.2 ss ms z) H3)
-          (fun _ q => (E.realDecapOracle s.2.2 ss pv q, actualLeak pv s.2.2 ss ms z q))) /
-        (Fintype.card T.Seed : ℝ)) / (Fintype.card T.Seed : ℝ)) /
-      (Fintype.card T.SharedSecret : ℝ))
-
-/-- Exact equality between `probGame0Avg3Leak` and `E.probGame0Avg3` on the offline simulator. -/
-theorem probGame0Avg3Leak_eq_strip {Secret EncSecret Matrix Sample CtU CtMask : Type}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
-    (E : InteractiveXiphosEnv T Secret EncSecret Matrix Sample CtU CtMask M m)
-    (actualLeak : PublicView T M → T.AeadKey → T.SharedSecret → T.Seed → T.Seed → DecapQuery T → Trace)
-    (pubTrace : PublicView T M → DecapQuery T → Trace)
-    (hct : ∀ pv kStar ss ms z q, actualLeak pv kStar ss ms z q = pubTrace pv q)
-    (A : InteractiveXiphosLeakQAdv T M m qD W) (b : Bool) :
-    probGame0Avg3Leak E actualLeak A b = E.probGame0Avg3 (stripLeakInteractiveQAdv pubTrace A) b := by
-  unfold probGame0Avg3Leak InteractiveXiphosEnv.probGame0Avg3
-  simp_rw [hct, interactiveProbLeak_eq_strip]
-
-/-- **Leakage-augmented Honest Live Interactive QROM Game 0 probability.** -/
+/-- **Leakage-augmented Honest Live Interactive QROM Game 0 probability**, with leakage defined
+directly as `stage1GameLeak` (`(stage1U12CT ...).2`) evaluated on the game's live secrets and
+7-oracle table (no uncoupled `actualLeak` callback). -/
 noncomputable def probHonestGame0Leak (cfg : HonestQromConfig T M m)
-    (actualLeak : PublicView T M → HonestSample T m → T.Seed → T.Seed → DecapQuery T → Trace)
+    (contracts : Stage1LeafCTContracts T)
     (A : InteractiveXiphosLeakQAdv T M m qD W) (b : Bool) : ℝ :=
   letI : Fintype T.Seed := T.fintypeSeed; letI : Fintype T.CtHash := T.fintypeCtHash
   honestSampleAvg cfg fun smp =>
     let pv := honestView cfg smp b
     (∑ fbBits : T.CtHash → BitVec m, (∑ z : T.Seed, (∑ ms : T.Seed,
       avgCtPkFo fun hCt hPk hFO =>
-        interactiveProbLeak A pv (smp.honestGame0Tables cfg ms z fbBits hCt hPk hFO)
+        let tbl := smp.honestGame0Tables cfg ms z fbBits hCt hPk hFO
+        interactiveProbLeak A pv tbl
           (fun _ q => (honestRealDecapOracle cfg smp b ms z fbBits hCt hPk hFO q,
-            actualLeak pv smp ms z q))) /
+            stage1GameLeak cfg.alg contracts smp.secretVec z ms
+              (cfg.codec.toTables tbl) cfg.ivkC q))) /
       (Fintype.card T.Seed : ℝ)) / (Fintype.card T.Seed : ℝ)) /
     (Fintype.card (T.CtHash → BitVec m) : ℝ)
 
-/-- Exact equality between `probHonestGame0Leak` and `probHonestGame0` on the offline simulator. -/
-theorem probHonestGame0Leak_eq_strip (cfg : HonestQromConfig T M m)
-    (actualLeak : PublicView T M → HonestSample T m → T.Seed → T.Seed → DecapQuery T → Trace)
-    (pubTrace : PublicView T M → DecapQuery T → Trace)
-    (hct : ∀ pv smp ms z q, actualLeak pv smp ms z q = pubTrace pv q)
+/-- Internal helper: `probHonestGame0Leak` equals `probHonestGame0` on the offline simulator. -/
+private theorem probHonestGame0Leak_eq_strip_aux (cfg : HonestQromConfig T M m)
+    (contracts : Stage1LeafCTContracts T)
     (A : InteractiveXiphosLeakQAdv T M m qD W) (b : Bool) :
-    probHonestGame0Leak cfg actualLeak A b =
-      probHonestGame0 cfg (stripLeakInteractiveQAdv pubTrace A) b := by
+    probHonestGame0Leak cfg contracts A b =
+      probHonestGame0 cfg (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A) b := by
   unfold probHonestGame0Leak probHonestGame0
-  simp_rw [hct, interactiveProbLeak_eq_strip]
+  simp only [stage1GameLeak_eq_publicStage1Trace]
+  simp_rw [interactiveProbLeak_eq_strip (pubTrace := fun _ q => publicStage1Trace contracts q)]
 
 /-- **Interactive-QROM Zero-Leakage Transfer Theorem (`leakage_augmented_qrom_ind_cca2_prob_le`).**
-Any constant-time leakage-augmented quantum adversary achieves zero extra advantage over the
-zero-residual `honest_live_qrom_ind_cca2_u12_prob_le` bound on `stripLeakInteractiveQAdv`. -/
+Any leakage-augmented quantum adversary observing the live `(stage1U12CT ...).2` trace on Honest
+Game 0 achieves zero extra advantage over `honest_live_qrom_ind_cca2_u12_prob_le` on the offline
+simulator (no uncoupled `actualLeak` / `hct` callback). -/
 theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
     {X_ext Z_ext α_ext PubData SecData State_ffp Z_int : Type}
-    {Secret Matrix Sample CtU CtMask CtTag : Type}
+    {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype X_ext] [DecidableEq X_ext] [Fintype Z_ext]
     [Fintype α_ext] [DecidableEq α_ext]
     [Fintype PubData] [Fintype SecData] [Fintype State_ffp] [Fintype Z_int]
@@ -497,98 +825,50 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
     [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
     [Fintype CtTag] [Nonempty CtTag]
     (cfg : HonestQromConfig T M m)
-    (br : HonestMlwrBridge (Secret := Secret) (Matrix := Matrix) (Sample := Sample)
-      (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
-    (actualLeak : PublicView T M → HonestSample T m → T.Seed → T.Seed → DecapQuery T → Trace)
-    (pubTrace : PublicView T M → DecapQuery T → Trace)
-    (hct : ∀ pv smp ms z q, actualLeak pv smp ms z q = pubTrace pv q)
+    (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
+      (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
+    (contracts : Stage1LeafCTContracts T)
     (A : InteractiveXiphosLeakQAdv T M m qD W) (msgEnum : List T.Msg)
-    (hqOwPos : 0 < (stripLeakInteractiveQAdv pubTrace A).qRO .H_FO +
-      (stripLeakInteractiveQAdv pubTrace A).qRO .H_ss)
+    (hqOwPos : 0 < (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_FO +
+      (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_ss)
+    (matchCap : ℕ)
+    (hMatchCap : ∀ (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m)
+      (hFO : LiveFoTbl T m) (q : DecapQuery T), q.ctX ≠ smp.challengeCt cfg →
+      (simCandSsSet cfg (fun j => (smp.pubKeys cfg j).2) hCt smp.hSs hPk hFO msgEnum q).card ≤
+        matchCap)
     (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
       (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
-      (γ := γ) cfg (stripLeakInteractiveQAdv pubTrace A) msgEnum b)
+      (γ := γ) cfg (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A) msgEnum b)
     (hOwStep : ∀ b : Bool,
-      let A' := stripLeakInteractiveQAdv pubTrace A
-      letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
-      letI : Fintype T.PkHash := T.fintypePkHash; letI : Nonempty T.PkHash := T.nonemptyPkHash
-      letI : Fintype T.CtHash := T.fintypeCtHash; letI : Fintype T.SharedSecret := T.fintypeSharedSecret
-      letI : DecidableEq T.Msg := T.decEqMsg
-      let hne : (XiphosOracleId.H_FO : XiphosOracleId) ≠ XiphosOracleId.H_ss := by decide
-      let x₁₀ : T.Msg × T.PkHash := (Classical.arbitrary T.Msg, Classical.arbitrary T.PkHash)
-      let μ := (mlwrRealDist br.pke.keyCfg M).bind fun inst =>
-        (uniform T.Msg).bind fun mStar => br.pke.encSecretDist.bind fun rStar =>
-        (uniform (BitVec m)).bind fun kStarBits =>
-        (uniform (T.Seed × T.Div → BitVec m)).bind fun hDiv =>
-        (uniform (T.Ct → BitVec m)).bind fun hCt =>
-        (uniform (T.Msg × T.CtHash → BitVec m)).bind fun hSs =>
-        (uniform (T.Seed × T.CtHash → BitVec m)).bind fun hFb =>
-        (uniform (T.Pk → BitVec m)).bind fun hPk =>
-        (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
-        (uniform (T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)).map fun hKdf =>
-          (inst, mStar, rStar, kStarBits, hDiv, hCt, hSs, hFb, hPk, hFO, hKdf)
-      |probHonestGame2 cfg A' msgEnum b - probHonestGame25 cfg A' msgEnum b| ≤
-        ∑ x, (μ x).toReal *
-          let ⟨inst, mStar, rStar, kStarBits, hDiv, hCt, hSs, hFb, hPk, hFO, hKdf⟩ := x
-          let pk := fun j => br.encodePk (inst.1 j) (inst.2 j)
-          let ctStar := br.encodeCt (br.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar)
-          let pv : PublicView T M := ⟨cfg.diversifiers, pk, cfg.ivkC,
-            ⟨cfg.epkStar, cfg.alg.aeadEncrypt (cfg.codec.toAeadKeyEquiv kStarBits) (cfg.challengePt b), ctStar⟩⟩
-          let Odec : Fin qD → DecapQuery T → U12Outcome T.Note :=
-            fun _ => liveSimOracleFull cfg pk ctStar hDiv hCt hSs hFb hPk hFO hKdf msgEnum
-          let B := projectToTwoOracles (A'.toInteractiveQAlg pv) hne rfl rfl x₁₀
-            (dropOracle2 (mkLiveTables hDiv hCt hSs hFb hPk hFO hKdf) .H_FO .H_ss) Odec
-          2 * Real.sqrt (((A'.qRO .H_FO + A'.qRO .H_ss : ℕ) : ℝ) *
-            sumFindProbBitVec B (Sum.elim hFO hSs) {q | Sum.elim Prod.fst Prod.fst q = mStar}))
-    (kdf23Alg : Bool → @QAlg (T.ClassicalSS × T.Epk × T.SharedSecret) (BitVec m) Z_int
-      (@instFintypeProd T.ClassicalSS (T.Epk × T.SharedSecret) _
-        (@instFintypeProd T.Epk T.SharedSecret _ T.fintypeSharedSecret)) _ _
-      ((stripLeakInteractiveQAdv pubTrace A).qRO .H_KDF))
-    (kdf23G : Bool → T.SharedSecret → T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)
-    (kdf23H : Bool → T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)
-    (kdf23Agree : ∀ b ss t, t.2.2 ≠ ss → kdf23G b ss t = kdf23H b t)
-    (kdf23Proj : Bool → QState ((T.ClassicalSS × T.Epk × T.SharedSecret) × BitVec m × Z_int) →ₗ[ℂ]
-      QState ((T.ClassicalSS × T.Epk × T.SharedSecret) × BitVec m × Z_int))
-    (kdf23Proj_isProj : ∀ b, letI : Fintype T.SharedSecret := T.fintypeSharedSecret; IsProj (kdf23Proj b))
-    (hKdf23Start : ∀ b, let A' := stripLeakInteractiveQAdv pubTrace A
-      letI : Fintype T.SharedSecret := T.fintypeSharedSecret
-      probHonestGame25 cfg A' msgEnum b =
-        (∑ ss : T.SharedSecret, measProb (kdf23Proj b) (runQAlgBitVec (kdf23Alg b) (kdf23G b ss))) /
-          (Fintype.card T.SharedSecret : ℝ))
-    (hKdf23End : ∀ b, probHonestGame3 cfg (stripLeakInteractiveQAdv pubTrace A) msgEnum b =
-      measProb (kdf23Proj b) (runQAlgBitVec (kdf23Alg b) (kdf23H b)))
-    (hGame3Match : ∀ b, probHonestGame3 cfg (stripLeakInteractiveQAdv pubTrace A) msgEnum b =
-      probHonestGame3Mlwr cfg br.pke br.encodePk br.encodeCt
-        (stripLeakInteractiveQAdv pubTrace A) msgEnum b) :
-    let A' := stripLeakInteractiveQAdv pubTrace A
+      let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
+      |probHonestGame225 cfg A' msgEnum b - probHonestGame25 cfg A' msgEnum b| ≤
+        liveOwStepBound cfg br A' msgEnum b) :
+    let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
+    letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+    letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
     letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Nonempty T.AeadKey := T.nonemptyAeadKey
     letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
-    letI : DecidableEq T.Msg := T.decEqMsg
     let perBit (b : Bool) : ℝ :=
-      2 * ((A'.qRO .H_div : ℝ) + (A'.qRO .H_fb : ℝ)) / Real.sqrt (2 ^ m : ℝ) +
-      (((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ m : ℝ) +
-        unpubDivError M (A'.qRO .H_div) (A'.qRO .H_pk) qD (2 ^ m) (2 ^ m) γ +
-        ((aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b) (W12 b).intCtxtAdv).toReal +
-          (qD : ℝ) * (W12 b).εFresh + 2 * (A'.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ)) +
-        gammaSpreadError qD (A'.qRO .H_FO) γ +
-        (2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv (W12 b).ffpGame (W12 b).ffpAdv +
-          ((qD : ℝ) + 1) * ((W12 b).ffpTailT +
-            min 1 (8 * (A'.qRO .H_FO : ℝ) ^ 2 * (W12 b).ffpTailG (W12 b).ffpTailT)))) +
-      (2 * ((A'.qRO .H_FO + A'.qRO .H_ss : ℕ) : ℝ) *
-        Real.sqrt (((mKeyOwCpaGame br.pke
-          (liveOwCpaAdversary cfg br.encodePk br.encodeCt A' msgEnum b hqOwPos)) true).toReal) +
-        2 * (A'.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ)) +
-      ((mlwrAdvantage br.pke.keyCfg M (liveGame34KeysDist cfg br.pke br.encodePk br.encodeCt A' msgEnum b)).toReal +
-        (mlwrAdvantage br.pke.encMlwrConfig 1 (liveGame34CtDist cfg br.pke br.encodePk br.encodeCt A' msgEnum b)).toReal)
-    |probHonestGame0Leak cfg actualLeak A false - probHonestGame0Leak cfg actualLeak A true| ≤
+      liveQromPerBitBound (γ := γ) cfg A'.qRO (cfg.challengePt b)
+        (W12 b).intCtxtAdv (W12 b).εFresh (W12 b).ffpGame (W12 b).ffpAdv (W12 b).δInd
+        (honestCtCollProb cfg A' msgEnum b)
+        (liveOwStepBound cfg br A' msgEnum b)
+        matchCap
+        (samplerDistAdvantage br.genSecret br.pke.encSecretDist
+          (liveGame3GenSecretDist cfg br.pke br.genMat br.encodePk br.encodeCt A' msgEnum b)).toReal
+        (mlwrAdvantage (br.pke.ofSeeded br.genMat).keyCfg M
+          (liveGame34KeysDist cfg br.pke br.genMat br.encodePk br.encodeCt A' msgEnum b)).toReal
+        (mlwrAdvantage (br.pke.ofSeeded br.genMat).encMlwrConfig 1
+          (liveGame34CtDist cfg br.pke br.genMat br.encodePk br.encodeCt A' msgEnum b)).toReal
+    |probHonestGame0Leak cfg contracts A false - probHonestGame0Leak cfg contracts A true| ≤
       perBit false + perBit true +
       (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
         (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt A' msgEnum)).toReal := by
-  rw [probHonestGame0Leak_eq_strip cfg actualLeak pubTrace hct A false,
-    probHonestGame0Leak_eq_strip cfg actualLeak pubTrace hct A true]
-  exact honest_live_qrom_ind_cca2_u12_prob_le cfg br (stripLeakInteractiveQAdv pubTrace A)
-    msgEnum hqOwPos W12 hOwStep kdf23Alg kdf23G kdf23H kdf23Agree kdf23Proj kdf23Proj_isProj
-    hKdf23Start hKdf23End hGame3Match
+  rw [probHonestGame0Leak_eq_strip_aux cfg contracts A false,
+    probHonestGame0Leak_eq_strip_aux cfg contracts A true]
+  exact honest_live_qrom_ind_cca2_u12_prob_le cfg br
+    (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A)
+    msgEnum hqOwPos matchCap hMatchCap W12 hOwStep
 
 end QromTransfer
 

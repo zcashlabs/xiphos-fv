@@ -749,3 +749,89 @@ All 15 mutations were executed read-only via `lake env lean --stdin` (`rc = 1` g
 | W7-M13 | `DFR` | Tighten Xiphos-768 Chernoff ROM bridge `2⁻⁸¹ → 2⁻⁸³` (`q=2⁴⁸`) | 1 | `unsolved goals (⊢ False)` |
 | W7-M14 | `QROM/Capstones` | Tighten `gammaSpreadError(2⁴⁰,2⁶⁴,256)` `2⁻¹⁹ → 2⁻²⁰` | 1 | `unsolved goals (⊢ False)` |
 | W7-M15 | `Serialize` | Claim `deserializePk768 (serializePk768 pk)` zeroes `matSeed` | 1 | `unsolved goals` |
+
+---
+
+## 11. Wave 8: Audit-Ready Definitions & P0 Closure (`wave8-audit-ready-closure`, base `34fb7c9`)
+
+Closure of the converged frontier-audit findings (`CF-01`..`CF-12`, `H-02`..`H-04`, `M-03`..`M-06`, `M-8`) identified across independent reviews (Fable 5.2, Astra, Carbon) on branch `wave8-audit-ready-closure` (base `34fb7c9`). Stage 1 proof tracks (`@kopis`, `@rom`, `@qrom-w6`, `@qrom-fg`, `@leak`), Stage 2 (`Xiphos/TrustedDefs.lean`, tiered `Xiphos/TrustBoundary.lean`, `Xiphos/Meta/InhabitanceTests.lean`, `.github/workflows/lean.yml`), and the independent red-team audit (`auditor-wave8`) all **PASS** with zero `sorry`, zero bespoke `axiom`, zero `native_decide`, zero `@[csimp]`, zero umbrella Mathlib imports, zero real `/Users/` paths, **6/6** CI gates green (`lake build --wfail` in `10s`, `3,104` jobs), and **20/20** fresh scratch mutation tests caught (**122/122** cumulative Waves 1–8).
+
+### 11.1 Resolution of All Converged Frontier-Audit Findings
+
+| Finding | File(s) | Definition- & Proof-Level Fix |
+|---|---|---|
+| **CF-01** | `Xiphos/QROM/LiveCapstone.lean`, `Xiphos/QROM/UnpublishedAndIntegrity.lean`, `Xiphos/QROM/FailingGracefully.lean` | Eliminated fixed-view/table point-collapse in `LiveHop12Witness`; intermediate probabilities are averaged over `honestFullDist` / `honestCtxNo{K,Ss,Kdf}Dist` with `qromSampledIntCtxtAdversary` (`PMF.bind`) and `quantum_hidden_fiber_with_prob_family_le`; `firstCandidate` and `findDbCandidate?` share canonical keys-first `(j, msg)` ordering. |
+| **CF-02** | `Xiphos/QROM/LiveCapstone.lean` | Reconciled `liveSimOracleFull` across Games `2 → 2.25 → 2.5 → 2.75 → 3` with internal `live_game2_to_game225_ctColl_le` (`honestCtCollProb`), `live_game25_to_game275_prob_le` (charging `2 * q_KDF / √(2^m) + qD * matchCap / 2^m` for simulator classical `H_KDF` routing), `live_game275_to_game3_prob_le`, and internal `probHonestGame3_eq_game3Gen` (`hGame3Match` removed). |
+| **CF-03** | `Xiphos/QROM/XiphosQROM.lean`, `Xiphos/QROM/FailingGracefully.lean`, `Xiphos/QROM/Capstones.lean` | Deleted the orphaned Wave 2 free-real QROM game chain and Closure-FO hybrid wrappers (retaining shared `PMF` bridges in `XiphosQROM.lean`); rewired `Xiphos/QROM/Capstones.lean` directly to `LiveCapstone.honest_live_qrom_ind_cca2_u12_prob_le` (`liveQromStatOverhead`) and `InteractiveQROM.xiphos_interactive_qrom_unlinkability_prob_le`. |
+| **CF-04** | `Xiphos/Security/{Model,MLWR,Game234,UnifiedROM}.lean`, `Xiphos/Capstones.lean`, `Xiphos/QROM/{HonestExperiment,LiveCapstone}.lean` | Option 2 XOF decoupling: added explicit `genMatDistAdvantage`, `samplerDistAdvantage`, `MLWRConfig.ofSeeded`, `MKeyPkeScheme.ofSeeded`, `Game234Config.seededPke` (no `invGenMat`), `encodePk : T.Seed → Sample → T.Pk`, `XiphosAlg.ofPrimitives`, `decapU12With_ofPrimitives_eq_deferredOrderDecap`, `HonestQromConfig.ofUnifiedConfig`, `HonestMlwrBridge`, `live_hop3_genSecret_prob_le`, and `live_hop34_mlwr_prob_le`. |
+| **CF-05** | `Xiphos/Security/UnifiedROM.lean` | Replaced abstract/decoupled Game 0 with real single-`matSeed` `unifiedGame0Dist` (`toGame0Comp` from `[]`) and genuine lazy-ROM `0 → 1` decoupling (`unified_game01_hop_prob_le` via `nonMsDivCount` and exact `game01FullErr`, zero dummy `le_add_right`). |
+| **CF-06** | `Xiphos/QROM/InteractiveQROM.lean` | Joint-`H_div` interactive unlinkability: sampled `rho0, rho1 : T.Div → T.Seed` uniformly inside the expectation, constructed `view` matrices via `genMat (rho_i (divVec_i j))`, programmed `H_div(ms_i, d) = toSeedEquiv.symm (rho_i d)`, handled `ms0 = ms1` explicitly (`(Fintype.card T.Seed : ℝ)⁻¹`), and decoupled `genMat` via `unlinkGenMatAdv`. |
+| **CF-07** | `Xiphos/QROM/FailingGracefully.lean` | Built canonical HHM22 `CanonicalMFfpNgGame` over independently sampled key families (`pubDist.prod keyDist`), public-only projection, and the actual PKE decryption-failure predicate; retired legacy fixed-key absolute failure-finding helpers under `legacyFixedKeyFfp*`. |
+| **CF-08** | `Xiphos/Kopis/Spread.lean`, `Xiphos/QROM/Capstones.lean` | Renamed `kopisRandMatCtDist` → `kopisRandMatCbdCtHelper` (explicitly marked as a random-matrix CBD helper only); added `uniformBitVec256`, `uniformBitVec256_eq_uniform`, `IsSeededPkeGammaSpread` (with `.mono`, `.to_isPkeGammaSpread`, `.gamma_le_256`, `isSeededPkeGammaSpread_iff_uniform`), and named Assumption A4 `FixedKeySeededSpreadAssumptionA4` (`γ ≤ 255`; birthday-safe `γ ∈ {224, 240, 254, 255}` evaluated in `QROM/Capstones.lean`). |
+| **CF-09** | `Xiphos/Leakage/{ConstantTime,Stage1CT,SideChannelBridge}.lean` | Reframed `CTComp` explicitly as a **shallow trace model** (Rust/LLVM CT audited externally via 15-config LLVM IR taint audit & M5 Ultra `dudect`/`DIT`). Added `BufferId` / `LeakEvent.memAccess`; returned real `fixedLoop` accumulators in `polyMapCT`, `polyMulCT`, `compressToR10CT` (`*_fst` proofs, non-`rfl`); added instrumented `Stage1CTOps.ctEqCt` (backed by `ctEqBytes`); renamed `fixedCostOpCT*` → `trustedFixedCostOp*`; removed legacy `CompDom3`/`probGame0Avg3*` shims; and coupled `SideChannelBridge` directly to `(stage1U12CT (gameStage1CTOps ...) ...).2` via `Stage1LeafCTContracts` (zero uncoupled `actualLeak`/`hct` callbacks). |
+| **CF-10** | `Xiphos/Security/Unlinkability.lean`, `Xiphos/Capstones.lean` | Added adaptive classical-ROM unlinkability (`AdaptiveUnlinkabilityAdversary`, `unlink_rom_decouple_prob_le` at `(2 * q_div + 1) / |Seed|`, `adaptive_unlinkability_prob_le`, `adaptive_unlinkability_matrix_mlwr_prob_le`) and concrete Kopis-768/1024 capstones `xiphos{768,1024}_unlinkability_capstone`. |
+| **CF-11** | `Xiphos/TrustedDefs.lean`, `Xiphos/Meta/InhabitanceTests.lean`, `Xiphos/TrustBoundary.lean` | Single-file TCB audit entrypoint `Xiphos/TrustedDefs.lean` (`331` LOC, zero proofs) and 5 machine-checked inhabitance/counterexample regression proofs in `Xiphos/Meta/InhabitanceTests.lean` (`1,958` LOC), imported in `Xiphos.lean` and pinned in Tier 0 of `Xiphos/TrustBoundary.lean`. |
+| **CF-12** | `Xiphos/Kopis/DFR.lean` | Added `dfrLinearForm`, `innerTermEquiv`, `pkeNoiseRpIndices`, `pkeNoiseSignSecret`, `pkeNoiseRtIndex`; proved exact deterministic identity `pkeNoiseQ_coeff_eq_dfrLinearForm`; isolated `KopisDfrIndependenceAssumption` (`hmarg`); added `kopis{,768,1024}_pke_decrypt_fail_prob_le_of_independence`. |
+| **H-02** | `Xiphos/QROM/FailingGracefully.lean`, `Xiphos/QROM/Capstones.lean` | Proved swapped-expectation bounds (`mFfpNgStopProbAt_prod_eq`, `mFfpNgStopProbAt_prod_le`, `mFfpNgGameIndProb_prod_le`, `sum_ffp_le_ng_add_δInd`, `recorded_hybrid_le_mFfpNg_δInd`) yielding tight `(qD + 1) * δInd` with no `8 * qFO^2 * G(t)` cliff (`canonical_mFfpNg_kopis_no_cliff`: `< 2^-71` and `< 2^-100` at `qD = 2^64`). |
+| **H-03 / H-04** | `Xiphos/Security/{Game12,UnifiedROM}.lean`, `Xiphos/Capstones.lean` | Switched to key-averaged HHK17 `pkeMaxKeyDfr` and aligned exact unified classical-ROM + DFR bound `2(1 + 8 qH) δ + unifiedRomTailNum / 2^256` (`≤ 2⁻⁸² / 2⁻⁶⁶` for Xiphos-768 and `≤ 2⁻¹¹¹ / 2⁻⁹⁵` for Xiphos-1024; `rom_dfr_hop_sum_eq`, `xiphos{768,1024}_finite_security`, `xiphos{768,1024}_unified_rom_capstone` pinning concrete Kopis types, `kopis{768,1024}ByteMKeyPkeScheme`, typed equalities with zero `HEq`, and explicit selective challenge scope). |
+| **M-03** | `Xiphos/Batch.lean` | Added `CompletionId (KeyId CtId InvId) := TrialId KeyId CtId × InvId`; updated `TaggedClosureResult` (`completionId`), `batchPhase2Checked` (now takes `invId`), `batch_checked_rejects_mispaired_trial`, `batch_cross_trial_isolation`; added `batch_checked_rejects_wrong_invocation` and `batch_checked_matched_eq_batchPhase2`. |
+| **M-04** | `Xiphos/Params.lean` | Removed impossible global `Function.Injective` theorem `f01_distinct_domsep_separates_matSeed` on `XofQuery → Bytes 32`; kept `f01_distinct_domsep_separates_queries` with ROM collision-probability (`2^(-256)`) remark. |
+| **M-05** | `Xiphos/QROM/FailureReduction.lean`, `Xiphos/QROM/LiveCapstone.lean` | Added `init_norm_le` and `failPre_isProj` to `RecordedHybridChain` and proved `recorded_hybrid_le_mFfpNg_indBound` (`(qD + 1) * δInd`) wired into `liveHop12Bound`. |
+| **M-06** | `Xiphos/TrustBoundary.lean` | Reorganized into Tier 0 (trusted definitions, bridges, inhabitance/regression witnesses), Tier 1 (headline security theorems), and Tier 2 (supporting lemmas); pruned deleted Wave 2/legacy pins and added new Wave 8 pins (**`695` total**: `497` `assert_axioms` [`T0=102, T1=58, T2=337`] + `198` `assert_computable` [`T0=57, T1=0, T2=141`], `0 +native`). |
+| **M-8** | `.github/workflows/lean.yml` | Updated GitHub Actions CI workflow to run `lake build --wfail Xiphos MetaCheck CensusCheck`, all four `./scripts/check_*.sh` gates, and `python3 scripts/check_rust_vectors.py` (verifying pinned `vectors/xiphos768.json` without `--require-ref` since `ref/` is gitignored). |
+
+### 11.2 Machine-Checked Inhabitance & Counterexample Regression Suite (`Xiphos/Meta/InhabitanceTests.lean`, `1,958` LOC)
+
+All **5/5** regression suites verified **genuine** by `auditor-wave8` (zero `sorry`/axioms/`native_decide`, zero vacuous/trivial bypasses):
+
+1. **Concrete Kopis-768 & Kopis-1024 configs:** `kopis{768,1024}UnifiedConfig`, `kopis{768,1024}HonestQromConfig`, and `kopis{768,1024}HonestMlwrBridge`, instantiating `xiphos_unified_rom_ind_cca2_u12_prob_le`, `xiphos{768,1024}_unified_rom_capstone` (following the `#47` replacement of uninstantiable `HEq` with `kopis{768,1024}ByteMKeyPkeScheme` and typed equalities), and `honest_live_qrom_ind_cca2_u12_prob_le`.
+2. **Defeats C-1 counterexample:** Concrete `M = 1, q_D = 0, Seed = BitVec 1` adversary accepting iff `pkSeed (pk_0) ∈ Seed_1`, proving `c1_probHonestGame0_eq_half` (`= 1/2`) and instantiating `c1_live_hop12_inst` / `c1_honest_live_qrom_inst` with zero fixed-view expectation collapse.
+3. **Defeats C-2 counterexample:** Concrete 1-bit finite model (`M = 1, m = 1, q_KDF = 0, q_D = 1`) with `liveSimOracleFull` internally querying `H_ss` and `H_KDF`, proving consistent `matchCap = 1` / `+ q_D` accounting across `c2_live_game25_to_game275_inst` (`≤ 1/2`, not `0`), `c2_live_game275_to_game3_inst` (`= 0`), and `c2_probHonestGame3_eq_game3Gen_inst`.
+4. **Classical ROM single-`matSeed` Game 0 + key-averaged DFR:** Instantiates `romWeak_unified_rom_inst` (`qD = 1`) showing `unifiedGame0Dist` genuinely invokes `decapU12Game0Comp` (with `z`/`H_fb` live), plus finite witnesses `romWeak_worstCase_dfr_false` (`1 > 1/2`) vs. `romWeak_keyAveraged_dfr_le_half` (`≤ 1/2`).
+5. **Stage-1 CT real accumulators & coupled bridge:** Non-trivial non-`rfl` concrete output checks (`polyMapCT_nonzero_check`, `polyMulCT_nonzero_check`, `compressToR10CT_nonzero_check`) on real returned loop accumulators, plus `kopis768_stage1GameLeak_wired_eq` and `romWeak_leakage_augmented_rom_inst` wired directly to `(stage1U12CT ...).2` with zero uncoupled `actualLeak`/`hct` callbacks.
+
+### 11.3 Wave 8 CI Gates, TrustBoundary & Red-Team Audit Summary (**PASS**)
+
+| Gate / Metric | Status / Result |
+|---|---|
+| `lake build --wfail Xiphos MetaCheck CensusCheck` | **PASS** (`3,104` jobs, 0 errors, 0 warnings, **`10s`**) |
+| `./scripts/check_endpoint_census.sh` | **PASS** (`202/202` endpoint declarations pinned) |
+| `./scripts/check_csimp_census.sh` | **PASS** (`0` csimp) |
+| `./scripts/check_no_umbrella_imports.sh` | **PASS** (`0` violations) |
+| `./scripts/check_build_coverage.sh` | **PASS** (`3` targets; `lakefile.toml` & `.github/workflows/lean.yml` agree; `54/54` modules covered) |
+| `python3 scripts/check_rust_vectors.py` | **PASS** (SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`, 10 pks 992 B, 20 cts 1088 B, `vendor/kopis/src/{consts,pke,ser}.rs` checked; also passed with `--require-ref`) |
+| `Xiphos/TrustBoundary.lean` tiered pins (Tier 0 / 1 / 2) | **`695` pins**: **`497` `assert_axioms`** (`T0=102, T1=58, T2=337`) + **`198` `assert_computable`** (`T0=57, T1=0, T2=141`), **`0` `+native`** |
+| `Xiphos/TrustedDefs.lean` & `Xiphos/Meta/InhabitanceTests.lean` | `331` LOC (zero proofs) & `1,958` LOC (**5/5** genuine inhabitance & C-1/C-2 counterexample regression proofs) |
+| Independent red-team audit (`auditor-wave8`) | **PASS** — **`20/20`** fresh scratch mutation tests caught (`M01b`–`M19`; **122/122** cumulative Waves 1–8) |
+| Docs & hygiene sweep (`sorry`, `axiom`, `native_decide`, `@[csimp]`, `/Users/`) | **PASS** (`0` forbidden tokens, `0` real `/Users/` paths, `0` missing `Xiphos.*` refs; `README.md`, `docs/apple-silicon-ct-report.md`, `benchmarks/` untouched) |
+
+#### Wave 8 Read-Only Scratch Mutation Test Log (`20/20` Caught; `122/122` Cumulative Waves 1–8)
+
+All 20 mutations were executed against isolated `/tmp/xiphos-w8-mut*` copies (cleaned up after verification; zero repo edits):
+
+- `M01b` `Batch.lean` (drop `invId` check in `batchPhase2Checked`) — **CAUGHT** (`unsolved goals`)
+- `M02` `Params.lean` (`DOMSEP_FALLBACK := 0x53`) — **CAUGHT** (`decide` failed)
+- `M03` `Kopis/DFR.lean` (flip `+` → `-` on `eCm` in `dfrLinearForm`) — **CAUGHT** (not defeq)
+- `M04` `Kopis/DFR.lean` (Kopis-768 single-coeff DFR `2^139 → 2^140`) — **CAUGHT** (proof failed)
+- `M05` `Kopis/Spread.lean` (Kopis-768 ct spread `8704 → 8705`) — **CAUGHT** (proof failed)
+- `M06` `Kopis/Bridge.lean` (drop `- encodeMsgTPoly` in `kopisMaskMsg`) — **CAUGHT** (`Type mismatch`)
+- `M07` `Leakage/ConstantTime.lean` (`ctAndCT` → `branchIf` in `ctEqBytes`) — **CAUGHT** (`unsolved goals`)
+- `M08` `Security/Unlinkability.lean` (drop `+ 1` `ms0 = ms1` term) — **CAUGHT** (`unsolved goals`)
+- `M09` `Leakage/Stage1CT.lean` (discard `ck` accumulator in `polyMulCT`) — **CAUGHT** (`rewrite` failed)
+- `M10b` `Leakage/SideChannelBridge.lean` (`stage1GameLeak := []`) — **CAUGHT** (`unsolved goals`)
+- `M11` `QROM/FailingGracefully.lean` (`findDbCandidate?` list `→ []`) — **CAUGHT** (`Application type mismatch`)
+- `M12` `QROM/FailingGracefully.lean` (`canonical_mFfpNg_kopis_no_cliff` `2^71 → 2^72`) — **CAUGHT** (`unsolved goals`)
+- `M13` `QROM/InteractiveQROM.lean` (drop `|Seed|⁻¹` collision term) — **CAUGHT** (`linarith` failed)
+- `M14` `Security/UnifiedROM.lean` (drop `+ qD` from `bDiv` in `game01FullErr`) — **CAUGHT** (`unsolved goals`)
+- `M15b` `Security/UnifiedROM.lean` (tighten Xiphos-768 bound `2^-82 → 2^-84`) — **CAUGHT** (`unsolved goals`)
+- `M15c` `Security/UnifiedROM.lean` (`2*(1 + 8*qH) → 2*(1 + 7*qH)`) — **CAUGHT** (`unsolved goals`)
+- `M16` `QROM/LiveCapstone.lean` (drop `q.ctX = ctStar` guard in `liveSimOracleFull`) — **CAUGHT** (`unsolved goals`)
+- `M17` `Meta/InhabitanceTests.lean` (`c1_probHonestGame0_eq_half` `1/2 → 0`) — **CAUGHT** (`change` failed)
+- `M18` `Meta/InhabitanceTests.lean` (`c2_live_game25_to_game275_inst` `1/2 → 0`) — **CAUGHT** (`unsolved goals`)
+- `M19` `Meta/InhabitanceTests.lean` (`polyMulCT_nonzero_check` coeff 0 `15 → 14`) — **CAUGHT** (`decide` failed)
+
+#### Non-Blocking Audit Notes (`auditor-wave8`)
+
+1. `honest_live_qrom_ind_cca2_u12_prob_le` accepts an arbitrary `msgEnum : List T.Msg` without an explicit completeness hypothesis (sound: any omitted failing message must still be discharged inside `W12`).
+2. Generic `ctEq` in `Xiphos/Leakage/ConstantTime.lean` emits `[]` for tag compares, while `kopisStage1CTOps.ctEqCt` in `Xiphos/Leakage/Stage1CT.lean` is backed by instrumented `ctEqBytes`.
+

@@ -255,20 +255,16 @@ theorem f01_kopis_pk_links_xiphos_rho {α : Type*}
       deriveDiversifiedRho xofRho (xiphosExpandMatSeed xofMatSeed sk ℓ) d := rfl
 
 /-- **Finding F-01 remediation.** Any dedicated separator `domsep ≠ DOMSEP_KGEXPAND` makes the
-Xiphos key-expansion query distinct from Kopis's. -/
+Xiphos key-expansion query distinct from Kopis's.
+
+For fixed-length `32`-byte XOF outputs (`Bytes 32`, cardinality `2 ^ 256`), global
+`Function.Injective` on unbounded `XofQuery → Bytes 32` is impossible by pigeonhole. Instead,
+domain separation guarantees distinct inputs to `TurboSHAKE256`; under a random-oracle model for
+`TurboSHAKE256`, distinct queries yield independent uniform `32`-byte `mat_seed` outputs that
+collide with probability `2 ^ (-256)`. -/
 theorem f01_distinct_domsep_separates_queries (domsep : UInt8) (hsep : domsep ≠ DOMSEP_KGEXPAND)
     (sk : List UInt8) (ℓ : UInt8) :
     xiphosKgExpandQuerySeparated domsep sk ℓ ≠ kopisKgExpandQuery sk ℓ :=
   fun heq => hsep (congrArg XofQuery.domsep heq)
-
-/-- An injective key-expansion XOF with `domsep ≠ DOMSEP_KGEXPAND` separates Kopis and Xiphos
-`mat_seed` values for the same secret key `sk`. -/
-theorem f01_distinct_domsep_separates_matSeed {α : Type*} (xofMatSeed : XofQuery → α)
-    (hinj : Function.Injective xofMatSeed)
-    (domsep : UInt8) (hsep : domsep ≠ DOMSEP_KGEXPAND)
-    (sk : List UInt8) (ℓ : UInt8) :
-    xofMatSeed (xiphosKgExpandQuerySeparated domsep sk ℓ) ≠
-      kopisExpandMatSeed xofMatSeed sk ℓ :=
-  fun heq => f01_distinct_domsep_separates_queries domsep hsep sk ℓ (hinj heq)
 
 end Xiphos

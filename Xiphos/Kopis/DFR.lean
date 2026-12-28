@@ -386,6 +386,188 @@ def kopisNoiseQExceeds (P : XiphosParams) (z : ℤ) : Prop :=
 instance instDecidablePredKopisNoiseQExceeds (P : XiphosParams) : DecidablePred (kopisNoiseQExceeds P) :=
   fun z => inferInstanceAs (Decidable (z < -((P.q / 4 : ℕ) : ℤ) ∨ ((P.q / 4 : ℕ) : ℤ) ≤ z))
 
+/-! ### Exact deterministic algebraic identity `pkeNoiseQ = dfrLinearForm` (CF-12) -/
+
+/-- Exact linear form matching `kopisCoeffNoiseQ`: the sum of `2 * ℓ * n` signed `(e, s)` product
+terms plus `2 ^ shiftQP * e_cm`. -/
+def dfrLinearForm (P : XiphosParams)
+    (terms : Fin (kopisInnerTerms P) → ℤ × ℤ) (eCm : ℤ) : ℤ :=
+  (∑ idx : Fin (kopisInnerTerms P), (terms idx).1 * (terms idx).2) +
+    ((2 ^ P.shiftQP : ℕ) : ℤ) * eCm
+
+/-- The modeled coefficient noise `kopisCoeffNoiseQ` is definitionally an instance of
+`dfrLinearForm`. -/
+theorem kopisCoeffNoiseQ_eq_dfrLinearForm (P : XiphosParams) (ω : KopisCoeffSample P) :
+    kopisCoeffNoiseQ P ω =
+      dfrLinearForm P
+        (fun idx => (roundErrRpVal P (ω.1 idx).1, cbdVal P.μ (ω.1 idx).2))
+        (roundErrRtVal P ω.2) := rfl
+
+/-- Canonical equivalence indexing the `2 * ℓ * n` inner rounding-product terms of `pkeInnerNoiseQ`
+by `(isFirst, j, i) : Bool × Fin P.ℓ × Fin P.n` (`true` for `e_{b'} ⋅ s`, `false` for
+`-e_b ⋅ s'`). -/
+def innerTermEquiv (P : XiphosParams) :
+    Fin (kopisInnerTerms P) ≃ Bool × Fin P.ℓ × Fin P.n where
+  toFun idx :=
+    let rem := idx.val % (P.ℓ * P.n)
+    (decide (idx.val < P.ℓ * P.n),
+     ⟨rem / P.n, (Nat.div_lt_iff_lt_mul P.hn).mpr (Nat.mod_lt _ (Nat.mul_pos P.hℓ P.hn))⟩,
+     ⟨rem % P.n, Nat.mod_lt _ P.hn⟩)
+  invFun t :=
+    let base := t.2.1.val * P.n + t.2.2.val
+    have hbase : base < P.ℓ * P.n := by
+      have hj := t.2.1.isLt; have hi := t.2.2.isLt
+      calc t.2.1.val * P.n + t.2.2.val < (t.2.1.val + 1) * P.n := by rw [Nat.succ_mul]; omega
+        _ ≤ P.ℓ * P.n := Nat.mul_le_mul_right P.n hj
+    have h2 : kopisInnerTerms P = P.ℓ * P.n + P.ℓ * P.n := by
+      unfold kopisInnerTerms; ring
+    if t.1 then ⟨base, by omega⟩ else ⟨P.ℓ * P.n + base, by omega⟩
+  left_inv idx := by
+    have hpos : 0 < P.ℓ * P.n := Nat.mul_pos P.hℓ P.hn
+    have h2 : kopisInnerTerms P = P.ℓ * P.n + P.ℓ * P.n := by
+      unfold kopisInnerTerms; ring
+    have hdm : idx.val % (P.ℓ * P.n) / P.n * P.n + idx.val % (P.ℓ * P.n) % P.n =
+        idx.val % (P.ℓ * P.n) := by
+      rw [Nat.mul_comm]; exact Nat.div_add_mod _ P.n
+    apply Fin.ext; dsimp only
+    by_cases h : idx.val < P.ℓ * P.n
+    · simp only [h, decide_true, ↓reduceIte, Nat.mod_eq_of_lt h]
+      rw [Nat.mul_comm]; exact Nat.div_add_mod idx.val P.n
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte, hdm]
+      have hsub : idx.val % (P.ℓ * P.n) = idx.val - P.ℓ * P.n := by
+        conv_lhs => rw [show idx.val = (idx.val - P.ℓ * P.n) + P.ℓ * P.n by omega]
+        rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+      omega
+  right_inv t := by
+    rcases t with ⟨b, j, i⟩
+    have hbase : j.val * P.n + i.val < P.ℓ * P.n := by
+      have hj := j.isLt; have hi := i.isLt
+      calc j.val * P.n + i.val < (j.val + 1) * P.n := by rw [Nat.succ_mul]; omega
+        _ ≤ P.ℓ * P.n := Nat.mul_le_mul_right P.n hj
+    have hdiv : (j.val * P.n + i.val) / P.n = j.val := by
+      rw [Nat.mul_comm j.val P.n, Nat.mul_add_div P.hn, Nat.div_eq_of_lt i.isLt, Nat.add_zero]
+    have hmod : (j.val * P.n + i.val) % P.n = i.val := by
+      rw [Nat.mul_comm j.val P.n, Nat.mul_add_mod, Nat.mod_eq_of_lt i.isLt]
+    cases b
+    · dsimp only
+      have hge : ¬ P.ℓ * P.n + (j.val * P.n + i.val) < P.ℓ * P.n := by omega
+      simp only [Bool.false_eq_true, ↓reduceIte, hge, decide_false,
+        Nat.add_mod_left, Nat.mod_eq_of_lt hbase, hdiv, hmod]
+    · dsimp only
+      simp only [↓reduceIte, hbase, decide_true, Nat.mod_eq_of_lt hbase, hdiv, hmod]
+
+/-- Exact `CompressToR10` rounding-residue index `((x + h₁).val % 2^shiftQP)` for each inner term
+of `(pkeInnerNoiseQ P A s s').coeff k`. -/
+def pkeNoiseRpIndices (P : XiphosParams)
+    (A : MatR (ZMod P.q) P.n P.ℓ) (s s' : VecR (ZMod P.q) P.n P.ℓ)
+    (idx : Fin (kopisInnerTerms P)) : Fin (2 ^ P.shiftQP) :=
+  let (isFirst, j, i) := innerTermEquiv P idx
+  let x := if isFirst then (matVecMul A s' j).coeff i else (matVecMul (matTranspose A) s j).coeff i
+  ⟨(x + (P.h1 : ZMod P.q)).val % 2 ^ P.shiftQP, Nat.mod_lt _ (Nat.two_pow_pos P.shiftQP)⟩
+
+/-- Exact signed secret coefficient (`± centeredVal ...`) pairing with each `CompressToR10`
+rounding residual in `(pkeInnerNoiseQ P A s s').coeff k`. -/
+def pkeNoiseSignSecret (P : XiphosParams)
+    (s s' : VecR (ZMod P.q) P.n P.ℓ) (k : Fin P.n)
+    (idx : Fin (kopisInnerTerms P)) : ℤ :=
+  let (isFirst, j, i) := innerTermEquiv P idx
+  if isFirst then
+    if h : i.val ≤ k.val then centeredVal ((s j).coeff ⟨k.val - i.val, by omega⟩)
+    else -centeredVal ((s j).coeff ⟨P.n + k.val - i.val, by omega⟩)
+  else
+    if h : i.val ≤ k.val then -centeredVal ((s' j).coeff ⟨k.val - i.val, by omega⟩)
+    else centeredVal ((s' j).coeff ⟨P.n + k.val - i.val, by omega⟩)
+
+/-- Exact `CompressToRt` rounding-residue index `((r + h₁).val % 2^shiftPT)` for the ciphertext
+compression error `(pkeCiphertextNoiseP P A s s' m).coeff k`. -/
+def pkeNoiseRtIndex (P : XiphosParams)
+    (A : MatR (ZMod P.q) P.n P.ℓ) (s s' : VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P)
+    (k : Fin P.n) : Fin (2 ^ P.shiftPT) :=
+  let r := (vecDot (compressToR10 P (matVecMul (matTranspose A) s)) (vecMap (castQP P) s') -
+    encodeMsgPoly P m).coeff k
+  ⟨(r + (P.h1 : ZMod P.p)).val % 2 ^ P.shiftPT, Nat.mod_lt _ (Nat.two_pow_pos P.shiftPT)⟩
+
+/-- **Exact deterministic algebraic identity (CF-12).** For every parameter set `P`, matrix `A`,
+secrets `s, s'`, message `m`, and coordinate `k`, `(pkeNoiseQ P A s s' m).coeff k` equals
+`dfrLinearForm P` evaluated on the exact `compressToR10` / `compressToRT` rounding residuals and
+signed centered secret coefficients. No probabilistic or independence assumption is used. -/
+theorem pkeNoiseQ_coeff_eq_dfrLinearForm (P : XiphosParams)
+    (A : MatR (ZMod P.q) P.n P.ℓ) (s s' : VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P)
+    (k : Fin P.n) :
+    (pkeNoiseQ P A s s' m).coeff k =
+      dfrLinearForm P
+        (fun idx => (roundErrRpVal P (pkeNoiseRpIndices P A s s' idx),
+                     pkeNoiseSignSecret P s s' k idx))
+        (roundErrRtVal P (pkeNoiseRtIndex P A s s' m k)) := by
+  unfold pkeNoiseQ dfrLinearForm; dsimp only
+  have hrt : (pkeCiphertextNoiseP P A s s' m).coeff k =
+      roundErrRtVal P (pkeNoiseRtIndex P A s s' m k) :=
+    compressToRTErr_eq_roundErrRtVal P _
+  rw [hrt]; congr 1
+  have hsum :
+      ∑ idx : Fin (kopisInnerTerms P),
+          roundErrRpVal P (pkeNoiseRpIndices P A s s' idx) * pkeNoiseSignSecret P s s' k idx =
+        ∑ t : Bool × Fin P.ℓ × Fin P.n,
+          roundErrRpVal P
+            ⟨((if t.1 then (matVecMul A s' t.2.1).coeff t.2.2
+               else (matVecMul (matTranspose A) s t.2.1).coeff t.2.2) + (P.h1 : ZMod P.q)).val %
+              2 ^ P.shiftQP, Nat.mod_lt _ (Nat.two_pow_pos P.shiftQP)⟩ *
+          (if t.1 then
+            if h : t.2.2.val ≤ k.val then centeredVal ((s t.2.1).coeff ⟨k.val - t.2.2.val, by omega⟩)
+            else -centeredVal ((s t.2.1).coeff ⟨P.n + k.val - t.2.2.val, by omega⟩)
+           else
+            if h : t.2.2.val ≤ k.val then -centeredVal ((s' t.2.1).coeff ⟨k.val - t.2.2.val, by omega⟩)
+            else centeredVal ((s' t.2.1).coeff ⟨P.n + k.val - t.2.2.val, by omega⟩)) :=
+    Fintype.sum_equiv (innerTermEquiv P) _ _ fun idx => by
+      simp [pkeNoiseRpIndices, pkeNoiseSignSecret]
+  rw [hsum, Fintype.sum_prod_type, Fintype.sum_bool]
+  simp only [↓reduceIte, Bool.false_eq_true, Fintype.sum_prod_type]
+  have hpos :
+      (∑ j : Fin P.ℓ, ∑ i : Fin P.n,
+          roundErrRpVal P ⟨((matVecMul A s' j).coeff i + (P.h1 : ZMod P.q)).val % 2 ^ P.shiftQP,
+            Nat.mod_lt _ (Nat.two_pow_pos P.shiftQP)⟩ *
+          (if h : i.val ≤ k.val then centeredVal ((s j).coeff ⟨k.val - i.val, by omega⟩)
+           else -centeredVal ((s j).coeff ⟨P.n + k.val - i.val, by omega⟩))) =
+        (vecDot (compressToR10ErrVec P (matVecMul A s')) (vecMap centeredVal s)).coeff k := by
+    simp only [vecDot, Poly.sum_coeff, Poly.mul_coeff, vecMap, compressToR10ErrVec, Poly.map_coeff]
+    refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun i _ => ?_
+    rw [← compressToRpErr_eq_roundErrRpVal P]
+    split_ifs <;> ring
+  have hneg :
+      (∑ j : Fin P.ℓ, ∑ i : Fin P.n,
+          roundErrRpVal P ⟨((matVecMul (matTranspose A) s j).coeff i + (P.h1 : ZMod P.q)).val %
+            2 ^ P.shiftQP, Nat.mod_lt _ (Nat.two_pow_pos P.shiftQP)⟩ *
+          (if h : i.val ≤ k.val then -centeredVal ((s' j).coeff ⟨k.val - i.val, by omega⟩)
+           else centeredVal ((s' j).coeff ⟨P.n + k.val - i.val, by omega⟩))) =
+        -(vecDot (compressToR10ErrVec P (matVecMul (matTranspose A) s)) (vecMap centeredVal s')).coeff k := by
+    simp only [vecDot, Poly.sum_coeff, Poly.mul_coeff, vecMap, compressToR10ErrVec, Poly.map_coeff,
+      ← Finset.sum_neg_distrib]
+    refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun i _ => ?_
+    rw [← compressToRpErr_eq_roundErrRpVal P]
+    split_ifs <;> ring
+  rw [hpos, hneg]
+  simp only [pkeInnerNoiseQ, sub_eq_add_neg, Poly.add_coeff, Poly.neg_coeff]
+
+/-- **Assumption (DFR marginal independence).** Isolates ONLY the distributional independence
+hypothesis comparing each coordinate's tail probability of `dfrLinearForm` on the exact
+`compressToR10` / `compressToRT` rounding residuals of `pkeNoiseQ` against the
+independent-uniform model `kopisCoeffNoiseQ`. The algebraic identity connecting
+`(pkeNoiseQ P A s s' m).coeff k` to `dfrLinearForm` is proved unconditionally in
+`pkeNoiseQ_coeff_eq_dfrLinearForm`. -/
+structure KopisDfrIndependenceAssumption (P : XiphosParams)
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ)
+    (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
+    (m : Poly2 P) : Prop where
+  /-- Marginal tail domination of the exact rounding-residual linear form by `kopisCoeffNoiseQ`. -/
+  hmarg : ∀ k : Fin P.n,
+    pmfProb ν (fun ω => kopisNoiseQExceeds P
+      (dfrLinearForm P
+        (fun idx => (roundErrRpVal P (pkeNoiseRpIndices P (matA ω) (secS ω) (secS' ω) idx),
+                     pkeNoiseSignSecret P (secS ω) (secS' ω) k idx))
+        (roundErrRtVal P (pkeNoiseRtIndex P (matA ω) (secS ω) (secS' ω) m k)))) ≤
+    pmfProb (kopisCoeffSamplePMF P) (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω))
+
 /-- **Exact link to `Xiphos.Kopis.PKE`:** avoiding `kopisNoiseQExceeds` yields exact decryption. -/
 theorem pkeDecrypt_eq_of_not_kopisNoiseQExceeds (P : XiphosParams)
     (A : MatR (ZMod P.q) P.n P.ℓ) (s s' : VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P)
@@ -791,6 +973,62 @@ theorem kopis1024_pke_decrypt_fail_prob_le_of_noise_model {Ω : Type*} [Fintype 
           (pkeEncryptFromNonce xiphos1024Params (pkeKeyGenFromSamples xiphos1024Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
       ((2 : ℝ≥0∞) ^ 159)⁻¹ :=
   kopis_pke_fail_of_single xiphos1024Params rfl kopis1024_single_coeff_dfr_error_bound.1 ν matA secS secS' m hmarg
+
+/-- **Generic PKE-to-DFR bridge via `pkeNoiseQ_coeff_eq_dfrLinearForm` and
+`KopisDfrIndependenceAssumption` (CF-12).** Rewrites each coefficient of `pkeNoiseQ` to the exact
+rounding-residual linear form `dfrLinearForm` before invoking `hInd.hmarg`. -/
+theorem kopis_pke_decrypt_fail_prob_le_of_independence (P : XiphosParams)
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ) (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
+    (m : Poly2 P)
+    (hInd : KopisDfrIndependenceAssumption P ν matA secS secS' m) :
+    ν.toOuterMeasure
+        {ω | pkeDecrypt P (secS ω)
+          (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      ENNReal.ofReal ((P.n : ℝ) *
+        pmfProb (kopisCoeffSamplePMF P) (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω))) :=
+  kopis_pke_decrypt_fail_prob_le_of_noise_model P ν matA secS secS' m fun k => by
+    have h := hInd.hmarg k
+    have heq : (fun ω => kopisNoiseQExceeds P ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff k)) =
+      (fun ω => kopisNoiseQExceeds P
+        (dfrLinearForm P
+          (fun idx => (roundErrRpVal P (pkeNoiseRpIndices P (matA ω) (secS ω) (secS' ω) idx),
+                       pkeNoiseSignSecret P (secS ω) (secS' ω) k idx))
+          (roundErrRtVal P (pkeNoiseRtIndex P (matA ω) (secS ω) (secS' ω) m k)))) :=
+      funext fun ω => congrArg (kopisNoiseQExceeds P) (pkeNoiseQ_coeff_eq_dfrLinearForm P (matA ω) (secS ω) (secS' ω) m k)
+    simpa only [heq] using h
+
+/-- **Kopis-768 PKE decryption-failure bridge (`≤ 2 ^ (-131)`) via `KopisDfrIndependenceAssumption`.** -/
+theorem kopis768_pke_decrypt_fail_prob_le_of_independence {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (secS secS' : Ω → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (m : Poly2 xiphos768Params)
+    (hInd : KopisDfrIndependenceAssumption xiphos768Params ν matA secS secS' m) :
+    ν.toOuterMeasure
+        {ω | pkeDecrypt xiphos768Params (secS ω)
+          (pkeEncryptFromNonce xiphos768Params (pkeKeyGenFromSamples xiphos768Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      ((2 : ℝ≥0∞) ^ 131)⁻¹ :=
+  (kopis_pke_decrypt_fail_prob_le_of_independence xiphos768Params ν matA secS secS' m hInd).trans <|
+    (ENNReal.ofReal_le_ofReal (show (xiphos768Params.n : ℝ) *
+        pmfProb (kopisCoeffSamplePMF xiphos768Params)
+          (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω)) ≤
+        (2 ^ 131 : ℝ)⁻¹ from kopis768_cbd_dfr_error_bound.{0}.1)).trans_eq (ofReal_inv_two_pow 131)
+
+/-- **Kopis-1024 PKE decryption-failure bridge (`≤ 2 ^ (-159)`) via `KopisDfrIndependenceAssumption`.** -/
+theorem kopis1024_pke_decrypt_fail_prob_le_of_independence {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (secS secS' : Ω → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (m : Poly2 xiphos1024Params)
+    (hInd : KopisDfrIndependenceAssumption xiphos1024Params ν matA secS secS' m) :
+    ν.toOuterMeasure
+        {ω | pkeDecrypt xiphos1024Params (secS ω)
+          (pkeEncryptFromNonce xiphos1024Params (pkeKeyGenFromSamples xiphos1024Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      ((2 : ℝ≥0∞) ^ 159)⁻¹ :=
+  (kopis_pke_decrypt_fail_prob_le_of_independence xiphos1024Params ν matA secS secS' m hInd).trans <|
+    (ENNReal.ofReal_le_ofReal (show (xiphos1024Params.n : ℝ) *
+        pmfProb (kopisCoeffSamplePMF xiphos1024Params)
+          (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω)) ≤
+        (2 ^ 159 : ℝ)⁻¹ from kopis1024_cbd_dfr_error_bound.{0}.1)).trans_eq (ofReal_inv_two_pow 159)
 
 private theorem ennreal_chernoff_rom_sum_le {qH num dfrExp outExp : ℕ}
     (hdfr : 2 * qH * 2 ^ (outExp + 1) ≤ 2 ^ dfrExp) (hrom : num * 2 ^ (outExp + 1) ≤ 2 ^ 256) :

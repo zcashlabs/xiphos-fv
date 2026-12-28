@@ -61,9 +61,15 @@ structure TrialPhase1State (P : XiphosPrimitives) (KeyId CtId : Type) where
   /-- Provisional shared secret `H_ss(randomness, cth)`. -/ provisionalKey : P.K
   /-- Fallback matrix seed `H_fb(z, cth)`. -/ dummyMatSeed : P.Seed
 
-/-- Closure result tagged with the `TrialId` whose provisional key produced it. -/
-structure TaggedClosureResult (KeyId CtId D T : Type) where
-  /-- Trial identity that produced `result`. -/ trialId : TrialId KeyId CtId
+/-- Explicit `(trialId, invId)` completion identity binding a closure result to both its
+Phase-1 trial `(keyId, ctId)` and its specific closure invocation `invId`. -/
+abbrev CompletionId (KeyId CtId InvId : Type) : Type := TrialId KeyId CtId × InvId
+
+/-- Closure result tagged with the `CompletionId` `(trialId, invId)` whose invocation produced
+it. -/
+structure TaggedClosureResult (KeyId CtId InvId D T : Type) where
+  /-- Completion identity `(trialId, invId)` that produced `result`. -/
+  completionId : CompletionId KeyId CtId InvId
   /-- Enclosing closure outcome. -/ result : ClosureResult D T
 
 /-- Phase 1: computes `TrialPhase1State` from `ExpandedSk` and `PreparedCt`. -/
@@ -93,12 +99,14 @@ def batchPhase2 (P : XiphosPrimitives) {KeyId CtId T : Type}
     (st : TrialPhase1State P KeyId CtId) (inner : ClosureResult P.D T) : Option T :=
   (batchPhase2Trace P st inner).output
 
-/-- Identity-checked Phase 2: routes any mismatched `TrialId` through `.err`. -/
-def batchPhase2Checked (P : XiphosPrimitives) {KeyId CtId T : Type}
-    [DecidableEq KeyId] [DecidableEq CtId]
-    (st : TrialPhase1State P KeyId CtId) (tagged : TaggedClosureResult KeyId CtId P.D T) :
+/-- Identity-checked Phase 2: routes any mismatched `CompletionId` `(trialId, invId)` through
+`.err`, preventing both cross-trial mispairing and same-trial cross-invocation substitution. -/
+def batchPhase2Checked (P : XiphosPrimitives) {KeyId CtId InvId T : Type}
+    [DecidableEq KeyId] [DecidableEq CtId] [DecidableEq InvId]
+    (st : TrialPhase1State P KeyId CtId) (invId : InvId)
+    (tagged : TaggedClosureResult KeyId CtId InvId P.D T) :
     Option T :=
-  batchPhase2 P st (if tagged.trialId = st.trialId then tagged.result else .err)
+  batchPhase2 P st (if tagged.completionId = (st.trialId, invId) then tagged.result else .err)
 
 /-- Full batched decapsulation schedule sharing all three reuse boundaries. -/
 def batchDecap (P : XiphosPrimitives) (prep : BatchPkePrep P)
@@ -180,14 +188,33 @@ theorem batch_shared_phase1_independence {KeyId CtId T : Type} (tid : TrialId Ke
     (batchPhase2Trace_eq_xiphosDecapTrace P prep tid sk ct c₂)).trans h_c2_reject
   exact ⟨h2, fun _ _ => h2⟩
 
-/-- **Identity-checked Phase 2 rejects mispaired trials.** Mismatched `TrialId` always yields
-`none`. -/
-theorem batch_checked_rejects_mispaired_trial {KeyId CtId T : Type}
-    [DecidableEq KeyId] [DecidableEq CtId]
-    (st : TrialPhase1State P KeyId CtId) (tagged : TaggedClosureResult KeyId CtId P.D T)
-    (h_ne : tagged.trialId ≠ st.trialId) :
-    batchPhase2Checked P st tagged = none := by
+/-- **Identity-checked Phase 2 rejects mispaired completions.** Any mismatched
+`(trialId, invId)` always yields `none`. -/
+theorem batch_checked_rejects_mispaired_trial {KeyId CtId InvId T : Type}
+    [DecidableEq KeyId] [DecidableEq CtId] [DecidableEq InvId]
+    (st : TrialPhase1State P KeyId CtId) (invId : InvId)
+    (tagged : TaggedClosureResult KeyId CtId InvId P.D T)
+    (h_ne : tagged.completionId ≠ (st.trialId, invId)) :
+    batchPhase2Checked P st invId tagged = none := by
   simp [batchPhase2Checked, batchPhase2, batchPhase2Trace, h_ne]
+
+/-- **Identity-checked Phase 2 rejects cross-invocation substitution.** Two closure invocations
+sharing the same `(keyId, ctId)` trial identity cannot substitute results when `inv₁ ≠ inv₂`. -/
+theorem batch_checked_rejects_wrong_invocation {KeyId CtId InvId T : Type}
+    [DecidableEq KeyId] [DecidableEq CtId] [DecidableEq InvId]
+    (st : TrialPhase1State P KeyId CtId) (inv₁ inv₂ : InvId) (res : ClosureResult P.D T)
+    (h_ne : inv₁ ≠ inv₂) :
+    batchPhase2Checked P st inv₂ { completionId := (st.trialId, inv₁), result := res } = none :=
+  batch_checked_rejects_mispaired_trial P st inv₂ _ fun h => h_ne (congrArg Prod.snd h)
+
+/-- When `tagged.completionId` matches `(st.trialId, invId)`, `batchPhase2Checked` agrees with
+`batchPhase2`. -/
+theorem batch_checked_matched_eq_batchPhase2 {KeyId CtId InvId T : Type}
+    [DecidableEq KeyId] [DecidableEq CtId] [DecidableEq InvId]
+    (st : TrialPhase1State P KeyId CtId) (invId : InvId) (res : ClosureResult P.D T) :
+    batchPhase2Checked P st invId { completionId := (st.trialId, invId), result := res } =
+      batchPhase2 P st res := by
+  simp [batchPhase2Checked]
 
 /-- Self-contained single trial `(sk, ct, decrypt)` in an indexed batch. -/
 structure BatchTrial (T : Type) where
@@ -214,15 +241,15 @@ theorem runTrialBag_eq_scalar {I T : Type} (trials : I → BatchTrial P T) (i : 
       (trials i).decrypt)
 
 /-- **Cross-trial isolation.** Changes to other trials leave trial `j` unchanged, checked Phase 2
-rejects any result from `i ≠ j`, and even unchecked mispairing still enforces trial `j`'s own
-FO re-encryption check. -/
-theorem batch_cross_trial_isolation {I T : Type} [DecidableEq I]
+rejects any result from `i ≠ j` (regardless of `InvId`), and even unchecked mispairing still
+enforces trial `j`'s own FO re-encryption check. -/
+theorem batch_cross_trial_isolation {I InvId T : Type} [DecidableEq I] [DecidableEq InvId]
     (trials₁ trials₂ : I → BatchTrial P T) (i j : I)
     (h_same_j : trials₁ j = trials₂ j) (h_ne : i ≠ j) :
     runTrialBag P prep trials₁ j = runTrialBag P prep trials₂ j ∧
-    (∀ res : ClosureResult P.D T,
-      batchPhase2Checked P (runTrialBagPhase1 P prep trials₁ j)
-        { trialId := ⟨i, i⟩, result := res } = none) ∧
+    (∀ (inv₁ inv₂ : InvId) (res : ClosureResult P.D T),
+      batchPhase2Checked P (runTrialBagPhase1 P prep trials₁ j) inv₂
+        { completionId := (⟨i, i⟩, inv₁), result := res } = none) ∧
     (∀ v : T,
       let st_i := runTrialBagPhase1 P prep trials₁ i
       let st_j := runTrialBagPhase1 P prep trials₁ j
@@ -233,7 +260,8 @@ theorem batch_cross_trial_isolation {I T : Type} [DecidableEq I]
             (XiphosEncap P (XiphosPkeDecrypt P (trials₁ j).sk (trials₁ j).ct)
               (XiphosSkToPk P (trials₁ j).sk d)).ct) :=
   ⟨by rw [runTrialBag_eq_scalar, runTrialBag_eq_scalar, h_same_j],
-   fun res => batch_checked_rejects_mispaired_trial P _ _ (fun h => h_ne (congrArg TrialId.keyId h)),
+   fun _ inv₂ res => batch_checked_rejects_mispaired_trial P _ inv₂ _
+     (fun h => h_ne (congrArg (fun c => c.1.keyId) h)),
    fun v => by dsimp only [runTrialBagPhase1]; rw [batchPhase1_provisionalKey, batchPhase2_eq_some_iff]⟩
 
 end ScalarAndIsolation

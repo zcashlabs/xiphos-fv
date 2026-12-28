@@ -362,6 +362,82 @@ noncomputable def aeadIndCpaAdvantage {Key State Plaintext Ciphertext : Type*} [
     (A : AeadIndCpaAdversary State Plaintext Ciphertext) : ℝ≥0∞ :=
   pmfDist (aeadIndCpaGame scheme A false) (aeadIndCpaGame scheme A true)
 
+/-! ## XOF/sampler pseudorandomness distinguishing advantages -/
+
+/-- Advantage of distinguisher `D` in separating a seeded sampler `(uniform Seed).map gen` from
+a target distribution `targetDist` (used for `GenSecret` vs `cbdSecretPMF`). -/
+noncomputable def samplerDistAdvantage {Seed Out : Type*} [Fintype Seed] [Nonempty Seed]
+    (gen : Seed → Out) (targetDist : PMF Out) (D : Out → PMF Bool) : ℝ≥0∞ :=
+  pmfDist (((uniform Seed).map gen).bind D) (targetDist.bind D)
+
+/-- Advantage of distinguisher `D` in separating `M` matrices expanded from independent uniform
+seeds via `genMat` from `M` independent uniform matrices in `Matrix`. -/
+noncomputable def genMatDistAdvantage {Seed Matrix : Type*} [Fintype Seed] [Nonempty Seed]
+    [Fintype Matrix] [Nonempty Matrix] (M : ℕ) (genMat : Seed → Matrix)
+    (D : (Fin M → Matrix) → PMF Bool) : ℝ≥0∞ :=
+  pmfDist (((uniform (Fin M → Seed)).map fun r j => genMat (r j)).bind D)
+    ((uniform (Fin M → Matrix)).bind D)
+
+/-- Lift a matrix-indexed `MLWRConfig` to a seed-indexed `MLWRConfig` via a deterministic XOF
+matrix expander `genMat : Seed → Matrix` (matching Kopis's wire format `pk_d = (b_d, rho_d)` with
+zero `invGenMat` or `genMat_injective` assumption). -/
+def MLWRConfig.ofSeeded {Secret Seed Matrix Sample : Type*}
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : Seed → Matrix) :
+    MLWRConfig Secret Seed Sample where
+  secretDist := cfg.secretDist
+  roundProd := fun rho s => cfg.roundProd (genMat rho) s
+
+/-- **Seeded-to-matrix MLWR reduction.** Any distinguisher that inspects each seed `rho_j` only
+through its expanded matrix `genMat (rho_j)` reduces seeded `M`-block MLWR (`MLWRConfig.ofSeeded`)
+to matrix-uniform `M`-block MLWR plus two `genMatDistAdvantage` terms. -/
+theorem mlwrAdvantage_ofSeeded_le {Secret Seed Matrix Sample : Type*}
+    [Fintype Seed] [Nonempty Seed] [Fintype Matrix] [Nonempty Matrix]
+    [Fintype Sample] [Nonempty Sample]
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : Seed → Matrix) (M : ℕ)
+    (D : MLWRDistinguisher Matrix Sample M) :
+    let Dseed : MLWRDistinguisher Seed Sample M :=
+      ⟨fun inst => D.run (fun j => genMat (inst.1 j), inst.2)⟩
+    mlwrAdvantage (cfg.ofSeeded genMat) M Dseed ≤
+      mlwrAdvantage cfg M D +
+      genMatDistAdvantage M genMat (fun A => cfg.secretDist.bind fun s =>
+        D.run (A, fun j => cfg.roundProd (A j) s)) +
+      genMatDistAdvantage M genMat (fun A => (uniform (Fin M → Sample)).bind fun u =>
+        D.run (A, u)) := by
+  intro Dseed
+  have hR : (mlwrRealDist (cfg.ofSeeded genMat) M).bind Dseed.run =
+      ((uniform (Fin M → Seed)).map fun r j => genMat (r j)).bind fun A =>
+        cfg.secretDist.bind fun s => D.run (A, fun j => cfg.roundProd (A j) s) := by
+    simp only [mlwrRealDist, MLWRConfig.ofSeeded, Dseed, PMF.bind_bind, PMF.bind_map,
+      Function.comp_def]
+    exact PMF.bind_comm _ _ _
+  have hR' : (mlwrRealDist cfg M).bind D.run =
+      (uniform (Fin M → Matrix)).bind fun A =>
+        cfg.secretDist.bind fun s => D.run (A, fun j => cfg.roundProd (A j) s) := by
+    simp only [mlwrRealDist, PMF.bind_bind, PMF.bind_map, Function.comp_def]
+    exact PMF.bind_comm _ _ _
+  have hU : (mlwrUniformDist Seed Sample M).bind Dseed.run =
+      ((uniform (Fin M → Seed)).map fun r j => genMat (r j)).bind fun A =>
+        (uniform (Fin M → Sample)).bind fun u => D.run (A, u) := by
+    simp only [mlwrUniformDist, Dseed, PMF.bind_bind, PMF.bind_map, Function.comp_def]
+  have hU' : (mlwrUniformDist Matrix Sample M).bind D.run =
+      (uniform (Fin M → Matrix)).bind fun A =>
+        (uniform (Fin M → Sample)).bind fun u => D.run (A, u) := by
+    simp only [mlwrUniformDist, PMF.bind_bind, PMF.bind_map, Function.comp_def]
+  unfold mlwrAdvantage genMatDistAdvantage
+  rw [hR, hR', hU, hU']
+  set rS := ((uniform (Fin M → Seed)).map fun r j => genMat (r j)).bind fun A =>
+    cfg.secretDist.bind fun s => D.run (A, fun j => cfg.roundProd (A j) s)
+  set rM := (uniform (Fin M → Matrix)).bind fun A =>
+    cfg.secretDist.bind fun s => D.run (A, fun j => cfg.roundProd (A j) s)
+  set uM := (uniform (Fin M → Matrix)).bind fun A =>
+    (uniform (Fin M → Sample)).bind fun u => D.run (A, u)
+  set uS := ((uniform (Fin M → Seed)).map fun r j => genMat (r j)).bind fun A =>
+    (uniform (Fin M → Sample)).bind fun u => D.run (A, u)
+  calc pmfDist rS uS
+      ≤ pmfDist rS rM + pmfDist rM uS := pmfDist_triangle rS rM uS
+    _ ≤ pmfDist rS rM + (pmfDist rM uM + pmfDist uM uS) := by gcongr; exact pmfDist_triangle rM uM uS
+    _ = pmfDist rM uM + pmfDist rS rM + pmfDist uS uM := by rw [pmfDist_symm uM uS]; ac_rfl
+
 /-! ## M-Key OW-CPA and one-shot tight MLWR reduction -/
 
 /-- Abstract Kopis/Xiphos-style MLWR PKE over `M` diversified public keys sharing one secret.
@@ -380,6 +456,20 @@ structure MKeyPkeScheme (Secret EncSecret Matrix Sample CtU CtMask CtTag Msg : T
   maskMsg : CtMask → Msg → CtTag
   /-- For every message `m`, `maskMsg · m` is a bijection so a uniform mask hides `m`. -/
   maskMsg_bijective : ∀ m : Msg, Function.Bijective (fun w => maskMsg w m)
+
+/-- **Seeded `MKeyPkeScheme` lifting.** Lift a matrix-indexed `MKeyPkeScheme` to a seed-indexed
+`MKeyPkeScheme` via `genMat : Seed → Matrix`, keeping `encSecretDist` unchanged (so `genSecret`
+is charged explicitly via `samplerDistAdvantage`). -/
+def MKeyPkeScheme.ofSeeded {Secret EncSecret Seed Matrix Sample CtU CtMask CtTag Msg : Type*}
+    (pke : MKeyPkeScheme Secret EncSecret Matrix Sample CtU CtMask CtTag Msg)
+    (genMat : Seed → Matrix) :
+    MKeyPkeScheme Secret EncSecret Seed Sample CtU CtMask CtTag Msg where
+  keyCfg := pke.keyCfg.ofSeeded genMat
+  encSecretDist := pke.encSecretDist
+  encU rho s' := pke.encU (genMat rho) s'
+  encMask := pke.encMask
+  maskMsg := pke.maskMsg
+  maskMsg_bijective := pke.maskMsg_bijective
 
 /-- Single-secret (`1`-block) Decision-MLWR configuration for PKE encryption randomness `s'`:
 the public input is the pair `(A, b)` and the rounded output is `(encU A s', encMask b s')`. -/

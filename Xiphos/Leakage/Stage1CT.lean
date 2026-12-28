@@ -13,10 +13,14 @@ public import Xiphos.U12
 /-!
 # Constant-time instrumentation of Xiphos + Berik U-12 Stage 1
 
-Instruments Stage-1 Xiphos + Berik U-12 decapsulation (`DeferredOrderStage1`) in the `CTComp`
-monad, proves non-interference (`stage1_u12_isCT`), instantiates every step concretely over Kopis
-`R_10`/`R_13` arithmetic and byte codecs (`kopis768_stage1_u12_isCT`, `kopis1024_stage1_u12_isCT`),
-and contrasts branchless `symDecryptSelect` against branching AEAD (`branching_aead_not_isCT`).
+Instruments Stage-1 Xiphos + Berik U-12 decapsulation (`DeferredOrderStage1`) in the shallow
+`CTComp` trace model, proves non-interference (`stage1_u12_isCT`), and instantiates arithmetic and
+ciphertext equality concretely over Kopis `R_10`/`R_13` rings (`kopis768_stage1_u12_isCT`,
+`kopis1024_stage1_u12_isCT`). Every `fixedLoop` in `polyMapCT`, `polyMulCT`, `vecDotCT`,
+`matVecMulCT`, `compressToR10CT`, `compressToRTCT`, `decodeMsgPolyCT`, and `ctEqBytes` computes
+and returns its accumulator; leaf primitives (`SHAKE256`, `BLAKE2b`, `ChaCha20-Poly1305`,
+`genMat`/`genSecret`, and bit-packers) are modeled explicitly as trusted constant-time contracts
+via `trustedFixedCostOp` and `emitPure` (see `Xiphos.Leakage.ConstantTime` for scope).
 -/
 
 namespace Xiphos.Leakage
@@ -217,6 +221,8 @@ structure Stage1CTOps (P : XiphosPrimitives) (L : NoteLayer P) (Epk : Type) wher
   /-- Instrumented `H_pk`. -/ hPkCT : Stage1Pub P L Epk → P.Pk → CTComp P.PkHash
   /-- Instrumented `H_fo`. -/ hFoCT : Stage1Pub P L Epk → P.Msg → P.PkHash → CTComp (FoOutput P.FoHead P.PkeRand)
   /-- Instrumented Kopis `PkeEncrypt`. -/ pkeEncryptCT : Stage1Pub P L Epk → P.PkeRand → P.Pk → P.Msg → CTComp P.Ct
+  /-- Instrumented ciphertext equality check (backed by `ctEqBytes` in `kopisStage1CTOps`). -/
+  ctEqCt : Stage1Pub P L Epk → P.Ct → P.Ct → CTComp Bool
   /-- Value agreement for `expandSkCT`. -/ expandSkCT_val : ∀ pub sk, (expandSkCT pub sk).1 = P.expandSk sk
   /-- Value agreement for `pkeDecryptCT`. -/ pkeDecryptCT_val : ∀ pub s ct, (pkeDecryptCT pub s ct).1 = P.pkeDecrypt s ct
   /-- Value agreement for `hCtCT`. -/ hCtCT_val : ∀ pub ct, (hCtCT pub ct).1 = P.H_ct ct
@@ -230,6 +236,7 @@ structure Stage1CTOps (P : XiphosPrimitives) (L : NoteLayer P) (Epk : Type) wher
   /-- Value agreement for `hPkCT`. -/ hPkCT_val : ∀ pub pk, (hPkCT pub pk).1 = P.H_pk pk
   /-- Value agreement for `hFoCT`. -/ hFoCT_val : ∀ pub m pkh, (hFoCT pub m pkh).1 = P.H_fo m pkh
   /-- Value agreement for `pkeEncryptCT`. -/ pkeEncryptCT_val : ∀ pub r pk m, (pkeEncryptCT pub r pk m).1 = P.pkeEncrypt r pk m
+  /-- Value agreement for `ctEqCt`. -/ ctEqCt_val : ∀ pub c₁ c₂, (ctEqCt pub c₁ c₂).1 = @decide (c₁ = c₂) (P.decEqCt c₁ c₂)
   /-- Trace invariance for `expandSkCT`. -/ expandSkCT_ct : ∀ pub sk₁ sk₂, (expandSkCT pub sk₁).2 = (expandSkCT pub sk₂).2
   /-- Trace invariance for `pkeDecryptCT`. -/ pkeDecryptCT_ct : ∀ pub s₁ s₂ ct, (pkeDecryptCT pub s₁ ct).2 = (pkeDecryptCT pub s₂ ct).2
   /-- Trace invariance for `hSsCT`. -/ hSsCT_ct : ∀ pub m₁ m₂ cth₁ cth₂, (hSsCT pub m₁ cth₁).2 = (hSsCT pub m₂ cth₂).2
@@ -244,6 +251,8 @@ structure Stage1CTOps (P : XiphosPrimitives) (L : NoteLayer P) (Epk : Type) wher
   /-- Trace invariance for `hFoCT`. -/ hFoCT_ct : ∀ pub m₁ m₂ pkh₁ pkh₂, (hFoCT pub m₁ pkh₁).2 = (hFoCT pub m₂ pkh₂).2
   /-- Trace invariance for `pkeEncryptCT`. -/ pkeEncryptCT_ct : ∀ pub r₁ r₂ pk₁ pk₂ m₁ m₂,
     (pkeEncryptCT pub r₁ pk₁ m₁).2 = (pkeEncryptCT pub r₂ pk₂ m₂).2
+  /-- Trace invariance for `ctEqCt`. -/ ctEqCt_ct : ∀ pub c₁ c₁' c₂ c₂',
+    (ctEqCt pub c₁ c₂).2 = (ctEqCt pub c₁' c₂').2
 
 section AbstractStage1
 variable {P : XiphosPrimitives} {L : NoteLayer P} {Epk : Type} (ops : Stage1CTOps P L Epk)
@@ -262,7 +271,7 @@ def stage1U12CoreCT (pub : Stage1Pub P L Epk) (sec : Stage1CoreSec P L) :
   CTComp.bind (ops.hPkCT pub pkD) fun pkhD =>
   CTComp.bind (ops.hFoCT pub sec.m pkhD) fun fo =>
   CTComp.bind (ops.pkeEncryptCT pub fo.pkeRand pkD sec.m) fun cprime =>
-  CTComp.bind (@ctEq P.Ct P.decEqCt pub.ct cprime) fun matchCt =>
+  CTComp.bind (ops.ctEqCt pub pub.ct cprime) fun matchCt =>
   CTComp.bind (ctAndCT sec.innerOk matchCt) fun accept =>
     ctSelect accept (.okStage1 ptOrZero) .botStage1
 
@@ -286,27 +295,28 @@ def stage1U12CT (pub : Stage1Pub P L Epk) (sec : Stage1Sec P) :
   CTComp.bind (ops.hPkCT pub pkD) fun pkhD =>
   CTComp.bind (ops.hFoCT pub m pkhD) fun fo =>
   CTComp.bind (ops.pkeEncryptCT pub fo.pkeRand pkD m) fun cprime =>
-  CTComp.bind (@ctEq P.Ct P.decEqCt pub.ct cprime) fun matchCt =>
+  CTComp.bind (ops.ctEqCt pub pub.ct cprime) fun matchCt =>
   CTComp.bind (ctAndCT innerOpt.isSome matchCt) fun accept =>
     ctSelect accept (.okStage1 ptOrZero) .botStage1
 
 /-- **Stage-1 core constant-time non-interference.** -/
 theorem stage1_u12_core_isCT : IsCT (stage1U12CoreCT ops) := fun pub sec₁ sec₂ => by
-  simp only [stage1U12CoreCT, CTComp.bind_snd, ctSelect_snd, ctEq_snd, ctAndCT_snd,
+  simp only [stage1U12CoreCT, CTComp.bind_snd, ctSelect_snd, ctAndCT_snd,
     List.nil_append, List.append_nil]
   rw [ops.hFbCT_ct pub sec₁.z sec₂.z _ _, ops.extractDivCT_ct pub _ _, ops.hDivCT_ct pub _ _ _ _,
     ops.derivePkFromRhoCT_ct pub sec₁.s sec₂.s _ _, ops.hPkCT_ct pub _ _,
-    ops.hFoCT_ct pub sec₁.m sec₂.m _ _, ops.pkeEncryptCT_ct pub _ _ _ _ sec₁.m sec₂.m]
+    ops.hFoCT_ct pub sec₁.m sec₂.m _ _, ops.pkeEncryptCT_ct pub _ _ _ _ sec₁.m sec₂.m,
+    ops.ctEqCt_ct pub pub.ct pub.ct _ _]
 
 /-- **Stage-1 Xiphos + Berik U-12 constant-time non-interference (`stage1_u12_isCT`).** -/
 theorem stage1_u12_isCT : IsCT (stage1U12CT ops) := fun pub sec₁ sec₂ => by
-  simp only [stage1U12CT, CTComp.bind_snd, ctSelect_snd, ctEq_snd, ctAndCT_snd,
+  simp only [stage1U12CT, CTComp.bind_snd, ctSelect_snd, ctAndCT_snd,
     List.nil_append, List.append_nil]
   rw [ops.expandSkCT_ct pub sec₁.sk sec₂.sk, ops.pkeDecryptCT_ct pub _ _ pub.ct,
     ops.hSsCT_ct pub _ _ _ _, ops.hFbCT_ct pub _ _ _ _, ops.kdfCT_ct pub _ _,
     ops.symDecryptCT_ct pub _ _ pub.encCt, ops.extractDivCT_ct pub _ _, ops.hDivCT_ct pub _ _ _ _,
     ops.derivePkFromRhoCT_ct pub _ _ _ _, ops.hPkCT_ct pub _ _, ops.hFoCT_ct pub _ _ _ _,
-    ops.pkeEncryptCT_ct pub _ _ _ _ _ _]
+    ops.pkeEncryptCT_ct pub _ _ _ _ _ _, ops.ctEqCt_ct pub pub.ct pub.ct _ _]
 
 /-- Stage-1 trace equals `publicTrace (stage1U12CT ops) defaultSec pub` for every secret key. -/
 theorem stage1U12CT_trace_eq_publicTrace (defaultSec : Stage1Sec P)
@@ -317,10 +327,11 @@ theorem stage1U12CT_trace_eq_publicTrace (defaultSec : Stage1Sec P)
 /-- **Exact functional equivalence.** `(stage1U12CT ops pub sec).1` equals `DeferredOrderStage1`. -/
 theorem stage1U12CT_val_eq (pub : Stage1Pub P L Epk) (sec : Stage1Sec P) :
     (stage1U12CT ops pub sec).1 = DeferredOrderStage1 P L sec.sk pub.ct pub.encCt := by
-  simp only [stage1U12CT, CTComp.bind_fst, ctSelect_fst, ctEq_fst, ctAndCT_fst,
+  simp only [stage1U12CT, CTComp.bind_fst, ctSelect_fst, ctAndCT_fst,
     ops.expandSkCT_val, ops.pkeDecryptCT_val, ops.hCtCT_val, ops.hSsCT_val, ops.hFbCT_val,
     ops.kdfCT_val, ops.symDecryptCT_val, ops.extractDivCT_val, ops.hDivCT_val,
-    ops.derivePkFromRhoCT_val, ops.hPkCT_val, ops.hFoCT_val, ops.pkeEncryptCT_val]
+    ops.derivePkFromRhoCT_val, ops.hPkCT_val, ops.hFoCT_val, ops.pkeEncryptCT_val,
+    ops.ctEqCt_val]
   let : DecidableEq P.Ct := P.decEqCt
   have hprov : L.aeadDecrypt (L.kdf (XiphosProvisionalKey P sec.sk pub.ct)) pub.encCt =
       L.aeadDecrypt (L.kdf (P.H_ss (P.pkeDecrypt (P.expandSk sec.sk).s pub.ct)
@@ -372,20 +383,55 @@ private theorem fixedLoopVal_sum_eq_univ {R : Type} [AddCommMonoid R] (n : Nat)
     fixedLoopValAux n (0 : R) (fun i acc => acc + f i) n (Nat.le_refl n) = ∑ i : Fin n, f i := by
   rw [fixedLoopValAux_sum_eq_finset]; congr 1; ext i; simp
 
-/-- Constant-time polynomial coefficient map via `fixedLoop`. -/
-def polyMapCT {R S : Type} {n : Nat} (φ : R → S) (f : Poly R n) : CTComp (Poly S n) :=
-  CTComp.bind (fixedLoop n (fun _ => none) fun i acc =>
-    CTComp.pure (Function.update acc i (some (φ (f.coeff i))))) fun _ => CTComp.pure (f.map φ)
+private theorem fixedLoopValAux_update_fn {α : Type} {n : Nat} (init : α) (g : Fin n → α) :
+    ∀ (k : Nat) (hk : k ≤ n) (j : Fin n),
+      fixedLoopValAux n (fun _ => init) (fun i acc => Function.update acc i (g i)) k hk j =
+      if j.val < k then g j else init
+  | 0, _, _ => by simp [fixedLoopValAux]
+  | k + 1, hk, j => by
+    simp only [fixedLoopValAux]
+    by_cases hjk : j = ⟨k, hk⟩
+    · subst hjk; simp
+    · have : j.val ≠ k := fun e => hjk (Fin.ext e)
+      rw [Function.update_of_ne hjk, fixedLoopValAux_update_fn init g k (Nat.le_of_succ_le hk) j]
+      by_cases hlt : j.val < k
+      · simp [hlt, Nat.lt_succ_of_lt hlt]
+      · simp [hlt, show ¬ j.val < k + 1 by omega]
+
+private theorem fixedLoopValAux_polyUpdate {S : Type} [Zero S] {n : Nat} (g : Fin n → S) :
+    ∀ (k : Nat) (hk : k ≤ n) (j : Fin n),
+      (fixedLoopValAux n (0 : Poly S n)
+        (fun i acc => ⟨Function.update acc.coeff i (g i)⟩) k hk).coeff j =
+      if j.val < k then g j else 0
+  | 0, _, _ => by simp [fixedLoopValAux]
+  | k + 1, hk, j => by
+    simp only [fixedLoopValAux]
+    by_cases hjk : j = ⟨k, hk⟩
+    · subst hjk; simp
+    · have : j.val ≠ k := fun e => hjk (Fin.ext e)
+      rw [Function.update_of_ne hjk, fixedLoopValAux_polyUpdate g k (Nat.le_of_succ_le hk) j]
+      by_cases hlt : j.val < k
+      · simp [hlt, Nat.lt_succ_of_lt hlt]
+      · simp [hlt, show ¬ j.val < k + 1 by omega]
+
+/-- Constant-time polynomial coefficient map returning its `fixedLoop` accumulator directly. -/
+def polyMapCT {R S : Type} [Zero S] {n : Nat} (φ : R → S) (f : Poly R n) : CTComp (Poly S n) :=
+  fixedLoop n (0 : Poly S n) fun i acc =>
+    CTComp.pure ⟨Function.update acc.coeff i (φ (f.coeff i))⟩
 
 /-- Trace of `polyMapCT` depends solely on the public degree `n`. -/
-theorem polyMapCT_snd {R S : Type} {n : Nat} (φ : R → S) (f : Poly R n) :
-    (polyMapCT φ f).2 = fixedLoopTraceAux n (fun _ => []) n (Nat.le_refl n) := by
-  simp only [polyMapCT, CTComp.bind_snd, CTComp.pure_snd, List.append_nil]
-  exact fixedLoopAux_snd_eq n _ _ (fun _ => []) (fun _ _ => rfl) n (Nat.le_refl n)
+theorem polyMapCT_snd {R S : Type} [Zero S] {n : Nat} (φ : R → S) (f : Poly R n) :
+    (polyMapCT φ f).2 = fixedLoopTraceAux n (fun _ => []) n (Nat.le_refl n) :=
+  fixedLoopAux_snd_eq n _ _ (fun _ => []) (fun _ _ => rfl) n (Nat.le_refl n)
 
-/-- Value of `polyMapCT` equals `Poly.map φ f`. -/
-theorem polyMapCT_fst {R S : Type} {n : Nat} (φ : R → S) (f : Poly R n) :
-    (polyMapCT φ f).1 = f.map φ := rfl
+/-- Value of the `fixedLoop` accumulator returned by `polyMapCT` equals `Poly.map φ f`. -/
+theorem polyMapCT_fst {R S : Type} [Zero S] {n : Nat} (φ : R → S) (f : Poly R n) :
+    (polyMapCT φ f).1 = f.map φ := by
+  rw [polyMapCT, fixedLoop_fst]
+  simp only [CTComp.pure_fst]
+  ext j
+  rw [fixedLoopValAux_polyUpdate (fun i => φ (f.coeff i)) n (Nat.le_refl n) j]
+  simp [j.isLt]
 
 section RingCT
 variable {R : Type} [CommRing R] {n ℓ : Nat}
@@ -401,11 +447,12 @@ def polyMulCoeffCT (f g : Poly R n) (k : Fin n) : CTComp R :=
   fixedLoop n (0 : R) fun i acc =>
     CTComp.bind (negacyclicTermCT f g k i) fun term => CTComp.pure (acc + term)
 
-/-- Constant-time negacyclic polynomial multiplication in `R[X] / (X^n + 1)`. -/
+/-- Constant-time negacyclic polynomial multiplication in `R[X] / (X^n + 1)`, returning the
+`fixedLoop` accumulator directly. -/
 def polyMulCT (f g : Poly R n) : CTComp (Poly R n) :=
-  CTComp.bind (fixedLoop n (0 : Poly R n) fun k acc =>
+  fixedLoop n (0 : Poly R n) fun k acc =>
     CTComp.bind (polyMulCoeffCT f g k) fun ck =>
-      CTComp.pure ⟨Function.update acc.coeff k ck⟩) fun _ => CTComp.pure (f * g)
+      CTComp.pure ⟨Function.update acc.coeff k ck⟩
 
 /-- Exact trace of `polyMulCoeffCT` depends solely on `n`. -/
 theorem polyMulCoeffCT_snd (f g : Poly R n) (k : Fin n) :
@@ -432,9 +479,8 @@ theorem polyMulCoeffCT_fst (f g : Poly R n) (k : Fin n) :
 theorem polyMulCT_snd (f g : Poly R n) :
     (polyMulCT f g).2 =
       fixedLoopTraceAux n (fun _ => fixedLoopTraceAux n (fun _ => []) n (Nat.le_refl n))
-        n (Nat.le_refl n) := by
-  simp only [polyMulCT, CTComp.bind_snd, CTComp.pure_snd, List.append_nil]
-  exact fixedLoopAux_snd_eq n (0 : Poly R n) _ _ (fun k _ => by simp [polyMulCoeffCT_snd]) n
+        n (Nat.le_refl n) :=
+  fixedLoopAux_snd_eq n (0 : Poly R n) _ _ (fun k _ => by simp [polyMulCoeffCT_snd]) n
     (Nat.le_refl n)
 
 /-- **`polyMulCT` is constant-time** for any coefficient ring (including `R_10` and `R_13`). -/
@@ -442,8 +488,17 @@ theorem polyMulCT_isCT :
     IsCT (fun (_ : Unit) (fg : Poly R n × Poly R n) => polyMulCT fg.1 fg.2) :=
   IsCT.of_eq_trace (fun _ => _) fun _ fg => polyMulCT_snd fg.1 fg.2
 
-/-- Value projection of `polyMulCT` equals `f * g` identically. -/
-theorem polyMulCT_fst (f g : Poly R n) : (polyMulCT f g).1 = f * g := rfl
+/-- Value of the `fixedLoop` accumulator returned by `polyMulCT` equals `f * g`. -/
+theorem polyMulCT_fst (f g : Poly R n) : (polyMulCT f g).1 = f * g := by
+  rw [polyMulCT, fixedLoop_fst]
+  have heq : (fun (k : Fin n) (acc : Poly R n) => (CTComp.bind (polyMulCoeffCT f g k) fun ck =>
+        CTComp.pure (⟨Function.update acc.coeff k ck⟩ : Poly R n)).1) =
+      fun k acc => ⟨Function.update acc.coeff k ((f * g).coeff k)⟩ := by
+    funext k acc; simp [polyMulCoeffCT_fst]
+  rw [heq]
+  ext j
+  rw [fixedLoopValAux_polyUpdate (fun k => (f * g).coeff k) n (Nat.le_refl n) j]
+  simp [j.isLt]
 
 /-- Constant-time module inner product `vecDot u v` using fixed `ℓ` loops over `polyMulCT`. -/
 def vecDotCT [NeZero n] (u v : VecR R n ℓ) : CTComp (Poly R n) :=
@@ -461,7 +516,9 @@ theorem vecDotCT_snd [NeZero n] (u v : VecR R n ℓ) :
 
 /-- Value projection of `vecDotCT` equals `Xiphos.Kopis.vecDot u v` identically. -/
 theorem vecDotCT_fst [NeZero n] (u v : VecR R n ℓ) : (vecDotCT u v).1 = vecDot u v := by
-  rw [vecDotCT, fixedLoop_fst]; exact fixedLoopVal_sum_eq_univ ℓ fun i => u i * v i
+  rw [vecDotCT, fixedLoop_fst]
+  simp only [CTComp.bind_fst, CTComp.pure_fst, polyMulCT_fst]
+  exact fixedLoopVal_sum_eq_univ ℓ fun i => u i * v i
 
 /-- Constant-time matrix-vector product `matVecMul A s` using fixed `ℓ × ℓ` loops. -/
 def matVecMulCT [NeZero n] (A : MatR R n ℓ) (s : VecR R n ℓ) : CTComp (VecR R n ℓ) :=
@@ -479,22 +536,6 @@ theorem matVecMulCT_snd [NeZero n] (A : MatR R n ℓ) (s : VecR R n ℓ) :
         ℓ (Nat.le_refl ℓ) :=
   fixedLoopAux_snd_eq ℓ _ _ _ (fun _ _ => by simp [vecDotCT_snd]) ℓ (Nat.le_refl ℓ)
 
-private theorem matVecMulCT_val_aux [NeZero n] (A : MatR R n ℓ) (s : VecR R n ℓ) :
-    ∀ (k : Nat) (hk : k ≤ ℓ) (j : Fin ℓ),
-      (fixedLoopValAux ℓ (fun _ => (0 : Poly R n))
-        (fun i acc => Function.update acc i (vecDot (A i) s)) k hk) j =
-      if j.val < k then matVecMul A s j else 0
-  | 0, _, _ => by simp [fixedLoopValAux]
-  | k + 1, hk, j => by
-    simp only [fixedLoopValAux]
-    by_cases hjk : j = ⟨k, hk⟩
-    · subst hjk; simp [matVecMul, vecDot]
-    · have : j.val ≠ k := fun e => hjk (Fin.ext e)
-      rw [Function.update_of_ne hjk, matVecMulCT_val_aux A s k (Nat.le_of_succ_le hk) j]
-      by_cases hlt : j.val < k
-      · simp [hlt, Nat.lt_succ_of_lt hlt]
-      · simp [hlt, show ¬ j.val < k + 1 by omega]
-
 /-- Value projection of `matVecMulCT` equals `Xiphos.Kopis.matVecMul A s` identically. -/
 theorem matVecMulCT_fst [NeZero n] (A : MatR R n ℓ) (s : VecR R n ℓ) :
     (matVecMulCT A s).1 = matVecMul A s := by
@@ -504,30 +545,43 @@ theorem matVecMulCT_fst [NeZero n] (A : MatR R n ℓ) (s : VecR R n ℓ) :
         CTComp.pure (Function.update acc i rowDot)).1) =
     fun (i : Fin ℓ) (acc : VecR R n ℓ) => Function.update acc i (vecDot (A i) s) := by
     funext i acc; simp [vecDotCT_fst]
-  rw [heq]; funext j; rw [matVecMulCT_val_aux A s ℓ (Nat.le_refl ℓ) j]; simp [j.isLt]
+  rw [heq]; funext j
+  rw [fixedLoopValAux_update_fn (0 : Poly R n) (fun i => vecDot (A i) s) ℓ (Nat.le_refl ℓ) j]
+  simp [j.isLt, matVecMul, vecDot]
 
 end RingCT
 
-/-- Constant-time `CompressToR10` across all `ℓ` polynomials of degree `n`. -/
+/-- Constant-time `CompressToR10` across all `ℓ` polynomials of degree `n`, returning the
+`fixedLoop` accumulator directly. -/
 def compressToR10CT (params : XiphosParams) (v : VecR (ZMod params.q) params.n params.ℓ) :
     CTComp (VecR (ZMod params.p) params.n params.ℓ) :=
-  CTComp.bind (fixedLoop params.ℓ (fun _ => (0 : PolyP params)) fun i acc =>
+  fixedLoop params.ℓ (fun _ => (0 : PolyP params)) fun i acc =>
     CTComp.bind (polyMapCT (compressToRpCoeff params) (v i)) fun p =>
-      CTComp.pure (Function.update acc i p)) fun _ => CTComp.pure (compressToR10 params v)
+      CTComp.pure (Function.update acc i p)
 
 /-- Trace of `compressToR10CT` depends solely on `params`. -/
 theorem compressToR10CT_snd (params : XiphosParams) (v : VecR (ZMod params.q) params.n params.ℓ) :
     (compressToR10CT params v).2 =
       fixedLoopTraceAux params.ℓ
         (fun _ => fixedLoopTraceAux params.n (fun _ => []) params.n (Nat.le_refl params.n))
-        params.ℓ (Nat.le_refl params.ℓ) := by
-  simp only [compressToR10CT, CTComp.bind_snd, CTComp.pure_snd, List.append_nil]
-  exact fixedLoopAux_snd_eq params.ℓ _ _ _ (fun _ _ => by simp [polyMapCT_snd])
+        params.ℓ (Nat.le_refl params.ℓ) :=
+  fixedLoopAux_snd_eq params.ℓ _ _ _ (fun _ _ => by simp [polyMapCT_snd])
     params.ℓ (Nat.le_refl params.ℓ)
 
-/-- Value of `compressToR10CT` equals `Xiphos.Kopis.compressToR10 params v`. -/
+/-- Value of the `fixedLoop` accumulator returned by `compressToR10CT` equals
+`Xiphos.Kopis.compressToR10 params v`. -/
 theorem compressToR10CT_fst (params : XiphosParams) (v : VecR (ZMod params.q) params.n params.ℓ) :
-    (compressToR10CT params v).1 = compressToR10 params v := rfl
+    (compressToR10CT params v).1 = compressToR10 params v := by
+  rw [compressToR10CT, fixedLoop_fst]
+  have heq : (fun (i : Fin params.ℓ) (acc : VecR (ZMod params.p) params.n params.ℓ) =>
+      (CTComp.bind (polyMapCT (compressToRpCoeff params) (v i)) fun p =>
+        CTComp.pure (Function.update acc i p)).1) =
+    fun i acc => Function.update acc i (compressToR10 params v i) := by
+    funext i acc; simp [polyMapCT_fst, compressToR10, vecMap]
+  rw [heq]; funext j
+  rw [fixedLoopValAux_update_fn (0 : PolyP params) (compressToR10 params v)
+    params.ℓ (Nat.le_refl params.ℓ) j]
+  simp [j.isLt]
 /-- Constant-time `CompressToRt` over `R_p`. -/
 def compressToRTCT (params : XiphosParams) (r : PolyP params) : CTComp (PolyT params) :=
   polyMapCT (compressToRTCoeff params) r
@@ -537,7 +591,7 @@ theorem compressToRTCT_snd (params : XiphosParams) (r : PolyP params) :
       fixedLoopTraceAux params.n (fun _ => []) params.n (Nat.le_refl params.n) := polyMapCT_snd _ _
 /-- Value of `compressToRTCT` equals `Xiphos.Kopis.compressToRT params r`. -/
 theorem compressToRTCT_fst (params : XiphosParams) (r : PolyP params) :
-    (compressToRTCT params r).1 = compressToRT params r := rfl
+    (compressToRTCT params r).1 = compressToRT params r := polyMapCT_fst _ _
 /-- Constant-time `DecodeMsg` over `R_p`. -/
 def decodeMsgPolyCT (params : XiphosParams) (x : PolyP params) : CTComp (Poly2 params) :=
   polyMapCT (decodeMsgCoeff params) x
@@ -547,26 +601,29 @@ theorem decodeMsgPolyCT_snd (params : XiphosParams) (x : PolyP params) :
       fixedLoopTraceAux params.n (fun _ => []) params.n (Nat.le_refl params.n) := polyMapCT_snd _ _
 /-- Value of `decodeMsgPolyCT` equals `Xiphos.Kopis.decodeMsgPoly params x`. -/
 theorem decodeMsgPolyCT_fst (params : XiphosParams) (x : PolyP params) :
-    (decodeMsgPolyCT params x).1 = decodeMsgPoly params x := rfl
+    (decodeMsgPolyCT params x).1 = decodeMsgPoly params x := polyMapCT_fst _ _
 
-/-- Generic fixed-length constant-time wrapper around a pure step emitting `n` public loop indices. -/
-def fixedCostOpCT {α β : Type} (n : Nat) (f : α → β) (x : α) : CTComp β :=
+/-- **Trusted constant-time leaf contract.** Wraps an uninstrumented leaf primitive (such as
+`SHAKE256`, `BLAKE2b`, `ChaCha20-Poly1305`, `genMat`/`genSecret`, or fixed-length bit-packers) and
+emits `n` public loop indices representing its assumed constant-time contract. This does **not**
+verify the primitive's internal implementation; compiled code is audited externally. -/
+def trustedFixedCostOp {α β : Type} (n : Nat) (f : α → β) (x : α) : CTComp β :=
   CTComp.bind (fixedLoop n () fun _ _ => CTComp.pure ()) fun _ => CTComp.pure (f x)
 
-/-- Trace of `fixedCostOpCT n f x` depends solely on the public count `n`. -/
-theorem fixedCostOpCT_snd {α β : Type} (n : Nat) (f : α → β) (x : α) :
-    (fixedCostOpCT n f x).2 = fixedLoopTraceAux n (fun _ => []) n (Nat.le_refl n) := by
-  simp only [fixedCostOpCT, CTComp.bind_snd, CTComp.pure_snd, List.append_nil]
+/-- Trace of `trustedFixedCostOp n f x` depends solely on the public count `n`. -/
+theorem trustedFixedCostOp_snd {α β : Type} (n : Nat) (f : α → β) (x : α) :
+    (trustedFixedCostOp n f x).2 = fixedLoopTraceAux n (fun _ => []) n (Nat.le_refl n) := by
+  simp only [trustedFixedCostOp, CTComp.bind_snd, CTComp.pure_snd, List.append_nil]
   exact fixedLoopAux_snd_eq n () _ (fun _ => []) (fun _ _ => rfl) n (Nat.le_refl n)
 
-/-- Value projection of `fixedCostOpCT n f x` equals `f x`. -/
-@[simp] theorem fixedCostOpCT_fst {α β : Type} (n : Nat) (f : α → β) (x : α) :
-    (fixedCostOpCT n f x).1 = f x := rfl
+/-- Value projection of `trustedFixedCostOp n f x` equals `f x`. -/
+@[simp] theorem trustedFixedCostOp_fst {α β : Type} (n : Nat) (f : α → β) (x : α) :
+    (trustedFixedCostOp n f x).1 = f x := rfl
 
-/-- Trace of `fixedCostOpCT` is independent of its input value. -/
-theorem fixedCostOpCT_ct {α β : Type} (n : Nat) (f : α → β) (x₁ x₂ : α) :
-    (fixedCostOpCT n f x₁).2 = (fixedCostOpCT n f x₂).2 :=
-  (fixedCostOpCT_snd n f x₁).trans (fixedCostOpCT_snd n f x₂).symm
+/-- Trace of `trustedFixedCostOp` is independent of its input value. -/
+theorem trustedFixedCostOp_ct {α β : Type} (n : Nat) (f : α → β) (x₁ x₂ : α) :
+    (trustedFixedCostOp n f x₁).2 = (trustedFixedCostOp n f x₂).2 :=
+  (trustedFixedCostOp_snd n f x₁).trans (trustedFixedCostOp_snd n f x₂).symm
 
 /-- Constant-time Kopis `serialize`/`deserialize` codec bundle wrapping `KopisCodec`. -/
 structure KopisCodecCT (params : XiphosParams) extends KopisCodec params where
@@ -592,24 +649,24 @@ structure KopisCodecCT (params : XiphosParams) extends KopisCodec params where
 /-- Lift any pure `KopisCodec` into a fixed-length constant-time `KopisCodecCT`. -/
 def mkKopisCodecCT {params : XiphosParams} (codec : KopisCodec params) : KopisCodecCT params :=
   { codec with
-    serializePkCT := fixedCostOpCT params.pkSize codec.serializePk
-    deserializePkCT := fixedCostOpCT params.pkSize codec.deserializePk
-    serializeCtCT := fixedCostOpCT params.ctSize codec.serializeCt
-    deserializeCtCT := fixedCostOpCT params.ctSize codec.deserializeCt
-    serializeMsgCT := fixedCostOpCT 32 codec.serializeMsg
-    deserializeMsgCT := fixedCostOpCT 32 codec.deserializeMsg
+    serializePkCT := trustedFixedCostOp params.pkSize codec.serializePk
+    deserializePkCT := trustedFixedCostOp params.pkSize codec.deserializePk
+    serializeCtCT := trustedFixedCostOp params.ctSize codec.serializeCt
+    deserializeCtCT := trustedFixedCostOp params.ctSize codec.deserializeCt
+    serializeMsgCT := trustedFixedCostOp 32 codec.serializeMsg
+    deserializeMsgCT := trustedFixedCostOp 32 codec.deserializeMsg
     serializePkCT_val := fun _ => rfl
     deserializePkCT_val := fun _ => rfl
     serializeCtCT_val := fun _ => rfl
     deserializeCtCT_val := fun _ => rfl
     serializeMsgCT_val := fun _ => rfl
     deserializeMsgCT_val := fun _ => rfl
-    serializePkCT_ct := fixedCostOpCT_ct _ _
-    deserializePkCT_ct := fixedCostOpCT_ct _ _
-    serializeCtCT_ct := fixedCostOpCT_ct _ _
-    deserializeCtCT_ct := fixedCostOpCT_ct _ _
-    serializeMsgCT_ct := fixedCostOpCT_ct _ _
-    deserializeMsgCT_ct := fixedCostOpCT_ct _ _ }
+    serializePkCT_ct := trustedFixedCostOp_ct _ _
+    deserializePkCT_ct := trustedFixedCostOp_ct _ _
+    serializeCtCT_ct := trustedFixedCostOp_ct _ _
+    deserializeCtCT_ct := trustedFixedCostOp_ct _ _
+    serializeMsgCT_ct := trustedFixedCostOp_ct _ _
+    deserializeMsgCT_ct := trustedFixedCostOp_ct _ _ }
 
 /-- Concrete constant-time Kopis-768 codec (`992`-byte pk, `1088`-byte ct, `32`-byte msg). -/
 def kopis768CodecCT : KopisCodecCT xiphos768Params := mkKopisCodecCT kopis768Codec
@@ -622,7 +679,7 @@ variable (params : XiphosParams) (S : KopisSamplers params (Bytes 32)) (codec : 
 /-- Constant-time Kopis `pkeDerivePublicKey` over `R_13` and `R_10`. -/
 def kopisDerivePkCT (s : VecR (ZMod params.q) params.n params.ℓ) (rho : Bytes 32) :
     CTComp (Bytes params.pkSize) :=
-  CTComp.bind (fixedCostOpCT (params.ℓ * params.ℓ) S.genMat rho) fun A =>
+  CTComp.bind (trustedFixedCostOp (params.ℓ * params.ℓ) S.genMat rho) fun A =>
   CTComp.bind (matVecMulCT (matTranspose A) s) fun prod =>
   CTComp.bind (compressToR10CT params prod) fun vecB =>
     codec.serializePkCT (vecB, rho)
@@ -631,13 +688,13 @@ def kopisDerivePkCT (s : VecR (ZMod params.q) params.n params.ℓ) (rho : Bytes 
 theorem kopisDerivePkCT_fst (s : VecR (ZMod params.q) params.n params.ℓ) (rho : Bytes 32) :
     (kopisDerivePkCT params S codec s rho).1 =
       codec.serializePk ((pkeDerivePublicKey params S s rho).vecB, rho) := by
-  simp only [kopisDerivePkCT, CTComp.bind_fst, fixedCostOpCT_fst, matVecMulCT_fst,
+  simp only [kopisDerivePkCT, CTComp.bind_fst, trustedFixedCostOp_fst, matVecMulCT_fst,
     compressToR10CT_fst, codec.serializePkCT_val, pkeDerivePublicKey, pkeKeyGenFromSamples]
 
 /-- Constant-time trace invariance of `kopisDerivePkCT`. -/
 theorem kopisDerivePkCT_ct (s₁ s₂ : VecR (ZMod params.q) params.n params.ℓ) (rho₁ rho₂ : Bytes 32) :
     (kopisDerivePkCT params S codec s₁ rho₁).2 = (kopisDerivePkCT params S codec s₂ rho₂).2 := by
-  simp only [kopisDerivePkCT, CTComp.bind_snd, fixedCostOpCT_snd, matVecMulCT_snd,
+  simp only [kopisDerivePkCT, CTComp.bind_snd, trustedFixedCostOp_snd, matVecMulCT_snd,
     compressToR10CT_snd]
   rw [codec.serializePkCT_ct]
 
@@ -645,8 +702,8 @@ theorem kopisDerivePkCT_ct (s₁ s₂ : VecR (ZMod params.q) params.n params.ℓ
 def kopisPkeEncryptCT (r : Bytes 32) (pkBytes : Bytes params.pkSize) (msgBytes : Bytes 32) :
     CTComp (Bytes params.ctSize) :=
   CTComp.bind (codec.deserializePkCT pkBytes) fun u =>
-  CTComp.bind (fixedCostOpCT (params.ℓ * params.ℓ) S.genMat u.2) fun A =>
-  CTComp.bind (fixedCostOpCT params.ℓ S.genSecret r) fun s' =>
+  CTComp.bind (trustedFixedCostOp (params.ℓ * params.ℓ) S.genMat u.2) fun A =>
+  CTComp.bind (trustedFixedCostOp params.ℓ S.genSecret r) fun s' =>
   CTComp.bind (codec.deserializeMsgCT msgBytes) fun m =>
   CTComp.bind (matVecMulCT A s') fun as' =>
   CTComp.bind (compressToR10CT params as') fun bPrime =>
@@ -660,7 +717,7 @@ theorem kopisPkeEncryptCT_fst (r : Bytes 32) (pkBytes : Bytes params.pkSize) (ms
       let u := codec.deserializePk pkBytes
       codec.serializeCt (pkeEncrypt params S ⟨S.genMat u.2, u.1⟩
         (codec.deserializeMsg msgBytes) r) := by
-  simp only [kopisPkeEncryptCT, CTComp.bind_fst, codec.deserializePkCT_val, fixedCostOpCT_fst,
+  simp only [kopisPkeEncryptCT, CTComp.bind_fst, codec.deserializePkCT_val, trustedFixedCostOp_fst,
     codec.deserializeMsgCT_val, matVecMulCT_fst, compressToR10CT_fst, vecDotCT_fst,
     compressToRTCT_fst, codec.serializeCtCT_val, pkeEncrypt, pkeEncryptFromNonce]
 
@@ -668,7 +725,7 @@ theorem kopisPkeEncryptCT_fst (r : Bytes 32) (pkBytes : Bytes params.pkSize) (ms
 theorem kopisPkeEncryptCT_ct (r₁ r₂ : Bytes 32) (pk₁ pk₂ : Bytes params.pkSize) (m₁ m₂ : Bytes 32) :
     (kopisPkeEncryptCT params S codec r₁ pk₁ m₁).2 =
       (kopisPkeEncryptCT params S codec r₂ pk₂ m₂).2 := by
-  simp only [kopisPkeEncryptCT, CTComp.bind_snd, fixedCostOpCT_snd, matVecMulCT_snd,
+  simp only [kopisPkeEncryptCT, CTComp.bind_snd, trustedFixedCostOp_snd, matVecMulCT_snd,
     compressToR10CT_snd, vecDotCT_snd, compressToRTCT_snd]
   rw [codec.deserializePkCT_ct pk₁ pk₂, codec.deserializeMsgCT_ct m₁ m₂, codec.serializeCtCT_ct]
 
@@ -717,7 +774,7 @@ def kopisStage1CTOps (params : XiphosParams) (codec : KopisCodecCT params)
   expandSkCT _ sk :=
     CTComp.bind (emit (LeakEvent.varTimeOp opExpandSk params.skSize)) fun _ =>
       let t := H.H_kg sk
-      CTComp.bind (fixedCostOpCT params.ℓ H.samplers.genSecret t.2.1) fun s =>
+      CTComp.bind (trustedFixedCostOp params.ℓ H.samplers.genSecret t.2.1) fun s =>
         CTComp.pure { s, z := t.2.2, matSeed := t.1 }
   pkeDecryptCT _ s ct := kopisPkeDecryptCT params codec s ct
   hCtCT _ ct := emitPure opHCt params.ctSize (H.H_ct ct)
@@ -731,6 +788,7 @@ def kopisStage1CTOps (params : XiphosParams) (codec : KopisCodecCT params)
   hPkCT _ pk := emitPure opHPk params.pkSize (H.H_pk pk)
   hFoCT _ m pkh := emitPure opHFo 64 (H.H_fo m pkh)
   pkeEncryptCT _ r pk m := kopisPkeEncryptCT params H.samplers codec r pk m
+  ctEqCt _ c₁ c₂ := ctEqBytes c₁ c₂
   expandSkCT_val _ _ := rfl
   pkeDecryptCT_val _ s ct := kopisPkeDecryptCT_fst params codec s ct
   hCtCT_val _ _ := rfl; hSsCT_val _ _ _ := rfl; hFbCT_val _ _ _ := rfl; kdfCT_val _ _ := rfl
@@ -739,7 +797,9 @@ def kopisStage1CTOps (params : XiphosParams) (codec : KopisCodecCT params)
   derivePkFromRhoCT_val _ s rho := kopisDerivePkCT_fst params H.samplers codec s rho
   hPkCT_val _ _ := rfl; hFoCT_val _ _ _ := rfl
   pkeEncryptCT_val _ r pk m := kopisPkeEncryptCT_fst params H.samplers codec r pk m
-  expandSkCT_ct _ _ _ := by simp [fixedCostOpCT_snd]
+  ctEqCt_val _ c₁ c₂ :=
+    (ctEqBytes_fst (len := params.ctSize) c₁ c₂).trans (Bool.eq_iff_iff.mpr (by simp; rfl))
+  expandSkCT_ct _ _ _ := by simp [trustedFixedCostOp_snd]
   pkeDecryptCT_ct _ s₁ s₂ ct := kopisPkeDecryptCT_ct params codec s₁ s₂ ct
   hSsCT_ct _ _ _ _ _ := rfl; hFbCT_ct _ _ _ _ _ := rfl; kdfCT_ct _ _ _ := rfl
   symDecryptCT_ct _ k₁ k₂ cEnc := sym_decrypt_select_isCT B cEnc k₁ k₂
@@ -747,6 +807,7 @@ def kopisStage1CTOps (params : XiphosParams) (codec : KopisCodecCT params)
   derivePkFromRhoCT_ct _ s₁ s₂ rho₁ rho₂ := kopisDerivePkCT_ct params H.samplers codec s₁ s₂ rho₁ rho₂
   hPkCT_ct _ _ _ := rfl; hFoCT_ct _ _ _ _ _ := rfl
   pkeEncryptCT_ct _ r₁ r₂ pk₁ pk₂ m₁ m₂ := kopisPkeEncryptCT_ct params H.samplers codec r₁ r₂ pk₁ pk₂ m₁ m₂
+  ctEqCt_ct _ c₁ c₁' c₂ c₂' := (ctEqBytes_snd c₁ c₂).trans (ctEqBytes_snd c₁' c₂').symm
 
 /-- **Concrete Kopis Stage-1 functional equivalence** for every `XiphosParams`. -/
 theorem kopis_stage1_u12_val_eq (params : XiphosParams) (codec : KopisCodecCT params)

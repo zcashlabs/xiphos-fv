@@ -9,16 +9,29 @@ public import Xiphos.QROM.Hilbert
 public import Xiphos.QROM.Oracle
 public import Xiphos.QROM.O2H
 public import Xiphos.QROM.CompressedOracle
+public import Xiphos.QROM.FailureReduction
 public import Xiphos.Security.Model
 
 @[expose] public section
 
 /-!
-# HHM22 + DFMS22 Explicit-Reject Closure-FO Decryption Simulation in the QROM
+# Canonical Multi-Key HHM22 `M-FFP-NG` Game, Swapped-Expectation Bound, and DFMS22 Extraction
 
-Non-generic decryption-failure framework of HHM22 (ePrint 2022/365) combined with straight-line
-compressed-oracle online extraction (DFMS22, ePrint 2021/280) for Xiphos's explicit-reject
-Closure-FO transform with Berik U-12 deferred note checks.
+Provides the canonical multi-key non-generic decryption-failure game (`CanonicalMFfpNgGame`)
+following Hövelmanns–Hülsing–Majenz (ePrint 2022/365, Fig. 15 and Thm. 10), together with
+straight-line compressed-oracle candidate matching (DFMS22, ePrint 2021/280) aligned with
+`CandidateExtraction.firstCandidate`'s keys-first `(j, msg)` order.
+
+* **Canonical `M-FFP-NG` game**: `CanonicalMFfpNgGame` builds `corrDist` and `indDist` from two
+  independently sampled honest key families `(s, rho)`, a public-only projection `pubOf`, and the
+  actual PKE decryption-failure predicate.
+* **Tight independent-key bound**: `mFfpNgStopProbAt_prod_eq` swaps `secDist` inside the output
+  state sum because `B.run pub i` is independent of `sec` under `pubDist.prod secDist`, giving
+  `mFfpNgGameIndProb ≤ δInd` and `(qD + 1) * δInd` with no `8 * qFO ^ 2 * G t` cliff.
+* **Legacy fixed-key helpers**: the older single-key absolute failure-finding quantity is retained
+  under the `legacyFixedKeyFfp*` prefix for reference only; it is not the HHM22 `M-FFP-NG` game.
+* **Wave 2 cleanup**: the orphaned Wave 2 `closureFoSimBound`, `QromClosureFoHybrid`, and
+  `qrom_closure_fo_sim_prob_le` chain has been removed in favor of `LiveCapstone`.
 -/
 
 namespace Xiphos.QROM
@@ -61,15 +74,299 @@ theorem qromCollBound_mono {q₁ q₂ m : ℕ} (hq : q₁ ≤ q₂) :
     qromCollBound q₁ m ≤ qromCollBound q₂ m := by
   unfold qromCollBound; have : (q₁ : ℝ) ≤ q₂ := Nat.cast_le.mpr hq; gcongr
 
-/-- Combined HHM22 + DFMS22 Closure-FO decryption-simulation error bound. -/
-noncomputable def closureFoSimBound (qD qFO qCt qPk m γ : ℕ)
-    (advFfpNg ε_ik aeadForge : ℝ) : ℝ :=
-  2 * ((qD : ℝ) + 1) * advFfpNg + ε_ik + gammaSpreadError qD qFO γ +
-    qromCollBound qCt m + qromCollBound qPk m + aeadForge
+/-! ## `FinDist` pushforward and product constructors -/
 
-/-! ## Multi-Key Non-Generic Find-Failing-Plaintext (`M-FFP-NG`) -/
+namespace FinDist
 
-section MFFPNG
+/-- Push forward a finite distribution `μ` along `f : α → β`. -/
+def map {α β : Type*} [Fintype α] [Fintype β] [DecidableEq β]
+    (μ : FinDist α) (f : α → β) : FinDist β where
+  w b := ∑ a : α, if f a = b then μ.w a else 0
+  w_nonneg b := Finset.sum_nonneg fun a _ => by split_ifs; exact μ.w_nonneg a; exact le_rfl
+  sum_w_eq_one := by
+    rw [Finset.sum_comm]
+    have hinner : ∀ a : α, (∑ b : β, if f a = b then μ.w a else 0) = μ.w a := fun a => by
+      rw [Finset.sum_eq_single (f a)]
+      · simp
+      · intro b _ hb; simp [Ne.symm hb]
+      · intro h; exact absurd (Finset.mem_univ (f a)) h
+    simp_rw [hinner]; exact μ.sum_w_eq_one
+
+/-- Product distribution of two independent finite distributions `μ` and `ν`. -/
+def prod {α β : Type*} [Fintype α] [Fintype β]
+    (μ : FinDist α) (ν : FinDist β) : FinDist (α × β) where
+  w ab := μ.w ab.1 * ν.w ab.2
+  w_nonneg ab := mul_nonneg (μ.w_nonneg ab.1) (ν.w_nonneg ab.2)
+  sum_w_eq_one := by
+    rw [Fintype.sum_prod_type]
+    simp_rw [← Finset.mul_sum, ν.sum_w_eq_one, mul_one]
+    exact μ.sum_w_eq_one
+
+/-- Expectation under `μ.map f` equals expectation of `g ∘ f` under `μ`. -/
+theorem expect_map {α β : Type*} [Fintype α] [Fintype β] [DecidableEq β]
+    (μ : FinDist α) (f : α → β) (g : β → ℝ) :
+    (μ.map f).expect g = μ.expect (fun a => g (f a)) := by
+  unfold expect map; simp_rw [Finset.sum_mul]; rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [Finset.sum_eq_single (f a)]
+  · simp
+  · intro b _ hb; simp [Ne.symm hb]
+  · intro h; exact absurd (Finset.mem_univ (f a)) h
+
+/-- Expectation under `μ.prod ν` factors as an iterated expectation. -/
+theorem expect_prod {α β : Type*} [Fintype α] [Fintype β]
+    (μ : FinDist α) (ν : FinDist β) (f : α × β → ℝ) :
+    (μ.prod ν).expect f = μ.expect fun a => ν.expect fun b => f (a, b) := by
+  unfold expect prod; rw [Fintype.sum_prod_type]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun b _ => mul_assoc _ _ _
+
+end FinDist
+
+/-! ## Swapped-expectation independent-key `M-FFP-NG` bound -/
+
+section SwappedExpectation
+
+variable {PubData SecData KeyIdx Msg Rand State : Type*}
+  [Fintype PubData] [Fintype SecData] [Fintype State] {qD : ℕ}
+  (Gm : MFfpNgGame PubData SecData KeyIdx Msg Rand)
+  (B : MFfpNgAdv PubData KeyIdx Msg Rand State qD)
+
+/-- **Swapped expectation identity for product `indDist`.** Under `pubDist.prod secDist`,
+`B.run pub i` is independent of `sec`, so the failure check averages over `sec` *after* `B`
+outputs its candidate state `st`. -/
+theorem mFfpNgStopProbAt_prod_eq
+    (pubDist : FinDist PubData) (secDist : FinDist SecData) (i : Fin (qD + 1)) :
+    mFfpNgStopProbAt Gm B (pubDist.prod secDist) i =
+      pubDist.expect fun pub => ∑ st : State,
+        ‖B.run pub i st‖ ^ 2 *
+          secDist.prob (fun sec => mFfpNgFailOpt Gm pub sec (B.readCandidate st) = true) := by
+  unfold mFfpNgStopProbAt
+  rw [FinDist.expect_prod]
+  refine Finset.sum_congr rfl fun pub _ => congrArg (pubDist.w pub * ·) ?_
+  have hmeas : ∀ sec : SecData,
+      measProb (mFfpNgCheckProj Gm B.readCandidate pub sec) (B.run pub i) =
+        ∑ st : State,
+          if mFfpNgFailOpt Gm pub sec (B.readCandidate st) = true then ‖B.run pub i st‖ ^ 2 else 0 := by
+    intro sec
+    simp only [measProb, QState.norm_sq_eq]
+    refine Finset.sum_congr rfl fun st _ => ?_
+    change ‖(if mFfpNgFailOpt Gm pub sec (B.readCandidate st) = true then B.run pub i st else 0)‖ ^ 2 = _
+    by_cases h : mFfpNgFailOpt Gm pub sec (B.readCandidate st) = true <;> simp [h]
+  unfold FinDist.expect FinDist.prob
+  simp_rw [hmeas, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun st _ => ?_
+  refine Finset.sum_congr rfl fun sec _ => ?_
+  by_cases h : mFfpNgFailOpt Gm pub sec (B.readCandidate st) = true <;> simp [h, mul_comm]
+
+/-- **Per-stopping-index tight independent-key bound.** If every fixed `(pub, cand)` fails under
+`secDist` with probability at most `δInd`, then `mFfpNgStopProbAt Gm B (pubDist.prod secDist) i ≤ δInd`. -/
+theorem mFfpNgStopProbAt_prod_le
+    (pubDist : FinDist PubData) (secDist : FinDist SecData) (i : Fin (qD + 1))
+    {δInd : ℝ} (hδ0 : 0 ≤ δInd)
+    (hfail : ∀ pub c, secDist.prob (fun sec => Gm.failCheck pub sec c = true) ≤ δInd) :
+    mFfpNgStopProbAt Gm B (pubDist.prod secDist) i ≤ δInd := by
+  rw [mFfpNgStopProbAt_prod_eq]
+  refine pubDist.expect_le_const fun pub => ?_
+  have hst : ∀ st : State,
+      secDist.prob (fun sec => mFfpNgFailOpt Gm pub sec (B.readCandidate st) = true) ≤ δInd := by
+    intro st
+    cases hc : B.readCandidate st with
+    | none =>
+      have : secDist.prob (fun sec => mFfpNgFailOpt Gm pub sec none = true) = 0 := by
+        simp [FinDist.prob, mFfpNgFailOpt]
+      linarith
+    | some c =>
+      exact (Finset.sum_congr rfl fun sec _ => by
+        by_cases h : Gm.failCheck pub sec c = true <;> simp [mFfpNgFailOpt, h]).trans_le (hfail pub c)
+  calc ∑ st : State,
+        ‖B.run pub i st‖ ^ 2 *
+          secDist.prob (fun sec => mFfpNgFailOpt Gm pub sec (B.readCandidate st) = true)
+      ≤ ∑ st : State, ‖B.run pub i st‖ ^ 2 * δInd :=
+        Finset.sum_le_sum fun st _ => mul_le_mul_of_nonneg_left (hst st) (sq_nonneg _)
+    _ = ‖B.run pub i‖ ^ 2 * δInd := by rw [← Finset.sum_mul, QState.norm_sq_eq]
+    _ ≤ 1 * δInd := mul_le_mul_of_nonneg_right
+        (by nlinarith [B.run_norm_le pub i, norm_nonneg (B.run pub i)]) hδ0
+    _ = δInd := one_mul δInd
+
+/-- **Tight independent-key `M-FFP-NG` bound.** When `Gm.indDist = pubDist.prod secDist` and
+every fixed `(pub, cand)` fails under `secDist` with probability at most `δInd`, we have
+`mFfpNgGameIndProb Gm B ≤ δInd` with no `qFO ^ 2 * G t` overhead. -/
+theorem mFfpNgGameIndProb_prod_le
+    (pubDist : FinDist PubData) (secDist : FinDist SecData)
+    (hind : Gm.indDist = pubDist.prod secDist)
+    {δInd : ℝ} (hδ0 : 0 ≤ δInd)
+    (hfail : ∀ pub c, secDist.prob (fun sec => Gm.failCheck pub sec c = true) ≤ δInd) :
+    mFfpNgGameIndProb Gm B ≤ δInd := by
+  unfold mFfpNgGameIndProb; rw [hind, div_le_iff₀ (by positivity)]
+  calc ∑ i : Fin (qD + 1), mFfpNgStopProbAt Gm B (pubDist.prod secDist) i
+      ≤ ∑ _i : Fin (qD + 1), δInd :=
+        Finset.sum_le_sum fun i _ => mFfpNgStopProbAt_prod_le Gm B pubDist secDist i hδ0 hfail
+    _ = δInd * ((qD : ℝ) + 1) := by
+        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+          Nat.cast_add, Nat.cast_one]; ring
+
+/-- **HHM22 Thm. 10 failure-sum bound with tight `(qD + 1) * δInd` term.** -/
+theorem sum_ffp_le_ng_add_δInd {p : Fin qD → ℝ} {δStar δInd : ℝ}
+    (pubDist : FinDist PubData) (secDist : FinDist SecData)
+    (hind : Gm.indDist = pubDist.prod secDist)
+    (hδ0 : 0 ≤ δInd)
+    (hfail : ∀ pub c, secDist.prob (fun sec => Gm.failCheck pub sec c = true) ≤ δInd)
+    (L : StoppingSimLink Gm B p δStar) :
+    δStar + ∑ i : Fin qD, p i ≤
+      2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv Gm B + ((qD : ℝ) + 1) * δInd := by
+  have h1 := sum_ffp_le_ng_add_ind L
+  have h2 := mFfpNgGameIndProb_prod_le Gm B pubDist secDist hind hδ0 hfail
+  nlinarith [show (0 : ℝ) ≤ (qD : ℝ) + 1 by positivity]
+
+/-- **Recorded-hybrid failure bound with tight `(qD + 1) * δInd` term** (eliminating the
+`8 * qFO ^ 2 * G t` cliff). -/
+theorem recorded_hybrid_le_mFfpNg_δInd {ι : Type*} [Fintype ι]
+    (C : RecordedHybridChain ι qD)
+    (pubDist : FinDist PubData) (secDist : FinDist SecData)
+    (hind : Gm.indDist = pubDist.prod secDist)
+    {δStar δInd : ℝ} (hδStar : 0 ≤ δStar) (hδInd : 0 ≤ δInd)
+    (hfail : ∀ pub c, secDist.prob (fun sec => Gm.failCheck pub sec c = true) ≤ δInd)
+    (L : StoppingSimLink Gm B C.roundFailProb δStar) :
+    |C.hybridProb 0 - C.hybridProb (Fin.last qD)| ≤
+      2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv Gm B + ((qD : ℝ) + 1) * δInd := by
+  have h1 := recorded_hybrid_le_mFfpNg_add_ind C hδStar L
+  have h2 := mFfpNgGameIndProb_prod_le Gm B pubDist secDist hind hδInd hfail
+  nlinarith [show (0 : ℝ) ≤ (qD : ℝ) + 1 by positivity]
+
+end SwappedExpectation
+
+/-! ## Canonical multi-key HHM22 `M-FFP-NG` game -/
+
+/-- Canonical multi-key HHM22 `M-FFP-NG` game built from an honest key-generation distribution
+over `(s, rho)` tuples. Correlated game `K_0` shares one sampled key family between `pub` and
+`sec`; independent game `K_1` samples `pub` and `sec'` independently. -/
+structure CanonicalMFfpNgGame (T : XiphosTypes) (M : ℕ)
+    [Fintype T.SecretVec] [Fintype T.Seed] [Fintype T.Pk] where
+  /-- Xiphos algorithm bundle providing `derivePk`, `pkeEncrypt`, and `pkeDecrypt`. -/
+  alg : XiphosAlg T
+  /-- Honest key-generation distribution over `(s, rhoOf)` for `M` diversified keys. -/
+  keyDist : FinDist (T.SecretVec × (Fin M → T.Seed))
+
+namespace CanonicalMFfpNgGame
+
+variable {T : XiphosTypes} {M : ℕ}
+  [Fintype T.SecretVec] [Fintype T.Seed] [Fintype T.Pk]
+  (G : CanonicalMFfpNgGame T M)
+
+/-- Public-only projection extracting the `M` diversified public keys from `(s, rhoOf)`. -/
+def pubOf (k : T.SecretVec × (Fin M → T.Seed)) : Fin M → T.Pk :=
+  fun j => G.alg.derivePk k.1 (k.2 j)
+
+/-- Marginal distribution of the public-key family under `G.keyDist`. -/
+def pubDist [DecidableEq T.Pk] : FinDist (Fin M → T.Pk) :=
+  G.keyDist.map G.pubOf
+
+/-- Correlated distribution `K_0`: `(pubOf k, k)` for a single honest key family `k ← keyDist`. -/
+def corrDist [DecidableEq T.Pk] [DecidableEq T.SecretVec] [DecidableEq T.Seed] :
+    FinDist ((Fin M → T.Pk) × (T.SecretVec × (Fin M → T.Seed))) :=
+  G.keyDist.map fun k => (G.pubOf k, k)
+
+/-- Independent distribution `K_1`: `(pubOf k₀, k₁)` for two independently sampled honest key
+families `k₀, k₁ ← keyDist`. -/
+def indDist [DecidableEq T.Pk] :
+    FinDist ((Fin M → T.Pk) × (T.SecretVec × (Fin M → T.Seed))) :=
+  G.pubDist.prod G.keyDist
+
+/-- Actual PKE decryption-failure predicate checked against `sec = (s, rhoOf)` at key index
+`c.idx`: returns `true` iff decrypting `pkeEncrypt c.rand (derivePk s (rhoOf c.idx)) c.msg` does
+not recover `c.msg`. -/
+def failCheck (_pub : Fin M → T.Pk) (sec : T.SecretVec × (Fin M → T.Seed))
+    (c : FfpCandidate (Fin M) T.Msg T.FoRand) : Bool :=
+  letI := T.decEqMsg
+  decide (G.alg.pkeDecrypt sec.1
+    (G.alg.pkeEncrypt c.rand (G.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg)
+
+/-- Lower `CanonicalMFfpNgGame` to the abstract `MFfpNgGame` consumed by `FailureReduction`. -/
+def toGame [DecidableEq T.Pk] [DecidableEq T.SecretVec] [DecidableEq T.Seed] :
+    MFfpNgGame (Fin M → T.Pk) (T.SecretVec × (Fin M → T.Seed)) (Fin M) T.Msg T.FoRand where
+  corrDist := G.corrDist
+  indDist := G.indDist
+  failCheck := G.failCheck
+
+/-- On any correlated pair `(pubOf k, k)`, `failCheck` evaluates decryption failure against the
+published key `pubOf k c.idx`. -/
+theorem failCheck_eq_pub_on_corr (k : T.SecretVec × (Fin M → T.Seed))
+    (c : FfpCandidate (Fin M) T.Msg T.FoRand) :
+    letI := T.decEqMsg
+    G.failCheck (G.pubOf k) k c =
+      decide (G.alg.pkeDecrypt k.1 (G.alg.pkeEncrypt c.rand (G.pubOf k c.idx) c.msg) ≠ c.msg) :=
+  rfl
+
+/-- Perfect PKE correctness forces the canonical correlated acceptance probability to `0`. -/
+theorem corrProb_eq_zero_of_perfect [DecidableEq T.Pk] [DecidableEq T.SecretVec]
+    [DecidableEq T.Seed] {qD : ℕ} {State : Type*} [Fintype State]
+    (B : MFfpNgAdv (Fin M → T.Pk) (Fin M) T.Msg T.FoRand State qD)
+    (hcorr : ∀ (s : T.SecretVec) (rho : T.Seed) (msg : T.Msg) (r : T.FoRand),
+      G.alg.pkeDecrypt s (G.alg.pkeEncrypt r (G.alg.derivePk s rho) msg) = msg) :
+    mFfpNgGameCorrProb G.toGame B = 0 :=
+  mFfpNgGameCorrProb_eq_zero_of_correct G.toGame B fun _ sec c => by
+    let _ := T.decEqMsg
+    simp [toGame, failCheck, hcorr]
+
+/-- **Canonical swapped-expectation bound for `p_ind`.** If every fixed candidate `(j, msg, r)`
+fails under a freshly sampled honest key `sec ← G.keyDist` with probability at most `δInd`, then
+`mFfpNgGameIndProb G.toGame B ≤ δInd`. -/
+theorem indProb_le [DecidableEq T.Pk] [DecidableEq T.SecretVec] [DecidableEq T.Seed]
+    {qD : ℕ} {State : Type*} [Fintype State]
+    (B : MFfpNgAdv (Fin M → T.Pk) (Fin M) T.Msg T.FoRand State qD)
+    {δInd : ℝ} (hδ0 : 0 ≤ δInd)
+    (hfail : ∀ (c : FfpCandidate (Fin M) T.Msg T.FoRand),
+      letI := T.decEqMsg
+      G.keyDist.prob (fun sec =>
+        G.alg.pkeDecrypt sec.1
+          (G.alg.pkeEncrypt c.rand (G.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg) ≤ δInd) :
+    mFfpNgGameIndProb G.toGame B ≤ δInd :=
+  mFfpNgGameIndProb_prod_le G.toGame B G.pubDist G.keyDist rfl hδ0 fun _pub c => by
+    let _ := T.decEqMsg
+    exact (Finset.sum_congr rfl fun sec _ => by
+      by_cases h : G.alg.pkeDecrypt sec.1
+        (G.alg.pkeEncrypt c.rand (G.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg <;>
+        simp [toGame, failCheck, h]).trans_le (hfail c)
+
+/-- **Canonical recorded-hybrid failure bound** with tight `(qD + 1) * δInd` overhead. -/
+theorem recorded_hybrid_le [DecidableEq T.Pk] [DecidableEq T.SecretVec] [DecidableEq T.Seed]
+    {ι : Type*} [Fintype ι] {qD : ℕ} {State : Type*} [Fintype State]
+    (C : RecordedHybridChain ι qD)
+    (B : MFfpNgAdv (Fin M → T.Pk) (Fin M) T.Msg T.FoRand State qD)
+    {δStar δInd : ℝ} (hδStar : 0 ≤ δStar) (hδInd : 0 ≤ δInd)
+    (hfail : ∀ (c : FfpCandidate (Fin M) T.Msg T.FoRand),
+      letI := T.decEqMsg
+      G.keyDist.prob (fun sec =>
+        G.alg.pkeDecrypt sec.1
+          (G.alg.pkeEncrypt c.rand (G.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg) ≤ δInd)
+    (L : StoppingSimLink G.toGame B C.roundFailProb δStar) :
+    |C.hybridProb 0 - C.hybridProb (Fin.last qD)| ≤
+      2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv G.toGame B + ((qD : ℝ) + 1) * δInd :=
+  recorded_hybrid_le_mFfpNg_δInd G.toGame B C G.pubDist G.keyDist rfl hδStar hδInd
+    (fun _pub c => by
+      let _ := T.decEqMsg
+      exact (Finset.sum_congr rfl fun sec _ => by
+        by_cases h : G.alg.pkeDecrypt sec.1
+          (G.alg.pkeEncrypt c.rand (G.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg <;>
+          simp [toGame, failCheck, h]).trans_le (hfail c)) L
+
+end CanonicalMFfpNgGame
+
+/-- Numerical sanity check: with the swapped-expectation `(qD + 1) * δInd` term, both Kopis-768
+(`δInd = 2 ^ (-136)`) and Kopis-1024 (`δInd = 2 ^ (-165)`) remain strictly below `2 ^ (-60)` even
+at `qD = 2 ^ 64` (with no `qFO ^ 2 * G t` cliff). -/
+theorem canonical_mFfpNg_kopis_no_cliff :
+    (((2 ^ 64 : ℕ) : ℝ) + 1) * (2 ^ 136 : ℝ)⁻¹ < (2 ^ 71 : ℝ)⁻¹ ∧
+      (2 ^ 71 : ℝ)⁻¹ < (2 ^ 60 : ℝ)⁻¹ ∧
+      (((2 ^ 64 : ℕ) : ℝ) + 1) * (2 ^ 165 : ℝ)⁻¹ < (2 ^ 100 : ℝ)⁻¹ ∧
+      (2 ^ 100 : ℝ)⁻¹ < (2 ^ 60 : ℝ)⁻¹ := by
+  push_cast; norm_num
+
+/-! ## Legacy fixed-key absolute failure-finding helpers (retired, not HHM22 `M-FFP-NG`) -/
+
+section LegacyFixedKey
 
 variable {T : XiphosTypes} {M m q : ℕ} {Z : Type*} [Fintype Z]
   (alg : XiphosAlg T) (toFoRand : BitVec m → T.FoRand) (s : T.SecretVec)
@@ -84,7 +381,7 @@ instance instDecidableIsFailingPlaintext (hFO : T.Msg × T.PkHash → T.FoRand) 
     Decidable (IsFailingPlaintext alg s pubKeys pubPkh hFO j msg) := by
   letI := T.decEqMsg; exact inferInstanceAs (Decidable (_ ≠ _))
 
-/-- Non-fabricable `M-FFP-NG` witness: `(idx, msg)` failing PKE decryption under `s` and `hFO`. -/
+/-- Non-fabricable failure witness: `(idx, msg)` failing PKE decryption under `s` and `hFO`. -/
 structure MFfpNgWitness (hFO : T.Msg × T.PkHash → T.FoRand) where
   /-- Index of the diversified public key witnessing the failure. -/
   idx : Fin M
@@ -98,22 +395,25 @@ theorem MFfpNgWitness.isEmpty_of_perfect_correctness (hFO : T.Msg × T.PkHash �
     (hcorr : ∀ r pk msg, alg.pkeDecrypt s (alg.pkeEncrypt r pk msg) = msg) :
     IsEmpty (MFfpNgWitness alg s pubKeys pubPkh hFO) := ⟨fun w => w.fails (hcorr _ _ _)⟩
 
-/-- Orthogonal projector onto workspace states outputting a failing pair `(j, msg)`. -/
-def ffpOutputProj (hFO : T.Msg × T.PkHash → BitVec m) (extractOutput : Z → Fin M × T.Msg) :
+/-- Legacy orthogonal projector onto workspace states outputting a failing pair `(j, msg)` for a
+fixed secret `s`. Superseded by `CanonicalMFfpNgGame` / `mFfpNgCheckProj`. -/
+def legacyFixedKeyFfpOutputProj (hFO : T.Msg × T.PkHash → BitVec m)
+    (extractOutput : Z → Fin M × T.Msg) :
     QState ((T.Msg × T.PkHash) × BitVec m × Z) →ₗ[ℂ]
       QState ((T.Msg × T.PkHash) × BitVec m × Z) :=
   letI := T.decEqMsg
   coordProj {t | IsFailingPlaintext alg s pubKeys pubPkh (fun x => toFoRand (hFO x))
     (extractOutput t.2.2).1 (extractOutput t.2.2).2}
 
-/-- `ffpOutputProj` is an orthogonal projector. -/
-theorem ffpOutputProj_isProj (hFO : T.Msg × T.PkHash → BitVec m)
+/-- `legacyFixedKeyFfpOutputProj` is an orthogonal projector. -/
+theorem legacyFixedKeyFfpOutputProj_isProj (hFO : T.Msg × T.PkHash → BitVec m)
     (extractOutput : Z → Fin M × T.Msg) :
-    IsProj (ffpOutputProj alg toFoRand s pubKeys pubPkh hFO extractOutput) := by
+    IsProj (legacyFixedKeyFfpOutputProj alg toFoRand s pubKeys pubPkh hFO extractOutput) := by
   let _ := T.fintypeMsg; let _ := T.fintypePkHash; exact coordProj_isProj _
 
-/-- A `q`-query quantum `M-FFP-NG` adversary holding all `M` keys and classical `ivk_c`. -/
-structure MFfpNgAdversary (T : XiphosTypes) (M m : ℕ) (Z : Type*) [Fintype Z] (q : ℕ) where
+/-- Legacy fixed-key `q`-query failure-finding adversary. Not the HHM22 `M-FFP-NG` game; use
+`MFfpNgAdv` with `CanonicalMFfpNgGame` instead. -/
+structure LegacyFixedKeyFfpAdversary (T : XiphosTypes) (M m : ℕ) (Z : Type*) [Fintype Z] (q : ℕ) where
   /-- Quantum algorithm instantiated on `pubKeys` and classical `ivk_c`. -/
   algOf : (Fin M → T.Div × T.Pk) → T.ClassicalIvk →
     @QAlg (T.Msg × T.PkHash) (BitVec m) Z
@@ -121,25 +421,28 @@ structure MFfpNgAdversary (T : XiphosTypes) (M m : ℕ) (Z : Type*) [Fintype Z] 
   /-- Classical readout extracting `(j, msg)` from the workspace register. -/
   extractOutput : Z → Fin M × T.Msg
 
-/-- Winning probability of `A` averaged uniformly over `hFO : T.Msg × T.PkHash → BitVec m`. -/
-noncomputable def mFfpNgAdvantage (ivkC : T.ClassicalIvk) (A : MFfpNgAdversary T M m Z q) : ℝ :=
+/-- Legacy fixed-key absolute failure-finding probability averaged over `hFO`. Superseded by
+`CanonicalMFfpNgGame` and `mFfpNgBitGuessAdv`. -/
+noncomputable def legacyFixedKeyFfpAdvantage (ivkC : T.ClassicalIvk)
+    (A : LegacyFixedKeyFfpAdversary T M m Z q) : ℝ :=
   letI := T.fintypeMsg; letI := T.fintypePkHash; letI := T.decEqMsg; letI := T.decEqPkHash
   (∑ hFO : T.Msg × T.PkHash → BitVec m,
-    measProb (ffpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput)
+    measProb (legacyFixedKeyFfpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput)
       (runQAlgBitVec (A.algOf pubKeys ivkC) hFO)) /
     (Fintype.card (T.Msg × T.PkHash → BitVec m) : ℝ)
 
-/-- Perfect correctness on secret `s` forces `mFfpNgAdvantage = 0` for every adversary. -/
-theorem mFfpNgAdvantage_eq_zero_of_correct (ivkC : T.ClassicalIvk) (A : MFfpNgAdversary T M m Z q)
+/-- Perfect correctness on secret `s` forces `legacyFixedKeyFfpAdvantage = 0`. -/
+theorem legacyFixedKeyFfpAdvantage_eq_zero_of_correct (ivkC : T.ClassicalIvk)
+    (A : LegacyFixedKeyFfpAdversary T M m Z q)
     (hcorr : ∀ r pk msg, alg.pkeDecrypt s (alg.pkeEncrypt r pk msg) = msg) :
-    mFfpNgAdvantage alg toFoRand s pubKeys pubPkh ivkC A = 0 := by
+    legacyFixedKeyFfpAdvantage alg toFoRand s pubKeys pubPkh ivkC A = 0 := by
   let _ := T.fintypeMsg; let _ := T.fintypePkHash; let _ := T.decEqMsg; let _ := T.decEqPkHash
-  unfold mFfpNgAdvantage
+  unfold legacyFixedKeyFfpAdvantage
   have hzero : ∀ hFO : T.Msg × T.PkHash → BitVec m,
-      measProb (ffpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput)
+      measProb (legacyFixedKeyFfpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput)
         (runQAlgBitVec (A.algOf pubKeys ivkC) hFO) = 0 := fun hFO => by
     unfold measProb
-    have hp : ffpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput
+    have hp : legacyFixedKeyFfpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput
         (runQAlgBitVec (A.algOf pubKeys ivkC) hFO) = 0 := by
       ext t
       have hnf : ¬ IsFailingPlaintext alg s pubKeys pubPkh (fun x => toFoRand (hFO x))
@@ -150,21 +453,23 @@ theorem mFfpNgAdvantage_eq_zero_of_correct (ivkC : T.ClassicalIvk) (A : MFfpNgAd
     simp [hp]
   simp [hzero]
 
-/-- Non-vacuity: an always-failing pair `(j₀, m₀)` yields a `0`-query adversary with advantage `1`. -/
-theorem mFfpNgAdvantage_eq_one_of_always_failing (ivkC : T.ClassicalIvk) (j₀ : Fin M) (m₀ : T.Msg)
+/-- Non-vacuity: an always-failing pair `(j₀, m₀)` yields a `0`-query adversary with legacy
+fixed-key failure-finding probability `1`. -/
+theorem legacyFixedKeyFfpAdvantage_eq_one_of_always_failing (ivkC : T.ClassicalIvk) (j₀ : Fin M)
+    (m₀ : T.Msg)
     (hfail : ∀ r : T.FoRand, alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j₀).2 m₀) ≠ m₀) :
-    ∃ A : MFfpNgAdversary T M m Unit 0,
-      mFfpNgAdvantage alg toFoRand s pubKeys pubPkh ivkC A = 1 := by
+    ∃ A : LegacyFixedKeyFfpAdversary T M m Unit 0,
+      legacyFixedKeyFfpAdvantage alg toFoRand s pubKeys pubPkh ivkC A = 1 := by
   let _ := T.fintypeMsg; let _ := T.fintypePkHash; let _ := T.decEqMsg; let _ := T.decEqPkHash
-  let A : MFfpNgAdversary T M m Unit 0 :=
+  let A : LegacyFixedKeyFfpAdversary T M m Unit 0 :=
     { algOf := fun _ _ => QAlg.trivial (m₀, pubPkh j₀) (0 : BitVec m) () 0
       extractOutput := fun _ => (j₀, m₀) }
-  refine ⟨A, ?_⟩; unfold mFfpNgAdvantage
+  refine ⟨A, ?_⟩; unfold legacyFixedKeyFfpAdvantage
   have hone : ∀ hFO : T.Msg × T.PkHash → BitVec m,
-      measProb (ffpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput)
+      measProb (legacyFixedKeyFfpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput)
         (runQAlgBitVec (A.algOf pubKeys ivkC) hFO) = 1 := fun hFO => by
     unfold measProb
-    have hfix : ffpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput
+    have hfix : legacyFixedKeyFfpOutputProj alg toFoRand s pubKeys pubPkh hFO A.extractOutput
         (runQAlgBitVec (A.algOf pubKeys ivkC) hFO) =
         runQAlgBitVec (A.algOf pubKeys ivkC) hFO := by
       ext t
@@ -175,7 +480,7 @@ theorem mFfpNgAdvantage_eq_one_of_always_failing (ivkC : T.ClassicalIvk) (j₀ :
     rw [hfix, norm_runQAlgBitVec, one_pow]
   simp [hone, Finset.sum_const]
 
-end MFFPNG
+end LegacyFixedKey
 
 /-! ## Compressed-DB FO encryption relation and DFMS22 straight-line extraction -/
 
@@ -239,7 +544,7 @@ theorem qrom_fo_extract_disturbance_error_bound {q₂ γ : ℕ} {Z : Type*} [Fin
 
 end FoExtract
 
-/-! ## Secret-free compressed-DB simulator and omitted-`pkh_d` soundness -/
+/-! ## Secret-free compressed-DB simulator (keys-first order) and omitted-`pkh_d` soundness -/
 
 section Sim
 
@@ -306,13 +611,102 @@ theorem matchDbKey_none {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
     · repeat split at h
       all_goals first | cases h | exact ih h j hj' rBits pt hd hct haead hdiv
 
-/-- Scan candidate messages `msgs` for a Stage-1 match in `D_FO` (zero access to `s`). -/
-def findDbCandidate? (q : DecapQuery T) : List T.Msg → Option (Fin M × T.Msg × T.Plaintext)
+/-- Scan `msgs` for a message whose `D_FO (msg, H_pk pk_j)` entry passes Stage 1 under key `j`. -/
+def matchDbMsg? (q : DecapQuery T) (j : Fin M) : List T.Msg → Option (T.Msg × T.Plaintext)
   | [] => none
   | msg :: rest =>
-    match matchDbKey? alg toFoRand pubKeys ivkC O D_FO q msg (List.finRange M) with
-    | some (j, pt) => some (j, msg, pt)
-    | none => findDbCandidate? q rest
+    letI := T.decEqCt; letI := T.decEqDiv
+    let (dJ, pkJ) := pubKeys j
+    match D_FO (msg, O .H_pk pkJ) with
+    | some rBits =>
+      if alg.pkeEncrypt (toFoRand rBits) pkJ msg = q.ctX then
+        let kEnc := O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))
+        match alg.aeadDecrypt kEnc q.aeadCt with
+        | some pt => if alg.extractDiv pt = dJ then some (msg, pt)
+            else matchDbMsg? q j rest
+        | none => matchDbMsg? q j rest
+      else matchDbMsg? q j rest
+    | none => matchDbMsg? q j rest
+
+/-- Soundness of `matchDbMsg?`. -/
+theorem matchDbMsg_some {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
+    {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
+    {O : (xiphosOracleSpec T).Tables} {D_FO : DB (T.Msg × T.PkHash) m}
+    {q : DecapQuery T} {j : Fin M} {msgs : List T.Msg} {msg : T.Msg} {pt : T.Plaintext}
+    (h : matchDbMsg? alg toFoRand pubKeys ivkC O D_FO q j msgs = some (msg, pt)) :
+    msg ∈ msgs ∧ ∃ rBits : BitVec m, D_FO (msg, O .H_pk (pubKeys j).2) = some rBits ∧
+      alg.pkeEncrypt (toFoRand rBits) (pubKeys j).2 msg = q.ctX ∧
+      alg.aeadDecrypt
+        (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt =
+        some pt ∧ alg.extractDiv pt = (pubKeys j).1 := by
+  let _ := T.decEqCt; let _ := T.decEqDiv
+  induction msgs with
+  | nil => simp [matchDbMsg?] at h
+  | cons _ rest ih =>
+    simp only [matchDbMsg?] at h; repeat split at h
+    all_goals first
+      | (cases h; exact ⟨List.mem_cons_self, _, ‹_›, ‹_›, ‹_›, ‹_›⟩)
+      | (obtain ⟨hm, w⟩ := ih h; exact ⟨List.mem_cons_of_mem _ hm, w⟩)
+
+/-- Completeness of `matchDbMsg?`. -/
+theorem matchDbMsg_none {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
+    {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
+    {O : (xiphosOracleSpec T).Tables} {D_FO : DB (T.Msg × T.PkHash) m}
+    {q : DecapQuery T} {j : Fin M} {msgs : List T.Msg}
+    (h : matchDbMsg? alg toFoRand pubKeys ivkC O D_FO q j msgs = none) :
+    ∀ msg ∈ msgs, ∀ (rBits : BitVec m) (pt : T.Plaintext),
+      D_FO (msg, O .H_pk (pubKeys j).2) = some rBits →
+      alg.pkeEncrypt (toFoRand rBits) (pubKeys j).2 msg = q.ctX →
+      alg.aeadDecrypt
+        (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt =
+        some pt → alg.extractDiv pt = (pubKeys j).1 → False := by
+  let _ := T.decEqCt; let _ := T.decEqDiv
+  induction msgs with
+  | nil => intro _ hm; cases hm
+  | cons _ rest ih =>
+    intro msg hm rBits pt hd hct haead hdiv; simp only [matchDbMsg?] at h
+    rcases List.mem_cons.mp hm with rfl | hm'
+    · rw [hd] at h; simp [hct, haead, hdiv] at h
+    · repeat split at h
+      all_goals first | cases h | exact ih h msg hm' rBits pt hd hct haead hdiv
+
+/-- Scan published key indices `js` (keys-first) and candidate messages `msgs` for a Stage-1
+match in `D_FO` (zero access to `s`). -/
+def findDbCandidateAux? (q : DecapQuery T) (msgs : List T.Msg) :
+    List (Fin M) → Option (Fin M × T.Msg × T.Plaintext)
+  | [] => none
+  | j :: rest =>
+    match matchDbMsg? alg toFoRand pubKeys ivkC O D_FO q j msgs with
+    | some (msg, pt) => some (j, msg, pt)
+    | none => findDbCandidateAux? q msgs rest
+
+/-- Scan `(j, msg)` in canonical **keys-first** order (`List.finRange M`, then `msgs`) for a
+Stage-1 match in `D_FO` (zero access to `s`), matching `CandidateExtraction.firstCandidate`. -/
+def findDbCandidate? (q : DecapQuery T) (msgs : List T.Msg) :
+    Option (Fin M × T.Msg × T.Plaintext) :=
+  findDbCandidateAux? alg toFoRand pubKeys ivkC O D_FO q msgs (List.finRange M)
+
+/-- Soundness of `findDbCandidateAux?`. -/
+theorem findDbCandidateAux_some {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
+    {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
+    {O : (xiphosOracleSpec T).Tables} {D_FO : DB (T.Msg × T.PkHash) m}
+    {q : DecapQuery T} {msgs : List T.Msg} {js : List (Fin M)}
+    {j : Fin M} {msg : T.Msg} {pt : T.Plaintext}
+    (h : findDbCandidateAux? alg toFoRand pubKeys ivkC O D_FO q msgs js = some (j, msg, pt)) :
+    j ∈ js ∧ msg ∈ msgs ∧ ∃ rBits : BitVec m, D_FO (msg, O .H_pk (pubKeys j).2) = some rBits ∧
+      alg.pkeEncrypt (toFoRand rBits) (pubKeys j).2 msg = q.ctX ∧
+      alg.aeadDecrypt
+        (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt =
+        some pt ∧ alg.extractDiv pt = (pubKeys j).1 := by
+  induction js with
+  | nil => simp [findDbCandidateAux?] at h
+  | cons j₀ rest ih =>
+    simp only [findDbCandidateAux?] at h
+    cases hm : matchDbMsg? alg toFoRand pubKeys ivkC O D_FO q j₀ msgs with
+    | some mp => rw [hm] at h; cases h; exact ⟨List.mem_cons_self, matchDbMsg_some hm⟩
+    | none =>
+      rw [hm] at h; obtain ⟨hj, hmsg, w⟩ := ih h
+      exact ⟨List.mem_cons_of_mem _ hj, hmsg, w⟩
 
 /-- Soundness of `findDbCandidate?`. -/
 theorem findDbCandidate_some {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
@@ -324,14 +718,30 @@ theorem findDbCandidate_some {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRa
       alg.pkeEncrypt (toFoRand rBits) (pubKeys j).2 msg = q.ctX ∧
       alg.aeadDecrypt
         (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt =
-        some pt ∧ alg.extractDiv pt = (pubKeys j).1 := by
-  induction msgs with
-  | nil => simp [findDbCandidate?] at h
-  | cons m₀ rest ih =>
-    simp only [findDbCandidate?] at h
-    cases hm : matchDbKey? alg toFoRand pubKeys ivkC O D_FO q m₀ (List.finRange M) with
-    | some jp => rw [hm] at h; cases h; exact ⟨List.mem_cons_self, (matchDbKey_some hm).2⟩
-    | none => rw [hm] at h; obtain ⟨hmem, w⟩ := ih h; exact ⟨List.mem_cons_of_mem _ hmem, w⟩
+        some pt ∧ alg.extractDiv pt = (pubKeys j).1 :=
+  (findDbCandidateAux_some h).2
+
+/-- Completeness of `findDbCandidateAux?`. -/
+theorem findDbCandidateAux_none {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
+    {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
+    {O : (xiphosOracleSpec T).Tables} {D_FO : DB (T.Msg × T.PkHash) m}
+    {q : DecapQuery T} {msgs : List T.Msg} {js : List (Fin M)}
+    (h : findDbCandidateAux? alg toFoRand pubKeys ivkC O D_FO q msgs js = none) :
+    ∀ j ∈ js, ∀ (msg : T.Msg) (rBits : BitVec m) (pt : T.Plaintext),
+      msg ∈ msgs → D_FO (msg, O .H_pk (pubKeys j).2) = some rBits →
+      alg.pkeEncrypt (toFoRand rBits) (pubKeys j).2 msg = q.ctX →
+      alg.aeadDecrypt
+        (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt =
+        some pt → alg.extractDiv pt = (pubKeys j).1 → False := by
+  induction js with
+  | nil => intro _ hj; cases hj
+  | cons _ rest ih =>
+    intro j hj msg rBits pt hmem hd hct haead hdiv; simp only [findDbCandidateAux?] at h
+    split at h
+    · cases h
+    · rcases List.mem_cons.mp hj with rfl | hj'
+      · exact matchDbMsg_none ‹_› msg hmem rBits pt hd hct haead hdiv
+      · exact ih h j hj' msg rBits pt hmem hd hct haead hdiv
 
 /-- Completeness of `findDbCandidate?`. -/
 theorem findDbCandidate_none {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
@@ -344,19 +754,11 @@ theorem findDbCandidate_none {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRa
       alg.pkeEncrypt (toFoRand rBits) (pubKeys j).2 msg = q.ctX →
       alg.aeadDecrypt
         (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt =
-        some pt → alg.extractDiv pt = (pubKeys j).1 → False := by
-  induction msgs with
-  | nil => intro _ _ _ _ hm; cases hm
-  | cons _ rest ih =>
-    intro j msg rBits pt hmem hd hct haead hdiv; simp only [findDbCandidate?] at h
-    split at h
-    · cases h
-    · rcases List.mem_cons.mp hmem with rfl | hmem'
-      · exact matchDbKey_none ‹_› j (List.mem_finRange j) rBits pt hd hct haead hdiv
-      · exact ih h j msg rBits pt hmem' hd hct haead hdiv
+        some pt → alg.extractDiv pt = (pubKeys j).1 → False :=
+  fun j => findDbCandidateAux_none h j (List.mem_finRange j)
 
 /-- **Secret-free compressed-DB U-12 simulator (`simDecapU12FromDB`).** Uses only `pubKeys`,
-classical `ivk_c`, and `D_FO` (zero access to `s`). -/
+classical `ivk_c`, and `D_FO` in canonical keys-first order (zero access to `s`). -/
 def simDecapU12FromDB (msgs : List T.Msg) (q : DecapQuery T) : U12Outcome T.Note :=
   match findDbCandidate? alg toFoRand pubKeys ivkC O D_FO q msgs with
   | none => .botStage1
@@ -368,7 +770,7 @@ inductive QromClosureFoBreak (alg : XiphosAlg T) (s : T.SecretVec) (rhoOf : T.Di
     (pubKeys : Fin M → T.Div × T.Pk) (ivkC : T.ClassicalIvk)
     (O : (xiphosOracleSpec T).Tables) (D_FO : DB (T.Msg × T.PkHash) m)
     (msgs : List T.Msg) (q : DecapQuery T) where
-  /-- Concrete `M-FFP-NG` decryption-failure witness found in `D_FO`. -/
+  /-- Concrete decryption-failure witness found in `D_FO`. -/
   | ffpWitness (w : MFfpNgWitness alg s pubKeys (fun j => O .H_pk (pubKeys j).2) (O .H_FO))
   /-- Valid ciphertext for a published key whose `(msg, pkh_j)` is missing from `D_FO` or `msgs`. -/
   | unextractedValidCt (j : Fin M) (msg : T.Msg) (pt : T.Plaintext)
@@ -471,7 +873,7 @@ theorem closure_fo_hss_omits_pkh_binding (s : T.SecretVec) (rhoOf : T.Div → T.
 
 end Sim
 
-/-! ## HHM22 + DFMS22 Explicit-Reject Closure-FO Decryption-Simulation Theorem -/
+/-! ## Zhandry `H_ct` and `H_pk` collision bounds -/
 
 /-- Zhandry `H_ct` collision bound from `CompressedOracle.qrom_collision_prob_le`. -/
 theorem qrom_hct_collision_prob_le {T : XiphosTypes} {m qCt : ℕ} {Z : Type*}
@@ -486,62 +888,5 @@ theorem qrom_hpk_collision_prob_le {T : XiphosTypes} {m qPk : ℕ} {Z : Type*}
     letI : DecidableEq T.Pk := T.decEqPk
     measProb dbCollisionProj (runCompAlg A_pk) ≤ qromCollBound qPk m := by
   let _ := T.decEqPk; exact qrom_collision_prob_le A_pk
-
-/-- Hybrid-chain decomposition for HHM22 + DFMS22 Closure-FO decryption simulation. -/
-structure QromClosureFoHybrid {T : XiphosTypes} {M m qD qFO qCt qPk : ℕ}
-    {Z_ffp Z_ct Z_pk : Type*} [Fintype T.Ct] [Fintype T.Pk]
-    [Fintype Z_ffp] [Fintype Z_ct] [Fintype Z_pk]
-    (alg : XiphosAlg T) (toFoRand : BitVec m → T.FoRand)
-    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
-    (ivkC : T.ClassicalIvk) (γ : ℕ) (ε_ik aeadForge : ℝ) where
-  /-- Acceptance probability with real `O_Dec^{U12}` using `s`. -/
-  probReal : ℝ
-  /-- Acceptance probability after excluding `H_ct` and `H_pk` collisions. -/
-  probNoColl : ℝ
-  /-- Acceptance probability after compressed-database online extraction on `H_FO`. -/
-  probExt : ℝ
-  /-- Acceptance probability with the secret-free simulator (zero access to `s`). -/
-  probSim : ℝ
-  /-- `H_ct` collision-finding `QAlg` projection. -/
-  ctCollAlg : QAlg T.Ct (BitVec m) Z_ct qCt
-  /-- `H_pk` collision-finding `QAlg` projection. -/
-  pkCollAlg : QAlg T.Pk (BitVec m) Z_pk qPk
-  /-- Extracted `M-FFP-NG` adversary. -/
-  ffpAdv : MFfpNgAdversary T M m Z_ffp qFO
-  /-- Collision-exclusion step bounded by `ctCollAlg` and `pkCollAlg`. -/
-  hCollStep :
-    |probReal - probNoColl| ≤
-      @measProb (T.Ct × BitVec m × Z_ct × DB T.Ct m) _
-        (@dbCollisionProj T.Ct Z_ct _ T.decEqCt m)
-        (@runCompAlg T.Ct Z_ct _ _ m qCt T.decEqCt ctCollAlg) +
-      @measProb (T.Pk × BitVec m × Z_pk × DB T.Pk m) _
-        (@dbCollisionProj T.Pk Z_pk _ T.decEqPk m)
-        (@runCompAlg T.Pk Z_pk _ _ m qPk T.decEqPk pkCollAlg)
-  /-- Extraction + `γ`-spread + key-independent failure + AEAD forgery step. -/
-  hExtStep : |probNoColl - probExt| ≤ ε_ik + gammaSpreadError qD qFO γ + aeadForge
-  /-- HHM22 non-generic decryption-failure step across `qD + 1` points. -/
-  hFfpStep :
-    |probExt - probSim| ≤
-      2 * ((qD : ℝ) + 1) * mFfpNgAdvantage alg toFoRand s pubKeys pubPkh ivkC ffpAdv
-
-/-- **HHM22 + DFMS22 Explicit-Reject Closure-FO Decryption-Simulation Theorem.** -/
-theorem qrom_closure_fo_sim_prob_le {T : XiphosTypes} {M m qD qFO qCt qPk : ℕ}
-    {Z_ffp Z_ct Z_pk : Type*} [Fintype T.Ct] [Fintype T.Pk]
-    [Fintype Z_ffp] [Fintype Z_ct] [Fintype Z_pk]
-    {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
-    {s : T.SecretVec} {pubKeys : Fin M → T.Div × T.Pk} {pubPkh : Fin M → T.PkHash}
-    {ivkC : T.ClassicalIvk} {γ : ℕ} {ε_ik aeadForge : ℝ}
-    (H : QromClosureFoHybrid (qD := qD) (qFO := qFO) (qCt := qCt) (qPk := qPk)
-      (Z_ffp := Z_ffp) (Z_ct := Z_ct) (Z_pk := Z_pk)
-      alg toFoRand s pubKeys pubPkh ivkC γ ε_ik aeadForge) :
-    |H.probReal - H.probSim| ≤
-      closureFoSimBound qD qFO qCt qPk m γ
-        (mFfpNgAdvantage alg toFoRand s pubKeys pubPkh ivkC H.ffpAdv) ε_ik aeadForge := by
-  let _ := T.decEqCt; let _ := T.decEqPk
-  have h1 := H.hCollStep.trans
-    (add_le_add (qrom_hct_collision_prob_le H.ctCollAlg) (qrom_hpk_collision_prob_le H.pkCollAlg))
-  unfold closureFoSimBound
-  linarith [H.hExtStep, H.hFfpStep, abs_sub_le H.probReal H.probNoColl H.probExt,
-    abs_sub_le H.probReal H.probExt H.probSim]
 
 end Xiphos.QROM

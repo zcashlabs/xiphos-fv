@@ -499,6 +499,27 @@ def HasDfrHit {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T) (s : T.SecretVec)
 def HasDivHit {T : XiphosTypes} (unpubSeed : T.Seed) (log : (xiphosOracleSpec T).Log) : Prop :=
   ∃ d : T.Div, ⟨.H_div, (unpubSeed, d)⟩ ∈ log.keys
 
+/-- Per-key PKE decryption failure rate (HHK17 δ-correctness): worst-case over messages `m` of the
+decryption failure probability over `r ← uniform T.FoRand` for a fixed `(s, pk)`. -/
+noncomputable def pkeKeyDfr {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec) (pk : T.Pk) :
+    ℝ≥0∞ :=
+  ⨆ m : T.Msg, (uniform T.FoRand).toOuterMeasure
+    {r | alg.pkeDecrypt s (alg.pkeEncrypt r pk m) ≠ m}
+
+/-- Worst-key decryption failure rate across a family of `M` diversified public keys sharing `s`:
+`max_{j : Fin M} pkeKeyDfr alg s (pubKeys j).2`. -/
+noncomputable def pkeMaxKeyDfr {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T) (s : T.SecretVec)
+    (pubKeys : Fin M → T.Div × T.Pk) : ℝ≥0∞ :=
+  ⨆ j : Fin M, pkeKeyDfr alg s (pubKeys j).2
+
+/-- Every `(j, m)` decryption failure probability is bounded by `pkeMaxKeyDfr alg s pubKeys`. -/
+theorem pke_fail_prob_le_maxKeyDfr {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
+    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (j : Fin M) (m : T.Msg) :
+    (uniform T.FoRand).toOuterMeasure
+      {r | alg.pkeDecrypt s (alg.pkeEncrypt r (pubKeys j).2 m) ≠ m} ≤
+      pkeMaxKeyDfr alg s pubKeys :=
+  le_iSup_of_le j (le_iSup_of_le m le_rfl)
+
 private theorem dfr_bad_prob_le {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
     (hinj : Function.Injective pubPkh) {δ_DFR : ℝ≥0∞}
@@ -1646,5 +1667,39 @@ theorem u12_zero_s_leakage_prob_le :
   game12_hop_prob_le alg s pubKeys pubPkh hinjPk hinjPkh ivkC challenge hDFR hSpread hAead hq E
 
 end Hop
+
+/-- **Per-key HHK17 δ-correctness Game 1 → Game 2 bound.** Uses the exact per-key-family DFR
+`pkeMaxKeyDfr alg s pubKeys` directly without requiring a worst-case-over-all-keys `δ_DFR` bound,
+enabling key-averaged HHK17 δ-correctness integration over `(s, rho)`. -/
+theorem game12_hop_prob_le_of_maxKeyDfr {T : XiphosTypes} {M : ℕ} {α : Type} (alg : XiphosAlg T)
+    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
+    (hinjPk : Function.Injective fun j => (pubKeys j).2) (hinjPkh : Function.Injective pubPkh)
+    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) {γ ε_aead : ℝ≥0∞}
+    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+      (uniform T.FoRand).toOuterMeasure {r | alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ (c : T.AeadCt),
+      (uniform T.AeadKey).toOuterMeasure {k | (alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    {A : CcaAdversary T α} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
+    (hq : CcaQueryBound A qRO qD) (E : Set α) :
+    let initLog := setupPubPkLog pubKeys pubPkh
+    let bound : ℝ≥0∞ :=
+      (qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
+        (qRO .H_FO : ℝ≥0∞) * pkeMaxKeyDfr alg s pubKeys +
+        (qD : ℝ≥0∞) * (ε_aead +
+          ((qRO .H_KDF + qD : ℕ) : ℝ≥0∞) / Fintype.card T.SharedSecret +
+          ((M + qRO .H_pk : ℕ) : ℝ≥0∞) / Fintype.card T.Seed +
+          (qRO .H_FO : ℝ≥0∞) / Fintype.card T.PkHash + γ)
+    ((uniform T.Seed).bind fun unpubSeed =>
+      (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge A).runRandom initLog).toOuterMeasure
+        {y | y.1 ∈ E} ≤
+      ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge A []).runRandom initLog).toOuterMeasure
+        {y | y.1 ∈ E} + bound ∧
+    ((compileCcaGame2 alg pubKeys pubPkh ivkC challenge A []).runRandom initLog).toOuterMeasure
+        {y | y.1 ∈ E} ≤
+      ((uniform T.Seed).bind fun unpubSeed =>
+        (compileCcaGame1 alg s pubKeys unpubSeed ivkC challenge A).runRandom initLog).toOuterMeasure
+          {y | y.1 ∈ E} + bound :=
+  game12_hop_prob_le alg s pubKeys pubPkh hinjPk hinjPkh ivkC challenge
+    (pke_fail_prob_le_maxKeyDfr alg s pubKeys) hSpread hAead hq E
 
 end Xiphos.Security

@@ -43,4 +43,6 @@ public import Xiphos.QROM.LiveCapstone
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge
+public import Xiphos.TrustedDefs
+public import Xiphos.Meta.InhabitanceTests
 public import Xiphos.TrustBoundary

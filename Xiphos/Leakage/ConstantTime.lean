@@ -5,12 +5,22 @@ module
 /-!
 # Formal constant-time leakage semantics
 
-Defines a standard Barthe–Almeida–EasyCrypt-CT leakage monad `CTComp α := α × Trace`, where
-`Trace := List LeakEvent` records branches, memory addresses, and variable-time operations.
+Defines a shallow Barthe–Almeida–EasyCrypt-CT leakage monad `CTComp α := α × Trace`, where
+`Trace := List LeakEvent` records branches, buffer-tagged memory accesses, and tagged operations.
 All definitions are computable and require no Mathlib imports.
+
+## Scope and limitations
+
+`CTComp` is a **shallow trace model** for verifying algorithmic control-flow, indexing, and
+selection structure composed with explicit trusted leaf-primitive constant-time contracts.
+It is **not** a bytecode, AST, or compiler verifier: it cannot detect secret-dependent branches,
+spills, or variable-time instructions introduced during Rust/LLVM compilation. Compiled-binary
+constant-time behavior is audited externally by the 15-configuration LLVM IR taint audit and
+Apple Silicon M5 Ultra `dudect`/`DIT` harnesses.
 
 ## Core definitions and laws
 
+* Events: `BufferId`, `LeakEvent` (`branch`, `memAccess`, `varTimeOp`), `Trace`, and `CTComp`.
 * Primitives: `ctSelect`, `ctSelectComp`, `branchIf`, `memLoad` / `memLoadFn`, `fixedLoop`,
   `ctEq`, `ctAndCT`, and `ctEqBytes`.
 * Non-interference predicate `IsCT f := ∀ pub sec₁ sec₂, (f pub sec₁).2 = (f pub sec₂).2`,
@@ -22,10 +32,15 @@ namespace Xiphos.Leakage
 
 /-! ## Leakage events, traces, and the `CTComp` monad -/
 
+/-- Identifier distinguishing separate memory buffers so equal offsets in distinct buffers do not
+alias in leakage traces. -/
+abbrev BufferId : Type := Nat
+
 /-- Observable side-channel event emitted during instrumented execution. -/
 inductive LeakEvent where
   /-- Control-flow branch taken on Boolean condition `b`. -/ | branch (b : Bool)
-  /-- Memory load or store targeting index/address `a`. -/ | memAddr (a : Nat)
+  /-- Memory load or store targeting buffer `buf` at offset or index `offset`. -/
+  | memAccess (buf : BufferId) (offset : Nat)
   /-- Tagged operation with public or input-dependent timing cost `cost`. -/
   | varTimeOp (tag : Nat) (cost : Nat)
   deriving DecidableEq, Repr
@@ -137,18 +152,25 @@ def branchIf {α : Type} (cond : Bool) (whenTrue whenFalse : CTComp α) : CTComp
 @[simp] theorem branchIf_false_snd {α : Type} (whenTrue whenFalse : CTComp α) :
     (branchIf false whenTrue whenFalse).2 = LeakEvent.branch false :: whenFalse.2 := rfl
 
-/-- Instrumented list lookup emitting `.memAddr idx`. -/
-def memLoad {α : Type} (table : List α) (idx : Nat) (default : α) : CTComp α :=
-  (table.getD idx default, [LeakEvent.memAddr idx])
-/-- Instrumented total table lookup emitting `.memAddr idx.val`. -/
-def memLoadFn {n : Nat} {α : Type} (table : Fin n → α) (idx : Fin n) : CTComp α :=
-  (table idx, [LeakEvent.memAddr idx.val])
+/-- Instrumented list lookup in buffer `buf` emitting `.memAccess buf idx`. -/
+def memLoad {α : Type} (buf : BufferId) (table : List α) (idx : Nat) (default : α) : CTComp α :=
+  (table.getD idx default, [LeakEvent.memAccess buf idx])
+/-- Value projection of `memLoad`. -/
+@[simp] theorem memLoad_fst {α : Type} (buf : BufferId) (table : List α) (idx : Nat)
+    (default : α) : (memLoad buf table idx default).1 = table.getD idx default := rfl
+/-- Trace projection of `memLoad`. -/
+@[simp] theorem memLoad_snd {α : Type} (buf : BufferId) (table : List α) (idx : Nat)
+    (default : α) : (memLoad buf table idx default).2 = [LeakEvent.memAccess buf idx] := rfl
+/-- Instrumented total table lookup in buffer `buf` emitting `.memAccess buf idx.val`. -/
+def memLoadFn {n : Nat} {α : Type} (buf : BufferId) (table : Fin n → α) (idx : Fin n) :
+    CTComp α :=
+  (table idx, [LeakEvent.memAccess buf idx.val])
 /-- Value projection of `memLoadFn`. -/
-@[simp] theorem memLoadFn_fst {n : Nat} {α : Type} (table : Fin n → α) (idx : Fin n) :
-    (memLoadFn table idx).1 = table idx := rfl
+@[simp] theorem memLoadFn_fst {n : Nat} {α : Type} (buf : BufferId) (table : Fin n → α)
+    (idx : Fin n) : (memLoadFn buf table idx).1 = table idx := rfl
 /-- Trace projection of `memLoadFn`. -/
-@[simp] theorem memLoadFn_snd {n : Nat} {α : Type} (table : Fin n → α) (idx : Fin n) :
-    (memLoadFn table idx).2 = [LeakEvent.memAddr idx.val] := rfl
+@[simp] theorem memLoadFn_snd {n : Nat} {α : Type} (buf : BufferId) (table : Fin n → α)
+    (idx : Fin n) : (memLoadFn buf table idx).2 = [LeakEvent.memAccess buf idx.val] := rfl
 
 /-- Runs `body` for indices `0 .. k - 1` (`k ≤ n`), emitting only public loop indices. -/
 def fixedLoopAux {α : Type} (n : Nat) (init : α) (body : Fin n → α → CTComp α) :
@@ -362,13 +384,17 @@ theorem IsCT.branchIf_pub (cond : Pub → Bool) {whenTrue whenFalse : Pub → Se
     · simp only [h, branchIf_false_snd]; exact congrArg _ (hf pub sec₁ sec₂)
     · simp only [h, branchIf_true_snd]; exact congrArg _ (ht pub sec₁ sec₂)
 
-/-- Memory load at a **public** list index is constant-time. -/
-theorem IsCT.memLoad_pub (table : Pub → Sec → List α) (idx : Pub → Nat) (default : Pub → Sec → α) :
-    IsCT (fun pub sec => Xiphos.Leakage.memLoad (table pub sec) (idx pub) (default pub sec)) :=
+/-- Memory load at a **public** buffer ID and list index is constant-time. -/
+theorem IsCT.memLoad_pub (buf : Pub → BufferId) (table : Pub → Sec → List α)
+    (idx : Pub → Nat) (default : Pub → Sec → α) :
+    IsCT (fun pub sec =>
+      Xiphos.Leakage.memLoad (buf pub) (table pub sec) (idx pub) (default pub sec)) :=
   fun _ _ _ => rfl
-/-- Memory load at a **public** `Fin n` index is constant-time. -/
-theorem IsCT.memLoadFn_pub {n : Nat} (table : Pub → Sec → Fin n → α) (idx : Pub → Fin n) :
-    IsCT (fun pub sec => Xiphos.Leakage.memLoadFn (table pub sec) (idx pub)) := fun _ _ _ => rfl
+/-- Memory load at a **public** buffer ID and `Fin n` index is constant-time. -/
+theorem IsCT.memLoadFn_pub {n : Nat} (buf : Pub → BufferId) (table : Pub → Sec → Fin n → α)
+    (idx : Pub → Fin n) :
+    IsCT (fun pub sec => Xiphos.Leakage.memLoadFn (buf pub) (table pub sec) (idx pub)) :=
+  fun _ _ _ => rfl
 
 /-- **Fixed-bound loop law.** `fixedLoopAux` is constant-time when each step's trace ignores `sec`
 and `acc`. -/

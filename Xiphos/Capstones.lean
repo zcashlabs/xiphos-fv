@@ -9,25 +9,33 @@ public import Xiphos.Security.MLWR
 public import Xiphos.Security.Game234
 public import Xiphos.Security.Unlinkability
 public import Xiphos.Security.QROMBounds
+public import Xiphos.Security.UnifiedROM
+public import Xiphos.Kopis.Ring
+public import Xiphos.Kopis.PKE
+public import Xiphos.Kopis.Serialize
+public import Xiphos.Kopis.Bridge
 
 @[expose] public section
 
 /-!
 # Concrete security capstones for Xiphos-768 and Xiphos-1024
 
-Specializes the classical-ROM, Decision-MLWR, AEAD IND-CPA, and Berik U-12 zero-`s` leakage
-reductions to deployed parameters at `M = 10^6`, 256-bit hashes/seeds (`2^256`), and Kopis DFRs
-`δ_768 = 2⁻¹³⁶`, `δ_1024 = 2⁻¹⁶⁵`. Residual assumptions (MLWR, AEAD, DFR, spreadness, `mat_seed`
-secrecy / Finding F-01) appear as explicit hypotheses or advantage terms; QROM figures are
-algebraic evaluations of published formulas from `QROMBounds`.
+Specializes the classical-ROM, Decision-MLWR, AEAD IND-CPA, adaptive unlinkability, and Berik
+U-12 zero-`s` leakage reductions to concrete Kopis-768 / Kopis-1024 types at `M = 10^6`, 256-bit
+hashes/seeds (`2^256`), and Kopis key-averaged HHK17 DFRs `δ_768 = 2⁻¹³⁶`, `δ_1024 = 2⁻¹⁶⁵`.
+Residual assumptions (MLWR, AEAD, `genMat`/`genSecret` XOF pseudorandomness, key-averaged DFR,
+and spreadness) appear as explicit hypotheses or advantage terms; QROM figures are algebraic
+evaluations of published formulas from `QROMBounds`.
 -/
 
 namespace Xiphos.Capstones
 
 open Xiphos
+open Xiphos.Kopis
 open Xiphos.Oracle
 open Xiphos.Security
 open Xiphos.Security.QROMBounds
+open Xiphos.Spec
 open scoped ENNReal
 
 /-! ## Bridge equations tying abstract parameters to deployed literals -/
@@ -91,6 +99,17 @@ theorem xiphos768_unlink_samples_eq :
 samples per secret key. -/
 theorem xiphos1024_unlink_samples_eq :
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6 + 1) = 1024001024 := rfl
+
+/-- Exact cardinality of the 32-byte seed/hash type `Bytes 32` (`Vector UInt8 32`):
+`Fintype.card (Bytes 32) = 2 ^ 256` for any `Fintype` instance on `Bytes 32`. -/
+theorem card_bytes32 [Fintype (Bytes 32)] : Fintype.card (Bytes 32) = 2 ^ 256 := by
+  have heq : Bytes 32 ≃ (Fin 32 → Fin 256) :=
+    ⟨fun v i => (v[i.val]).toBitVec.toFin,
+     fun f => Vector.ofFn fun i => UInt8.ofBitVec (BitVec.ofFin (f i)),
+     fun v => Vector.ext fun i hi => by simp,
+     fun f => funext fun i => by simp⟩
+  rw [Fintype.card_congr heq, Fintype.card_fun, Fintype.card_fin, Fintype.card_fin]
+  norm_num
 
 /-! ## `ℝ≥0∞` arithmetic helpers for concrete capstones -/
 
@@ -242,151 +261,371 @@ theorem xiphos1024_u12_zero_s_leakage_capstone {T : XiphosTypes} (alg : XiphosAl
   u12_zero_s_leakage_capstone_of alg s pubKeys pubPkh hinjPk hinjPkh ivkC challenge
     hSeed hSS hPkh hDFR hSpread hAead hq hqRO
 
-/-! ## Diversified Public-Key Unlinkability capstones (`M = 10^6`) -/
+/-! ## Concrete Kopis-768 / Kopis-1024 Unified IND-CCA2 + U-12 Capstones (`M = 10^6`) -/
 
-private theorem unlinkability_capstone_of {Secret Matrix Sample Seed : Type*}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype Seed] [Nonempty Seed] [DecidableEq Seed]
-    (cfg : MLWRConfig Secret Matrix Sample) (A : UnlinkabilityAdversary Matrix Sample (10 ^ 6))
-    (hSeed : Fintype.card Seed = 2 ^ 256) (queriedSeeds : List Seed) :
-    (unlinkGuessGame cfg (10 ^ 6) A) true ≤
-      (2 : ℝ≥0∞)⁻¹ +
-      mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist0 cfg (10 ^ 6) A) +
-      mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) A) ∧
-    ((uniform Seed).bind fun ms0 =>
-      (uniform Seed).map fun ms1 =>
-        decide (ms0 ∈ queriedSeeds ∨ ms1 ∈ queriedSeeds)) true ≤
-      2 * (queriedSeeds.length : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) := by
-  refine ⟨diversified_pk_unlinkability_prob_le cfg (10 ^ 6) A, ?_⟩
-  simpa [show (Fintype.card Seed : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 by rw [hSeed]; norm_cast] using
-    unlinkability_matSeed_hit_prob_le queriedSeeds
+/-- Concrete byte-message `MKeyPkeScheme` wrapping `kopisMKeyPkeScheme` via `codec.deserializeMsg`
+(`Bytes 32 ≃ Poly2 params`), matching `kopisXiphosPrimitives.pkeEncrypt` and
+`kopisEncodeCt_encrypt` directly. -/
+noncomputable def kopisByteMKeyPkeScheme (params : XiphosParams) (codec : KopisCodec params)
+    (keySecretDist encSecretDist : PMF (VecR (ZMod params.q) params.n params.ℓ)) :
+    MKeyPkeScheme (VecR (ZMod params.q) params.n params.ℓ) (VecR (ZMod params.q) params.n params.ℓ)
+      (MatR (ZMod params.q) params.n params.ℓ) (VecR (ZMod params.p) params.n params.ℓ)
+      (VecR (ZMod params.p) params.n params.ℓ) (PolyT params) (PolyT params) (Bytes 32) where
+  keyCfg := (kopisMKeyPkeScheme params keySecretDist encSecretDist).keyCfg
+  encSecretDist := (kopisMKeyPkeScheme params keySecretDist encSecretDist).encSecretDist
+  encU := (kopisMKeyPkeScheme params keySecretDist encSecretDist).encU
+  encMask := (kopisMKeyPkeScheme params keySecretDist encSecretDist).encMask
+  maskMsg mask m :=
+    (kopisMKeyPkeScheme params keySecretDist encSecretDist).maskMsg mask (codec.deserializeMsg m)
+  maskMsg_bijective m :=
+    (kopisMKeyPkeScheme params keySecretDist encSecretDist).maskMsg_bijective
+      (codec.deserializeMsg m)
 
-/-- **Xiphos-768 Diversified Public-Key Unlinkability capstone (`M = 10^6`).** One-shot
-`(10^6 + 1)`-block Decision-MLWR bound (`768,000,768` scalar LWR samples per key) plus the
-`2 * q / 2^256` ROM `mat_seed` secrecy bound (Finding F-01). -/
-theorem xiphos768_unlinkability_capstone {Secret Matrix Sample Seed : Type*}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype Seed] [Nonempty Seed] [DecidableEq Seed]
-    (cfg : MLWRConfig Secret Matrix Sample)
-    (A : UnlinkabilityAdversary Matrix Sample (10 ^ 6))
-    (hSeed : Fintype.card Seed = 2 ^ 256)
-    (queriedSeeds : List Seed) :
+/-- Concrete Kopis-768 byte-message `MKeyPkeScheme` with i.i.d. `CBD_8` secrets. -/
+noncomputable def kopis768ByteMKeyPkeScheme :=
+  kopisByteMKeyPkeScheme xiphos768Params kopis768Codec
+    (cbdSecretPMF xiphos768Params) (cbdSecretPMF xiphos768Params)
+
+/-- Concrete Kopis-1024 byte-message `MKeyPkeScheme` with i.i.d. `CBD_6` secrets. -/
+noncomputable def kopis1024ByteMKeyPkeScheme :=
+  kopisByteMKeyPkeScheme xiphos1024Params kopis1024Codec
+    (cbdSecretPMF xiphos1024Params) (cbdSecretPMF xiphos1024Params)
+
+/-- **Concrete Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
+Pins concrete Kopis-768 types (`VecR`/`MatR`/`PolyT` over `xiphos768Params`, `Bytes 32` seeds and
+messages, `Bytes 11` diversifiers, `Bytes 992` public keys, `Bytes 1088` ciphertexts),
+`kopis768ByteMKeyPkeScheme` (wrapping `kopis768MKeyPkeScheme` via `deserializeElem1`),
+`kopisEncodePk`/`kopisEncodeCt` over `kopis768Codec`, and key-averaged HHK17 DFR `δ_768 = 2⁻¹³⁶`
+over `cbdSecretPMF xiphos768Params`. All type/scheme hypotheses are plain typed equalities (zero
+`HEq`) and are used to derive the concrete `alg.derivePk` and `alg.pkeEncrypt` wire-format
+identities in the conclusion. Explicitly assumes selective challenge scope (`pt0, pt1, challengeIdx,
+epkStar` are fixed in `ucfg.cfg`). Residual MLWR, AEAD, `genSecret` XOF pseudorandomness,
+key-averaged DFR, and spreadness terms remain explicit. Classical ROM only. -/
+theorem xiphos768_unified_rom_capstone
+    (T : XiphosTypes)
+    (hSecVec : T.SecretVec = VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (hSeedT : T.Seed = Bytes 32) (hMsgT : T.Msg = Bytes 32)
+    (_hDivT : T.Div = Bytes 11) (hPkT : T.Pk = Bytes xiphos768Params.pkSize)
+    (hCtT : T.Ct = Bytes xiphos768Params.ctSize)
+    (hSST : T.SharedSecret = Bytes 32) (hPkhT : T.PkHash = Bytes 32)
+    (hCthT : T.CtHash = Bytes 32) (_hFoT : T.FoRand = Bytes 32)
+    (ucfg : UnifiedConfig T
+      (VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (PolyT xiphos768Params) (PolyT xiphos768Params) (10 ^ 6))
+    (hKeyCfg : ∀ (A : MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+        (s : T.SecretVec),
+      ucfg.cfg.pke.keyCfg.roundProd A s =
+        kopis768MKeyPkeScheme.keyCfg.roundProd A (cast hSecVec s))
+    (hKeyDist : ∀ s : T.SecretVec,
+      ucfg.cfg.pke.keyCfg.secretDist s =
+        cbdSecretPMF xiphos768Params (cast hSecVec s))
+    (hEnc : ∀ A b s' (m : T.Msg),
+      ucfg.cfg.pke.encrypt A b s' m =
+        kopis768ByteMKeyPkeScheme.encrypt A b s' (cast hMsgT m))
+    (hEncPk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.encodePk rho b =
+        cast hPkT.symm (kopisEncodePk xiphos768Params kopis768Codec (cast hSeedT rho) b))
+    (hEncCt : ∀ ct,
+      ucfg.cfg.encodeCt ct =
+        cast hCtT.symm (kopisEncodeCt xiphos768Params kopis768Codec ct))
+    {γ ε_aead : ℝ≥0∞}
+    (hDFR : ∑' s : T.SecretVec, cbdSecretPMF xiphos768Params (cast hSecVec s) *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 136)⁻¹)
+    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+      (uniform T.FoRand).toOuterMeasure {r | ucfg.cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ (c : T.AeadCt),
+      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
+    let totalBound : ℝ≥0∞ := unifiedCapTotal ucfg A qH qD 136 γ ε_aead
+    mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6) = 768000000 ∧
+      pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound ∧
+      (guessBitGame (unifiedGame0Dist ucfg A)) true ≤ (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * totalBound ∧
+      (∀ (s : T.SecretVec) (rho : T.Seed),
+        ucfg.cfg.alg.derivePk s rho =
+          cast hPkT.symm (kopisEncodePk xiphos768Params kopis768Codec (cast hSeedT rho)
+            (kopis768MKeyPkeScheme.keyCfg.roundProd (ucfg.cfg.genMat rho) (cast hSecVec s)))) ∧
+      (∀ (s : T.SecretVec) (rho : T.Seed) (r : T.FoRand) (m : T.Msg),
+        ucfg.cfg.alg.pkeEncrypt r (ucfg.cfg.alg.derivePk s rho) m =
+          cast hCtT.symm (kopisEncodeCt xiphos768Params kopis768Codec
+            (kopis768ByteMKeyPkeScheme.encrypt (ucfg.cfg.genMat rho)
+              (kopis768MKeyPkeScheme.keyCfg.roundProd (ucfg.cfg.genMat rho) (cast hSecVec s))
+              (ucfg.cfg.genSecret r) (cast hMsgT m)))) ∧
+      (2 * ((1 + 8 * 2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
+          (unifiedRomTailNum (2 ^ 48) (2 ^ 32) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+        ((2 : ℝ≥0∞) ^ 82)⁻¹) ∧
+      (2 * ((1 + 8 * 2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
+          (unifiedRomTailNum (2 ^ 64) (2 ^ 40) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+        ((2 : ℝ≥0∞) ^ 66)⁻¹) := by
+  have hcard {α : Type} [Fintype α] (h : α = Bytes 32) : Fintype.card α = 2 ^ 256 := by
+    subst h; exact card_bytes32
+  have hDFR' : ∑' s : T.SecretVec, ucfg.cfg.pke.keyCfg.secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 136)⁻¹ := by
+    simpa only [hKeyDist] using hDFR
+  have hbase := Xiphos.Security.xiphos768_unified_rom_capstone ucfg
+    (hcard hSeedT) (hcard hMsgT) (hcard hSST) (hcard hPkhT) (hcard hCthT)
+    hDFR' hSpread hAead A hqRO hqD
+  refine ⟨hbase.1, hbase.2.1, hbase.2.2.1, ?_, ?_, hbase.2.2.2.1, hbase.2.2.2.2⟩
+  · intro s rho
+    rw [← ucfg.encodePk_roundProd s rho, hEncPk, hKeyCfg]
+  · intro s rho r m
+    rw [← ucfg.encodeCt_encrypt s rho r m, hEncCt, hEnc, hKeyCfg]
+
+/-- **Concrete Xiphos-1024 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
+Pins concrete Kopis-1024 types (`VecR`/`MatR`/`PolyT` over `xiphos1024Params`, `Bytes 32` seeds and
+messages, `Bytes 11` diversifiers, `Bytes 1312` public keys, `Bytes 1472` ciphertexts),
+`kopis1024ByteMKeyPkeScheme` (wrapping `kopis1024MKeyPkeScheme` via `deserializeElem1`),
+`kopisEncodePk`/`kopisEncodeCt` over `kopis1024Codec`, and key-averaged HHK17 DFR `δ_1024 = 2⁻¹⁶⁵`
+over `cbdSecretPMF xiphos1024Params`. All type/scheme hypotheses are plain typed equalities (zero
+`HEq`) and are used to derive the concrete `alg.derivePk` and `alg.pkeEncrypt` wire-format
+identities in the conclusion. Explicitly assumes selective challenge scope (`pt0, pt1, challengeIdx,
+epkStar` are fixed in `ucfg.cfg`). Residual MLWR, AEAD, `genSecret` XOF pseudorandomness,
+key-averaged DFR, and spreadness terms remain explicit. Classical ROM only. -/
+theorem xiphos1024_unified_rom_capstone
+    (T : XiphosTypes)
+    (hSecVec : T.SecretVec = VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (hSeedT : T.Seed = Bytes 32) (hMsgT : T.Msg = Bytes 32)
+    (_hDivT : T.Div = Bytes 11) (hPkT : T.Pk = Bytes xiphos1024Params.pkSize)
+    (hCtT : T.Ct = Bytes xiphos1024Params.ctSize)
+    (hSST : T.SharedSecret = Bytes 32) (hPkhT : T.PkHash = Bytes 32)
+    (hCthT : T.CtHash = Bytes 32) (_hFoT : T.FoRand = Bytes 32)
+    (ucfg : UnifiedConfig T
+      (VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (PolyT xiphos1024Params) (PolyT xiphos1024Params) (10 ^ 6))
+    (hKeyCfg : ∀ (A : MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+        (s : T.SecretVec),
+      ucfg.cfg.pke.keyCfg.roundProd A s =
+        kopis1024MKeyPkeScheme.keyCfg.roundProd A (cast hSecVec s))
+    (hKeyDist : ∀ s : T.SecretVec,
+      ucfg.cfg.pke.keyCfg.secretDist s =
+        cbdSecretPMF xiphos1024Params (cast hSecVec s))
+    (hEnc : ∀ A b s' (m : T.Msg),
+      ucfg.cfg.pke.encrypt A b s' m =
+        kopis1024ByteMKeyPkeScheme.encrypt A b s' (cast hMsgT m))
+    (hEncPk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.encodePk rho b =
+        cast hPkT.symm (kopisEncodePk xiphos1024Params kopis1024Codec (cast hSeedT rho) b))
+    (hEncCt : ∀ ct,
+      ucfg.cfg.encodeCt ct =
+        cast hCtT.symm (kopisEncodeCt xiphos1024Params kopis1024Codec ct))
+    {γ ε_aead : ℝ≥0∞}
+    (hDFR : ∑' s : T.SecretVec, cbdSecretPMF xiphos1024Params (cast hSecVec s) *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 165)⁻¹)
+    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+      (uniform T.FoRand).toOuterMeasure {r | ucfg.cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ (c : T.AeadCt),
+      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
+    let totalBound : ℝ≥0∞ := unifiedCapTotal ucfg A qH qD 165 γ ε_aead
+    mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6) = 1024000000 ∧
+      pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound ∧
+      (guessBitGame (unifiedGame0Dist ucfg A)) true ≤ (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * totalBound ∧
+      (∀ (s : T.SecretVec) (rho : T.Seed),
+        ucfg.cfg.alg.derivePk s rho =
+          cast hPkT.symm (kopisEncodePk xiphos1024Params kopis1024Codec (cast hSeedT rho)
+            (kopis1024MKeyPkeScheme.keyCfg.roundProd (ucfg.cfg.genMat rho) (cast hSecVec s)))) ∧
+      (∀ (s : T.SecretVec) (rho : T.Seed) (r : T.FoRand) (m : T.Msg),
+        ucfg.cfg.alg.pkeEncrypt r (ucfg.cfg.alg.derivePk s rho) m =
+          cast hCtT.symm (kopisEncodeCt xiphos1024Params kopis1024Codec
+            (kopis1024ByteMKeyPkeScheme.encrypt (ucfg.cfg.genMat rho)
+              (kopis1024MKeyPkeScheme.keyCfg.roundProd (ucfg.cfg.genMat rho) (cast hSecVec s))
+              (ucfg.cfg.genSecret r) (cast hMsgT m)))) ∧
+      (2 * ((1 + 8 * 2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
+          (unifiedRomTailNum (2 ^ 48) (2 ^ 32) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+        ((2 : ℝ≥0∞) ^ 111)⁻¹) ∧
+      (2 * ((1 + 8 * 2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
+          (unifiedRomTailNum (2 ^ 64) (2 ^ 40) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+        ((2 : ℝ≥0∞) ^ 95)⁻¹) := by
+  have hcard {α : Type} [Fintype α] (h : α = Bytes 32) : Fintype.card α = 2 ^ 256 := by
+    subst h; exact card_bytes32
+  have hDFR' : ∑' s : T.SecretVec, ucfg.cfg.pke.keyCfg.secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 165)⁻¹ := by
+    simpa only [hKeyDist] using hDFR
+  have hbase := Xiphos.Security.xiphos1024_unified_rom_capstone ucfg
+    (hcard hSeedT) (hcard hMsgT) (hcard hSST) (hcard hPkhT) (hcard hCthT)
+    hDFR' hSpread hAead A hqRO hqD
+  refine ⟨hbase.1, hbase.2.1, hbase.2.2.1, ?_, ?_, hbase.2.2.2.1, hbase.2.2.2.2⟩
+  · intro s rho
+    rw [← ucfg.encodePk_roundProd s rho, hEncPk, hKeyCfg]
+  · intro s rho r m
+    rw [← ucfg.encodeCt_encrypt s rho r m, hEncCt, hEnc, hKeyCfg]
+
+/-! ## Concrete Adaptive Classical-ROM Unlinkability capstones (`M = 10^6`) -/
+
+/-- **Concrete Xiphos-768 Adaptive Classical-ROM Unlinkability Capstone (`M = 10^6`).**
+Pins concrete Kopis-768 types (`kopisKeyMlwrConfig xiphos768Params (cbdSecretPMF xiphos768Params)`),
+`UnlinkabilityDiversifiers T.Div (10 ^ 6)`, and `AdaptiveUnlinkabilityAdversary`. Reduces to two
+one-shot `(10^6 + 1)`-block matrix-uniform Decision-MLWR advantages (`768,000,768` scalar LWR
+samples per key), explicit `genMatDistAdvantage` XOF terms, and the adaptive `H_div` + `ms0 = ms1`
+decoupling bound `(2 * q_div + 1) / 2^256`. Classical ROM only. -/
+theorem xiphos768_unlinkability_capstone
+    {T : XiphosTypes} (hSeed : Fintype.card T.Seed = 2 ^ 256)
+    (divs : UnlinkabilityDiversifiers T.Div (10 ^ 6))
+    (genMat : T.Seed → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (A : AdaptiveUnlinkabilityAdversary T
+      (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ) (10 ^ 6)) :
+    let cfg := kopisKeyMlwrConfig xiphos768Params (cbdSecretPMF xiphos768Params)
+    let D0mat : MLWRDistinguisher
+        (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+        (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ) (10 ^ 6 + 1) :=
+      ⟨fun inst0 => (mlwrRealDist (cfg.ofSeeded genMat) (10 ^ 6 + 1)).bind fun inst1 =>
+        (uniform Bool).bind fun b =>
+          (A.toPlain.run (unlinkViewFromPair inst0
+            (fun j => genMat (inst1.1 j), inst1.2) b)).map fun b' => decide (b' = b)⟩
+    let D1mat : MLWRDistinguisher
+        (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+        (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ) (10 ^ 6 + 1) :=
+      ⟨fun inst1 => (mlwrUniformDist T.Seed
+          (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+          (10 ^ 6 + 1)).bind fun inst0 =>
+        (uniform Bool).bind fun b =>
+          (A.toPlain.run (unlinkViewFromPair
+            (fun j => genMat (inst0.1 j), inst0.2) inst1 b)).map fun b' => decide (b' = b)⟩
     mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6 + 1) = 768000768 ∧
-      (unlinkGuessGame cfg (10 ^ 6) A) true ≤
+      (unlinkRomRealGuessGame divs cfg genMat A) true ≤
         (2 : ℝ≥0∞)⁻¹ +
-        mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist0 cfg (10 ^ 6) A) +
-        mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) A) ∧
-      ((uniform Seed).bind fun ms0 =>
-        (uniform Seed).map fun ms1 =>
-          decide (ms0 ∈ queriedSeeds ∨ ms1 ∈ queriedSeeds)) true ≤
-        2 * (queriedSeeds.length : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) :=
-  ⟨xiphos768_unlink_samples_eq, unlinkability_capstone_of cfg A hSeed queriedSeeds⟩
+        mlwrAdvantage cfg (10 ^ 6 + 1) D0mat +
+        mlwrAdvantage cfg (10 ^ 6 + 1) D1mat +
+        (genMatDistAdvantage (10 ^ 6 + 1) genMat (fun A0 => cfg.secretDist.bind fun s =>
+          D0mat.run (A0, fun j => cfg.roundProd (A0 j) s)) +
+         genMatDistAdvantage (10 ^ 6 + 1) genMat
+          (fun A0 => (uniform (Fin (10 ^ 6 + 1) →
+            VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)).bind fun u =>
+            D0mat.run (A0, u)) +
+         genMatDistAdvantage (10 ^ 6 + 1) genMat (fun A1 => cfg.secretDist.bind fun s =>
+          D1mat.run (A1, fun j => cfg.roundProd (A1 j) s)) +
+         genMatDistAdvantage (10 ^ 6 + 1) genMat
+          (fun A1 => (uniform (Fin (10 ^ 6 + 1) →
+            VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)).bind fun u =>
+            D1mat.run (A1, u))) +
+        (2 * (A.q .H_div : ℝ≥0∞) + 1) / ((2 : ℝ≥0∞) ^ 256) := by
+  refine ⟨xiphos768_unlink_samples_eq, ?_⟩
+  have h := adaptive_unlinkability_matrix_mlwr_prob_le divs
+    (kopisKeyMlwrConfig xiphos768Params (cbdSecretPMF xiphos768Params)) genMat A
+  simpa [show (Fintype.card T.Seed : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 by exact_mod_cast hSeed] using h
 
-/-- **Xiphos-1024 Diversified Public-Key Unlinkability capstone (`M = 10^6`).** One-shot
-`(10^6 + 1)`-block Decision-MLWR bound (`1,024,001,024` scalar LWR samples per key) plus the
-`2 * q / 2^256` ROM `mat_seed` secrecy bound (Finding F-01). -/
-theorem xiphos1024_unlinkability_capstone {Secret Matrix Sample Seed : Type*}
-    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
-    [Fintype Seed] [Nonempty Seed] [DecidableEq Seed]
-    (cfg : MLWRConfig Secret Matrix Sample)
-    (A : UnlinkabilityAdversary Matrix Sample (10 ^ 6))
-    (hSeed : Fintype.card Seed = 2 ^ 256)
-    (queriedSeeds : List Seed) :
+/-- **Concrete Xiphos-1024 Adaptive Classical-ROM Unlinkability Capstone (`M = 10^6`).**
+Pins concrete Kopis-1024 types (`kopisKeyMlwrConfig xiphos1024Params (cbdSecretPMF xiphos1024Params)`),
+`UnlinkabilityDiversifiers T.Div (10 ^ 6)`, and `AdaptiveUnlinkabilityAdversary`. Reduces to two
+one-shot `(10^6 + 1)`-block matrix-uniform Decision-MLWR advantages (`1,024,001,024` scalar LWR
+samples per key), explicit `genMatDistAdvantage` XOF terms, and the adaptive `H_div` + `ms0 = ms1`
+decoupling bound `(2 * q_div + 1) / 2^256`. Classical ROM only. -/
+theorem xiphos1024_unlinkability_capstone
+    {T : XiphosTypes} (hSeed : Fintype.card T.Seed = 2 ^ 256)
+    (divs : UnlinkabilityDiversifiers T.Div (10 ^ 6))
+    (genMat : T.Seed → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (A : AdaptiveUnlinkabilityAdversary T
+      (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ) (10 ^ 6)) :
+    let cfg := kopisKeyMlwrConfig xiphos1024Params (cbdSecretPMF xiphos1024Params)
+    let D0mat : MLWRDistinguisher
+        (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+        (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ) (10 ^ 6 + 1) :=
+      ⟨fun inst0 => (mlwrRealDist (cfg.ofSeeded genMat) (10 ^ 6 + 1)).bind fun inst1 =>
+        (uniform Bool).bind fun b =>
+          (A.toPlain.run (unlinkViewFromPair inst0
+            (fun j => genMat (inst1.1 j), inst1.2) b)).map fun b' => decide (b' = b)⟩
+    let D1mat : MLWRDistinguisher
+        (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+        (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ) (10 ^ 6 + 1) :=
+      ⟨fun inst1 => (mlwrUniformDist T.Seed
+          (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+          (10 ^ 6 + 1)).bind fun inst0 =>
+        (uniform Bool).bind fun b =>
+          (A.toPlain.run (unlinkViewFromPair
+            (fun j => genMat (inst0.1 j), inst0.2) inst1 b)).map fun b' => decide (b' = b)⟩
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6 + 1) = 1024001024 ∧
-      (unlinkGuessGame cfg (10 ^ 6) A) true ≤
+      (unlinkRomRealGuessGame divs cfg genMat A) true ≤
         (2 : ℝ≥0∞)⁻¹ +
-        mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist0 cfg (10 ^ 6) A) +
-        mlwrAdvantage cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) A) ∧
-      ((uniform Seed).bind fun ms0 =>
-        (uniform Seed).map fun ms1 =>
-          decide (ms0 ∈ queriedSeeds ∨ ms1 ∈ queriedSeeds)) true ≤
-        2 * (queriedSeeds.length : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) :=
-  ⟨xiphos1024_unlink_samples_eq, unlinkability_capstone_of cfg A hSeed queriedSeeds⟩
+        mlwrAdvantage cfg (10 ^ 6 + 1) D0mat +
+        mlwrAdvantage cfg (10 ^ 6 + 1) D1mat +
+        (genMatDistAdvantage (10 ^ 6 + 1) genMat (fun A0 => cfg.secretDist.bind fun s =>
+          D0mat.run (A0, fun j => cfg.roundProd (A0 j) s)) +
+         genMatDistAdvantage (10 ^ 6 + 1) genMat
+          (fun A0 => (uniform (Fin (10 ^ 6 + 1) →
+            VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)).bind fun u =>
+            D0mat.run (A0, u)) +
+         genMatDistAdvantage (10 ^ 6 + 1) genMat (fun A1 => cfg.secretDist.bind fun s =>
+          D1mat.run (A1, fun j => cfg.roundProd (A1 j) s)) +
+         genMatDistAdvantage (10 ^ 6 + 1) genMat
+          (fun A1 => (uniform (Fin (10 ^ 6 + 1) →
+            VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)).bind fun u =>
+            D1mat.run (A1, u))) +
+        (2 * (A.q .H_div : ℝ≥0∞) + 1) / ((2 : ℝ≥0∞) ^ 256) := by
+  refine ⟨xiphos1024_unlink_samples_eq, ?_⟩
+  have h := adaptive_unlinkability_matrix_mlwr_prob_le divs
+    (kopisKeyMlwrConfig xiphos1024Params (cbdSecretPMF xiphos1024Params)) genMat A
+  simpa [show (Fintype.card T.Seed : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 by exact_mod_cast hSeed] using h
 
-/-! ## Concrete finite-security numerical bounds -/
+/-! ## Concrete finite-security numerical bounds (aligned with `UnifiedROM`) -/
 
-/-- Algebraic bridge identity combining the per-hop classical-ROM + DFR error terms across both
-challenge bits `b = false, true` (`2×` Game 0 → 1, `2×` Game 1 → 2 ROM/DFR, plus Games 2 → 3 → 4
-ROM terms) into the baseline expression evaluated by `xiphos768_finite_security` and
-`xiphos1024_finite_security`. -/
+/-- Algebraic bridge identity matching the exact unified classical-ROM + key-averaged HHK17 DFR
+bound `2 * (1 + 8 * qH) * δ + unifiedRomTailNum qH qD M / 2 ^ 256` from
+`Xiphos.Security.UnifiedROM`. -/
 theorem rom_dfr_hop_sum_eq (qH qD M : ℕ) (δ : ℝ≥0∞) :
-    2 * (2 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256)) +
-      2 * ((qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) + (qH : ℝ≥0∞) * δ +
-        (qD : ℝ≥0∞) * (((3 * qH + qD + M : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256))) +
-      6 * (qH : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) =
-    2 * (qH : ℝ≥0∞) * δ +
-      ((12 * qH + 2 * qD * (3 * qH + qD + M) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) := by
-  simp only [mul_add, ← mul_assoc, div_eq_mul_inv, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]
-  ring
-
-/-- Direct helper bounding `2 * qH * (2 ^ dfrExp)⁻¹ + (12 * qH + 2 * qD * (3 * qH + qD + M)) / 2 ^ 256`
-by `(2 ^ outExp)⁻¹` when `2 * qH * 2 ^ (outExp + 1) ≤ 2 ^ dfrExp` and the ROM term is at most
-`(2 ^ (outExp + 1))⁻¹`. -/
-private theorem ennreal_rom_plus_dfr_le {qH qD M dfrExp outExp : ℕ}
-    (hdfr : 2 * qH * 2 ^ (outExp + 1) ≤ 2 ^ dfrExp)
-    (hrom : (12 * qH + 2 * qD * (3 * qH + qD + M)) * 2 ^ (outExp + 1) ≤ 2 ^ 256) :
-    2 * (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ +
-      ((12 * qH + 2 * qD * (3 * qH + qD + M) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
-    ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
-  have hterm1 : 2 * (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ ≤ ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ := by
-    have hdiv := ennreal_div_le_inv_pow (a := 2 * qH) (m := dfrExp) (k := outExp + 1) hdfr
-    simpa [div_eq_mul_inv, Nat.cast_mul] using hdiv
-  have hterm2 :
-      ((12 * qH + 2 * qD * (3 * qH + qD + M) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
-        ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ :=
-    ennreal_div_le_inv_pow hrom
-  have hhalf :
-      ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ + ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ =
-        ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
-    have h2ne0 : (2 : ℝ≥0∞) ≠ 0 := by norm_num
-    have h2top : (2 : ℝ≥0∞) ≠ ⊤ := by norm_num
-    have hpne0 : ((2 : ℝ≥0∞) ^ outExp) ≠ 0 := by positivity
-    have hptop : ((2 : ℝ≥0∞) ^ outExp) ≠ ⊤ := ENNReal.pow_ne_top h2top
-    rw [pow_succ, ENNReal.mul_inv (Or.inl hpne0) (Or.inl hptop), ← mul_add,
-      ENNReal.inv_two_add_inv_two, mul_one]
-  exact (add_le_add hterm1 hterm2).trans (le_of_eq hhalf)
+    2 * (δ + 8 * (qH : ℝ≥0∞) * δ) +
+      (unifiedRomTailNum qH qD M : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) =
+    2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * δ +
+      (unifiedRomTailNum qH qD M : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) := by
+  congr 1; simp only [Nat.cast_add, Nat.cast_mul, Nat.cast_one, Nat.cast_ofNat]; ring
 
 /-- **Xiphos-768 finite-security numerical bounds (`M = 10^6`, `δ_768 = 2⁻¹³⁶`, `2^256`).**
-Classical-ROM + DFR baseline is `≤ 2⁻⁸⁶` at `(2^48, 2^32)` and `≤ 2⁻⁷⁰` at `(2^64, 2^40)`
-(excluding residual MLWR/AEAD/spreadness terms); published QROM DFR formula evaluates to `2⁻³⁷`
-and `2⁻⁵` (superposition QROM reductions unformalized). -/
+Exact unified classical-ROM + key-averaged HHK17 DFR bound (`2(1 + 8 qH) δ + unifiedRomTailNum / 2^256`)
+is `≤ 2⁻⁸²` at `(2^48, 2^32)` and `≤ 2⁻⁶⁶` at `(2^64, 2^40)` (excluding residual MLWR/AEAD/spreadness
+and `genSecret` XOF terms); published QROM DFR formula evaluates to `2⁻³⁷` and `2⁻⁵`. -/
 theorem xiphos768_finite_security :
-    (2 * ((2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
-        ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
-          ((2 : ℝ≥0∞) ^ 256) ≤
-      ((2 : ℝ≥0∞) ^ 86)⁻¹) ∧
-    (2 * ((2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
-        ((12 * 2 ^ 64 + 2 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
-          ((2 : ℝ≥0∞) ^ 256) ≤
-      ((2 : ℝ≥0∞) ^ 70)⁻¹) ∧
+    (2 * ((1 + 8 * 2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
+        (unifiedRomTailNum (2 ^ 48) (2 ^ 32) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+      ((2 : ℝ≥0∞) ^ 82)⁻¹) ∧
+    (2 * ((1 + 8 * 2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
+        (unifiedRomTailNum (2 ^ 64) (2 ^ 40) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+      ((2 : ℝ≥0∞) ^ 66)⁻¹) ∧
     (min (8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹)
         (8 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 136 : ℝ)⁻¹)) = (2 ^ 37 : ℝ)⁻¹) ∧
     (min (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹)
         (8 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 136 : ℝ)⁻¹)) = (2 ^ 5 : ℝ)⁻¹) :=
-  ⟨ennreal_rom_plus_dfr_le (by norm_num) (by norm_num),
-   ennreal_rom_plus_dfr_le (by norm_num) (by norm_num),
+  ⟨unified_rom_plus_dfr_le (by norm_num) (by norm_num),
+   unified_rom_plus_dfr_le (by norm_num) (by norm_num),
    xiphos768_qrom_dfr_q48_error_bound.2.2,
    xiphos768_qrom_dfr_q64_error_bound.2.2⟩
 
 /-- **Xiphos-1024 finite-security numerical bounds (`M = 10^6`, `δ_1024 = 2⁻¹⁶⁵`, `2^256`).**
-Classical-ROM + DFR baseline is `≤ 2⁻¹¹⁵` at `(2^48, 2^32)` and `≤ 2⁻⁹⁹` at `(2^64, 2^40)`
-(excluding residual MLWR/AEAD/spreadness terms); published QROM DFR formula evaluates to `2⁻⁶⁶`
-and `2⁻³⁴` (superposition QROM reductions unformalized). -/
+Exact unified classical-ROM + key-averaged HHK17 DFR bound (`2(1 + 8 qH) δ + unifiedRomTailNum / 2^256`)
+is `≤ 2⁻¹¹¹` at `(2^48, 2^32)` and `≤ 2⁻⁹⁵` at `(2^64, 2^40)` (excluding residual MLWR/AEAD/spreadness
+and `genSecret` XOF terms); published QROM DFR formula evaluates to `2⁻⁶⁶` and `2⁻³⁴`. -/
 theorem xiphos1024_finite_security :
-    (2 * ((2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
-        ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
-          ((2 : ℝ≥0∞) ^ 256) ≤
-      ((2 : ℝ≥0∞) ^ 115)⁻¹) ∧
-    (2 * ((2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
-        ((12 * 2 ^ 64 + 2 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) : ℕ) : ℝ≥0∞) /
-          ((2 : ℝ≥0∞) ^ 256) ≤
-      ((2 : ℝ≥0∞) ^ 99)⁻¹) ∧
+    (2 * ((1 + 8 * 2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
+        (unifiedRomTailNum (2 ^ 48) (2 ^ 32) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+      ((2 : ℝ≥0∞) ^ 111)⁻¹) ∧
+    (2 * ((1 + 8 * 2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
+        (unifiedRomTailNum (2 ^ 64) (2 ^ 40) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+      ((2 : ℝ≥0∞) ^ 95)⁻¹) ∧
     (min (8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 165 : ℝ)⁻¹)
         (8 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 165 : ℝ)⁻¹)) = (2 ^ 66 : ℝ)⁻¹) ∧
     (min (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 165 : ℝ)⁻¹)
         (8 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 165 : ℝ)⁻¹)) = (2 ^ 34 : ℝ)⁻¹) :=
-  ⟨ennreal_rom_plus_dfr_le (by norm_num) (by norm_num),
-   ennreal_rom_plus_dfr_le (by norm_num) (by norm_num),
+  ⟨unified_rom_plus_dfr_le (by norm_num) (by norm_num),
+   unified_rom_plus_dfr_le (by norm_num) (by norm_num),
    xiphos1024_qrom_dfr_q48_error_bound.2.2,
    xiphos1024_qrom_dfr_q64_error_bound.2.2⟩
 

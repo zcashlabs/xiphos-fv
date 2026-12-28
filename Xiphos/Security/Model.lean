@@ -2,6 +2,8 @@ module
 
 public import Xiphos.Oracle.Comp
 public import Xiphos.Oracle.Random
+public import Xiphos.Spec
+public import Xiphos.U12
 
 @[expose] public section
 
@@ -224,6 +226,38 @@ structure XiphosAlg (T : XiphosTypes) where
   /-- Fixed all-zero diversifier used on the fallback re-encryption path. -/
   zeroDiv : T.Div
 
+/-- `derivePk s` is automatically injective because `pkSeed` recovers `rho` verbatim. -/
+theorem XiphosAlg.derivePk_injective {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec) :
+    Function.Injective (alg.derivePk s) :=
+  fun _ _ h => by simpa [alg.pkSeed_derivePk] using congrArg alg.pkSeed h
+
+/-- Construct a `XiphosAlg T` from a `Xiphos.Spec.XiphosPrimitives` bundle whose KEM carrier types
+agree with `T`, paired with the classical hybrid note-encryption operations. -/
+def XiphosAlg.ofPrimitives {T : XiphosTypes} (P : Xiphos.Spec.XiphosPrimitives)
+    (hSec : P.SecVec = T.SecretVec) (hSeed : P.Seed = T.Seed)
+    (hDiv : P.D = T.Div) (hPk : P.Pk = T.Pk) (hCt : P.Ct = T.Ct)
+    (hMsg : P.Msg = T.Msg) (hRand : P.PkeRand = T.FoRand)
+    (pkSeed : T.Pk → T.Seed)
+    (pkSeed_derivePk : ∀ s rho,
+      pkSeed (cast hPk (P.derivePkFromRho (cast hSec.symm s) (cast hSeed.symm rho))) = rho)
+    (kaAgree : T.ClassicalIvk → T.Epk → T.ClassicalSS)
+    (aeadEncrypt : T.AeadKey → T.Plaintext → T.AeadCt)
+    (aeadDecrypt : T.AeadKey → T.AeadCt → Option T.Plaintext)
+    (extractDiv : T.Plaintext → T.Div)
+    (checkNote : T.ClassicalIvk → T.Epk → T.Plaintext → Option T.Note) : XiphosAlg T where
+  derivePk s rho := cast hPk (P.derivePkFromRho (cast hSec.symm s) (cast hSeed.symm rho))
+  pkSeed := pkSeed
+  pkSeed_derivePk := pkSeed_derivePk
+  pkeEncrypt r pk m :=
+    cast hCt (P.pkeEncrypt (cast hRand.symm r) (cast hPk.symm pk) (cast hMsg.symm m))
+  pkeDecrypt s ct := cast hMsg (P.pkeDecrypt (cast hSec.symm s) (cast hCt.symm ct))
+  kaAgree := kaAgree
+  aeadEncrypt := aeadEncrypt
+  aeadDecrypt := aeadDecrypt
+  extractDiv := extractDiv
+  checkNote := checkNote
+  zeroDiv := cast hDiv P.zeroDiv
+
 /-! ## U-12 observable, queries, and game states -/
 
 /-- The 3-outcome observable of Berik U-12 deferred-check decryption (`O_Dec^{U12}`). Distinguishing
@@ -244,6 +278,12 @@ def U12Outcome.toOption {α : Type} : U12Outcome α → Option α
   | .botStage1 => none
   | .botStage2 => none
   | .note val => some val
+
+/-- Convert a security-model `U12Outcome` into `Xiphos.U12.U12Outcome`. -/
+def U12Outcome.toU12 {α : Type} : U12Outcome α → Xiphos.U12.U12Outcome α
+  | .botStage1 => .botStage1
+  | .botStage2 => .botStage2
+  | .note val => .note val
 
 /-- A hybrid note ciphertext tuple `(epk, C_enc, ct_X)`, used both for `O_Dec^{U12}` decryption
 queries and for the IND-CCA2 challenge `(epk*, C_enc*, ct_X*)`. -/
@@ -366,6 +406,84 @@ def decapU12With {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     else
       .botStage1
 
+/-- **Spec ↔ Security-model bridge for U-12 decryption.** When a `Xiphos.Spec.XiphosPrimitives`
+instance `P` and `Xiphos.U12.NoteLayer P` share `T`'s carrier types and agree with fixed oracle
+tables `O` on `(H_div, H_ct, H_ss, H_pk, H_fo, H_KDF)`, `decapU12With` over
+`XiphosAlg.ofPrimitives P` reproduces `Xiphos.U12.DeferredOrderDecap P L` on all three outcomes. -/
+theorem decapU12With_ofPrimitives_eq_deferredOrderDecap
+    {T : XiphosTypes} (P : Xiphos.Spec.XiphosPrimitives) (L : Xiphos.U12.NoteLayer P)
+    (hSec : P.SecVec = T.SecretVec) (hSeed : P.Seed = T.Seed)
+    (hDiv : P.D = T.Div) (hPk : P.Pk = T.Pk) (hCt : P.Ct = T.Ct)
+    (hMsg : P.Msg = T.Msg) (hRand : P.PkeRand = T.FoRand)
+    (hCtH : P.CtHash = T.CtHash) (hPkH : P.PkHash = T.PkHash) (hSS : P.K = T.SharedSecret)
+    (hPt : L.Plaintext = T.Plaintext) (hNote : L.Note = T.Note)
+    (hEncCt : L.EncCt = T.AeadCt) (hSymKey : L.SymKey = T.AeadKey)
+    (pkSeed : T.Pk → T.Seed)
+    (pkSeed_derivePk : ∀ s rho,
+      pkSeed (cast hPk (P.derivePkFromRho (cast hSec.symm s) (cast hSeed.symm rho))) = rho)
+    (kaAgree : T.ClassicalIvk → T.Epk → T.ClassicalSS)
+    (aeadEncrypt : T.AeadKey → T.Plaintext → T.AeadCt)
+    (aeadDecrypt : T.AeadKey → T.AeadCt → Option T.Plaintext)
+    (extractDiv : T.Plaintext → T.Div)
+    (checkNote : T.ClassicalIvk → T.Epk → T.Plaintext → Option T.Note)
+    (O : (xiphosOracleSpec T).Tables) (sk : P.Sk) (ivkC : T.ClassicalIvk) (q : DecapQuery T)
+    (hH_div : ∀ ms d, O .H_div (ms, d) =
+      cast hSeed (P.H_div (cast hSeed.symm ms) (cast hDiv.symm d)))
+    (hH_ct : ∀ ct, O .H_ct ct = cast hCtH (P.H_ct (cast hCt.symm ct)))
+    (hH_ss : ∀ m cth, O .H_ss (m, cth) =
+      cast hSS (P.H_ss (cast hMsg.symm m) (cast hCtH.symm cth)))
+    (hH_pk : ∀ pk, O .H_pk pk = cast hPkH (P.H_pk (cast hPk.symm pk)))
+    (hH_fo : ∀ m pkh, O .H_FO (m, pkh) =
+      cast hRand (P.H_fo (cast hMsg.symm m) (cast hPkH.symm pkh)).pkeRand)
+    (hKdf : ∀ ss, O .H_KDF (kaAgree ivkC q.epk, q.epk, ss) =
+      cast hSymKey (L.kdf (cast hSS.symm ss)))
+    (hAead : ∀ k c, aeadDecrypt k c =
+      (L.aeadDecrypt (cast hSymKey.symm k) (cast hEncCt.symm c)).map (cast hPt))
+    (hExtDiv : ∀ pt, extractDiv pt = cast hDiv (L.extractDiv (cast hPt.symm pt)))
+    (hCheck : ∀ pt, checkNote ivkC q.epk pt =
+      (L.checkNote (cast hPt.symm pt)).map (cast hNote)) :
+    let alg := XiphosAlg.ofPrimitives P hSec hSeed hDiv hPk hCt hMsg hRand pkSeed pkSeed_derivePk
+      kaAgree aeadEncrypt aeadDecrypt extractDiv checkNote
+    let exp := P.expandSk sk
+    (decapU12With alg (cast hSec exp.s) (fun d => O .H_div (cast hSeed exp.matSeed, d))
+      ivkC O q).toU12 =
+      match Xiphos.U12.DeferredOrderDecap P L sk (cast hCt.symm q.ctX) (cast hEncCt.symm q.aeadCt) with
+      | .botStage1 => .botStage1
+      | .botStage2 => .botStage2
+      | .note n => .note (cast hNote n) := by
+  rcases P with ⟨Sk, SecVec, Seed, D, Pk, PkHash, Msg, Ct, CtHash, K, FoHead, PkeRand,
+    decEqCt, zeroDiv, expandSk, H_div, H_pk, H_fo, H_ct, H_ss, H_fb, derivePkFromRho,
+    pkeEncrypt, pkeDecrypt⟩
+  rcases L with ⟨Plaintext, Note, EncCt, SymKey, kdf, aeadDecryptL, extractDivL, checkNoteL⟩
+  cases T
+  dsimp only at hSec hSeed hDiv hPk hCt hMsg hRand hCtH hPkH hSS hPt hNote hEncCt hSymKey
+  subst hSec hSeed hDiv hPk hCt hMsg hRand hCtH hPkH hSS hPt hNote hEncCt hSymKey
+  have hcast : ∀ {α : Type} (h : α = α) (x : α), cast h x = x := fun _ _ => rfl
+  have hmap : ∀ {α : Type} (h : α = α) (o : Option α), o.map (cast h) = o := fun _ o => by
+    cases o <;> rfl
+  dsimp only [XiphosAlg.ofPrimitives, decapU12With, Xiphos.U12.DeferredOrderDecap,
+    Xiphos.U12.DeferredOrderStage1, Xiphos.U12.DeferredOrderStage2,
+    Xiphos.Spec.XiphosDecap, Xiphos.Spec.XiphosDecapTrace, Xiphos.Spec.XiphosExpandSecretKey,
+    Xiphos.Spec.XiphosDerivePublicKey, Xiphos.U12.deferredStage1Closure]
+  rw [hH_ct, hH_ss, hKdf, hAead]
+  simp only [hcast, hmap]
+  cases aeadDecryptL (kdf (H_ss (pkeDecrypt (expandSk sk).s q.ctX) (H_ct q.ctX))) q.aeadCt with
+  | none => simp [U12Outcome.toU12]
+  | some pt =>
+    dsimp only
+    rw [hExtDiv, hH_div, hH_pk, hH_fo]
+    simp only [hcast, Xiphos.Spec.ClosureResult.isOk,
+      Xiphos.Spec.ClosureResult.diversifierOr, Xiphos.Spec.ctSelect_true,
+      Xiphos.Spec.ctAnd_eq_and, Bool.true_and, Xiphos.Spec.ctEq_eq_true_iff]
+    by_cases hct : q.ctX =
+        pkeEncrypt (H_fo (pkeDecrypt (expandSk sk).s q.ctX)
+          (H_pk (derivePkFromRho (expandSk sk).s (H_div (expandSk sk).matSeed (extractDivL pt))))).pkeRand
+          (derivePkFromRho (expandSk sk).s (H_div (expandSk sk).matSeed (extractDivL pt)))
+          (pkeDecrypt (expandSk sk).s q.ctX)
+    · rw [ite_eq_left hct, ite_eq_left hct, hCheck]; simp only [hcast, hmap]
+      cases checkNoteL pt <;> simp [U12Outcome.toU12]
+    · rw [ite_eq_right hct, ite_eq_right hct]; simp [U12Outcome.toU12]
+
 /-- Guarded `O_Dec^{U12}` oracle answering all queries `q ≠ challenge` via `decapU12With` and
 rejecting the challenge tuple itself with `botStage1`. -/
 def decapU12Oracle {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
@@ -455,6 +573,21 @@ inductive CcaQueryBound {T : XiphosTypes} {α : Type} :
       {qRO : XiphosOracleId → ℕ} {qD : ℕ}
       (h : ∀ out, CcaQueryBound (k out) qRO qD) :
       CcaQueryBound (.decQuery q k) qRO (qD + 1)
+
+/-- Compile an adaptive `CcaAdversary` against the **real single-`matSeed` Game 0**
+`O_Dec^{U12}` oracle (`decapU12Game0Comp`). -/
+def compileCcaGame0 {T : XiphosTypes} {α : Type} (alg : XiphosAlg T)
+    (s : T.SecretVec) (matSeed z : T.Seed) (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) :
+    CcaAdversary T α → MultiOracleComp (xiphosOracleSpec T) α
+  | .pure a => .pure a
+  | .roQuery i t k => .query i t fun r =>
+      compileCcaGame0 alg s matSeed z ivkC challenge (k r)
+  | .decQuery dq k =>
+    if dq = challenge then
+      compileCcaGame0 alg s matSeed z ivkC challenge (k .botStage1)
+    else
+      (decapU12Game0Comp alg s matSeed z ivkC dq) >>= fun out =>
+        compileCcaGame0 alg s matSeed z ivkC challenge (k out)
 
 /-- Monotonicity of `CcaQueryBound` with respect to larger oracle and decryption budgets. -/
 theorem CcaQueryBound.mono {T : XiphosTypes} {α : Type} {A : CcaAdversary T α}

@@ -232,6 +232,52 @@ def kopis768XiphosPrimitives (H : KopisHashOracles xiphos768Params) : XiphosPrim
 def kopis1024XiphosPrimitives (H : KopisHashOracles xiphos1024Params) : XiphosPrimitives :=
   kopisXiphosPrimitives xiphos1024Params kopis1024Codec H
 
+/-! ### `UnifiedConfig` encoding bridges for `kopisMKeyPkeScheme` -/
+
+/-- Serialize a `(Seed, Sample)` public-key pair `(rho, vecB)` into bytes. Matches
+`kopisParamPrimitives.derivePkFromRho` identically without requiring any left inverse or
+injectivity on `genMat`. -/
+def kopisEncodePk (params : XiphosParams) (codec : KopisCodec params)
+    (rho : Bytes 32) (b : VecR (ZMod params.p) params.n params.ℓ) : Bytes params.pkSize :=
+  codec.serializePk (b, rho)
+
+/-- Serialize an algebraic `kopisMKeyPkeScheme` ciphertext pair `(vecBPrime, cm)` into bytes. -/
+def kopisEncodeCt (params : XiphosParams) (codec : KopisCodec params)
+    (ct : VecR (ZMod params.p) params.n params.ℓ × PolyT params) : Bytes params.ctSize :=
+  codec.serializeCt ⟨ct.1, ct.2⟩
+
+/-- **`UnifiedConfig.encodePk_roundProd` bridge for Kopis (Option 2, no `invGenMat`).** Holds
+definitionally for every `(s, rho)` and every `H.samplers.genMat`. -/
+theorem kopisEncodePk_roundProd (params : XiphosParams) (codec : KopisCodec params)
+    (H : KopisHashOracles params)
+    (keyDist encDist : PMF (VecR (ZMod params.q) params.n params.ℓ))
+    (s : VecR (ZMod params.q) params.n params.ℓ) (rho : Bytes 32) :
+    kopisEncodePk params codec rho
+        ((kopisMKeyPkeScheme params keyDist encDist).keyCfg.roundProd (H.samplers.genMat rho) s) =
+      (kopisXiphosPrimitives params codec H).derivePkFromRho s rho := rfl
+
+/-- **`UnifiedConfig.encodeCt_encrypt` bridge for Kopis.** Encrypting via `kopisMKeyPkeScheme`
+with `H.samplers.genMat rho` and `H.samplers.genSecret r` and serializing with `kopisEncodeCt`
+matches `kopisXiphosPrimitives.pkeEncrypt` identically. -/
+theorem kopisEncodeCt_encrypt (params : XiphosParams) (codec : KopisCodec params)
+    (H : KopisHashOracles params)
+    (keyDist encDist : PMF (VecR (ZMod params.q) params.n params.ℓ))
+    (s : VecR (ZMod params.q) params.n params.ℓ) (rho r m : Bytes 32) :
+    kopisEncodeCt params codec
+        ((kopisMKeyPkeScheme params keyDist encDist).encrypt
+          (H.samplers.genMat rho)
+          ((kopisMKeyPkeScheme params keyDist encDist).keyCfg.roundProd (H.samplers.genMat rho) s)
+          (H.samplers.genSecret r) (codec.deserializeMsg m)) =
+      (kopisXiphosPrimitives params codec H).pkeEncrypt r
+        ((kopisXiphosPrimitives params codec H).derivePkFromRho s rho) m := by
+  dsimp only [kopisEncodeCt, kopisXiphosPrimitives, kopisParamPrimitives,
+    ParamPrimitives.toPrimitives, pkeDerivePublicKey, pkeKeyGenFromSamples, pkeEncrypt]
+  rw [codec.deserializePk_serializePk]
+  have hcm := kopisMKeyPkeScheme_encrypt_eq params keyDist encDist (H.samplers.genMat rho)
+    (compressToR10 params (matVecMul (matTranspose (H.samplers.genMat rho)) s))
+    (H.samplers.genSecret r) (codec.deserializeMsg m)
+  exact congrArg codec.serializeCt hcm
+
 /-- **End-to-end Kopis-wired Xiphos KEM correctness.** -/
 theorem kopis_xiphosDecap_xiphosEncap_eq (params : XiphosParams) (codec : KopisCodec params)
     (H : KopisHashOracles params) {T : Type}

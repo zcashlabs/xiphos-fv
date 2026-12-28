@@ -8,3 +8,13 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           build-args: "--wfail Xiphos MetaCheck CensusCheck"
+      - name: Endpoint census check
+        run: ./scripts/check_endpoint_census.sh
+      - name: Csimp census check
+        run: ./scripts/check_csimp_census.sh
+      - name: No umbrella Mathlib imports check
+        run: ./scripts/check_no_umbrella_imports.sh
+      - name: Build coverage check
+        run: ./scripts/check_build_coverage.sh
+      - name: Rust differential vector check
+        run: python3 scripts/check_rust_vectors.py

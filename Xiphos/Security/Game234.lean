@@ -269,17 +269,21 @@ theorem pmfDist_bind_le {α : Type*} (μ : PMF α) (f g : α → PMF Bool) (c : 
 /-! ## Game 2, Game 2.5, Game 3, and Game 4 definitions -/
 
 /-- Parameter bundle linking `XiphosTypes` / `XiphosAlg` (`Model.lean`) with the `M`-key MLWR
-PKE scheme (`MLWR.lean`) for Games 2, 3, and 4. Matching the uniform random-oracle output of
-`H_FO` in `game2Dist` requires instantiating `pke.encSecretDist = uniform T.FoRand` (with
-`pke.encU` and `pke.encMask` applying `GenSecret` internally to the `T.FoRand` seed). -/
-structure Game234Config (T : XiphosTypes) (Secret Matrix Sample CtU CtMask CtTag : Type)
+PKE scheme (`MLWR.lean`) for Games 2, 3, and 4. Uses deterministic XOF expanders `genMat : T.Seed → Matrix`
+and `genSecret : T.FoRand → EncSecret` so `T.Seed` is decoupled from `Matrix` and `T.FoRand` from
+`EncSecret` (matching Kopis's wire format `pk_d = (b_d, rho_d)` with zero `invGenMat` hypothesis). -/
+structure Game234Config (T : XiphosTypes) (Secret EncSecret Matrix Sample CtU CtMask CtTag : Type)
     (M : ℕ) where
   /-- Deterministic Xiphos + hybrid note algorithms. -/
   alg : XiphosAlg T
-  /-- `M`-key MLWR PKE scheme with ephemeral secret type `T.FoRand` and message type `T.Msg`. -/
-  pke : MKeyPkeScheme Secret T.FoRand Matrix Sample CtU CtMask CtTag T.Msg
-  /-- Encode a matrix-vector pair `(A_j, b_j)` as a diversified public key `pk_j`. -/
-  encodePk : Matrix → Sample → T.Pk
+  /-- `M`-key MLWR PKE scheme with decoupled `EncSecret` and `Matrix`. -/
+  pke : MKeyPkeScheme Secret EncSecret Matrix Sample CtU CtMask CtTag T.Msg
+  /-- Deterministic XOF sampler expanding a matrix seed `rho : T.Seed` into `A ∈ Matrix`. -/
+  genMat : T.Seed → Matrix
+  /-- Deterministic XOF sampler expanding an FO randomness seed `r : T.FoRand` into `s' ∈ EncSecret`. -/
+  genSecret : T.FoRand → EncSecret
+  /-- Encode a seed-vector pair `(rho_j, b_j)` as a diversified public key `pk_j`. -/
+  encodePk : T.Seed → Sample → T.Pk
   /-- Encode a raw PKE ciphertext `(u*, v*)` as a Xiphos ciphertext `ct_X`. -/
   encodeCt : CtU × CtTag → T.Ct
   /-- The `M` target diversifiers `d_0, ..., d_{M-1}`. -/
@@ -297,12 +301,17 @@ structure Game234Config (T : XiphosTypes) (Secret Matrix Sample CtU CtMask CtTag
 
 namespace Game234Config
 
-variable {T : XiphosTypes} {Secret Matrix Sample CtU CtMask CtTag : Type} {M : ℕ}
+variable {T : XiphosTypes} {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type} {M : ℕ}
+
+/-- Seed-indexed view of `cfg.pke` obtained by expanding each `T.Seed` via `cfg.genMat`. -/
+def seededPke (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M) :
+    MKeyPkeScheme Secret EncSecret T.Seed Sample CtU CtMask CtTag T.Msg :=
+  cfg.pke.ofSeeded cfg.genMat
 
 /-- Assemble the adversary's `PublicView T M` from `M` public keys, challenge `ct*_X`, and
 challenge `C*_enc`. -/
-def toPublicView (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
-    (inst : MLWRInstance Matrix Sample M) (ctRaw : CtU × CtTag) (aeadCt : T.AeadCt) :
+def toPublicView (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
+    (inst : MLWRInstance T.Seed Sample M) (ctRaw : CtU × CtTag) (aeadCt : T.AeadCt) :
     PublicView T M where
   diversifiers := cfg.diversifiers
   pubKeys := fun j => cfg.encodePk (inst.1 j) (inst.2 j)
@@ -310,31 +319,31 @@ def toPublicView (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
   challenge := { epk := cfg.epkStar, aeadCt := aeadCt, ctX := cfg.encodeCt ctRaw }
 
 /-- One-time AEAD scheme extracted from `cfg.alg.aeadEncrypt`. -/
-def aeadScheme (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M) :
+def aeadScheme (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M) :
     AeadScheme T.AeadKey T.Plaintext T.AeadCt where
   enc := cfg.alg.aeadEncrypt
 
 /-- Challenge plaintext selected by bit `b`. -/
-def challengePt (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M) (b : Bool) :
+def challengePt (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M) (b : Bool) :
     T.Plaintext :=
   if b then cfg.pt1 else cfg.pt0
 
 /-- Classical ECDH shared secret for `epk*` and `ivk_c`. -/
-def challengeEcdhSS (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M) :
+def challengeEcdhSS (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M) :
     T.ClassicalSS :=
   cfg.alg.kaAgree cfg.ivkC cfg.epkStar
 
 /-- Shared public initial oracle log recording `H_pk(pk*) = pkh*` and `H_ct(ct*_X) = cth*`. -/
-def pubLog (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
-    (inst : MLWRInstance Matrix Sample M) (ctRaw : CtU × CtTag)
+def pubLog (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
+    (inst : MLWRInstance T.Seed Sample M) (ctRaw : CtU × CtTag)
     (pkhStar : T.PkHash) (cthStar : T.CtHash) : (xiphosOracleSpec T).Log :=
   [⟨⟨.H_pk, cfg.encodePk (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)⟩, pkhStar⟩,
    ⟨⟨.H_ct, cfg.encodeCt ctRaw⟩, cthStar⟩]
 
 /-- Game 2.5 initial log: `pubLog` plus the `H_KDF` binding `(ecdhSS*, epk*, ss*) ↦ k*`, with
 `H_FO` and `H_ss` already decoupled from `(m*, r*, ss*)`. -/
-def game25Log (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
-    (inst : MLWRInstance Matrix Sample M) (ctRaw : CtU × CtTag)
+def game25Log (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
+    (inst : MLWRInstance T.Seed Sample M) (ctRaw : CtU × CtTag)
     (pkhStar : T.PkHash) (cthStar : T.CtHash) (ssStar : T.SharedSecret) (kStar : T.AeadKey) :
     (xiphosOracleSpec T).Log :=
   ⟨⟨.H_KDF, (cfg.challengeEcdhSS, cfg.epkStar, ssStar)⟩, kStar⟩ ::
@@ -342,8 +351,8 @@ def game25Log (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
 
 /-- Game 2 initial log: `game25Log` plus the real challenge bindings
 `H_FO(m*, pkh*) ↦ r*` and `H_ss(m*, cth*) ↦ ss*`. -/
-def game2Log (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
-    (inst : MLWRInstance Matrix Sample M) (ctRaw : CtU × CtTag)
+def game2Log (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
+    (inst : MLWRInstance T.Seed Sample M) (ctRaw : CtU × CtTag)
     (pkhStar : T.PkHash) (cthStar : T.CtHash) (mStar : T.Msg) (rStar : T.FoRand)
     (ssStar : T.SharedSecret) (kStar : T.AeadKey) : (xiphosOracleSpec T).Log :=
   ⟨⟨.H_FO, (mStar, pkhStar)⟩, rStar⟩ ::
@@ -364,22 +373,21 @@ structure Game2Adversary (T : XiphosTypes) (M : ℕ) where
 
 section Games
 
-variable {T : XiphosTypes} {Secret Matrix Sample CtU CtMask CtTag : Type}
-  [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
+variable {T : XiphosTypes} {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
+  [Fintype Sample] [Nonempty Sample]
   [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
   [Fintype CtTag] [Nonempty CtTag] {M : ℕ}
 
-/-- **Game 2** (fixed challenge bit `b`): real `M`-block MLWR keys, real `ct*_X`, and random
-oracles bound to `H_FO(m*, pkh*) = r*`, `H_ss(m*, cth*) = ss*`, and
-`H_KDF(ecdhSS*, epk*, ss*) = k*`. Matching the uniform ROM `H_FO` distribution requires
-instantiating `cfg.pke.encSecretDist = uniform T.FoRand` (with `encU`/`encMask` expanding `r*`
-via `GenSecret` internally). -/
-noncomputable def game2Dist (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+/-- **Game 2** (fixed challenge bit `b`): real `M`-block seeded MLWR keys, real `ct*_X` using
+`cfg.genSecret rStar` for uniform `rStar ← uniform T.FoRand`, and random oracles bound to
+`H_FO(m*, pkh*) = r*`, `H_ss(m*, cth*) = ss*`, and `H_KDF(ecdhSS*, epk*, ss*) = k*`. -/
+noncomputable def game2Dist (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) : PMF Bool :=
-  (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
+  (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
     (uniform T.Msg).bind fun mStar =>
-      cfg.pke.encSecretDist.bind fun rStar =>
-        let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+      (uniform T.FoRand).bind fun rStar =>
+        let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+          (cfg.genSecret rStar) mStar
         (uniform T.PkHash).bind fun pkhStar =>
           (uniform T.CtHash).bind fun cthStar =>
             (uniform T.SharedSecret).bind fun ssStar =>
@@ -390,12 +398,13 @@ noncomputable def game2Dist (cfg : Game234Config T Secret Matrix Sample CtU CtMa
 
 /-- **Game 2.5** (intermediate): `H_FO(m*, pkh*)` and `H_ss(m*, cth*)` decoupled from
 `(r*, ss*)`, while `H_KDF(ecdhSS*, epk*, ss*) = k*` remains bound. -/
-noncomputable def game25Dist (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+noncomputable def game25Dist (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) : PMF Bool :=
-  (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
+  (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
     (uniform T.Msg).bind fun mStar =>
-      cfg.pke.encSecretDist.bind fun rStar =>
-        let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+      (uniform T.FoRand).bind fun rStar =>
+        let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+          (cfg.genSecret rStar) mStar
         (uniform T.PkHash).bind fun pkhStar =>
           (uniform T.CtHash).bind fun cthStar =>
             (uniform T.SharedSecret).bind fun ssStar =>
@@ -406,13 +415,14 @@ noncomputable def game25Dist (cfg : Game234Config T Secret Matrix Sample CtU CtM
 
 /-- **Game 3** (fixed challenge bit `b`): `r*`, `ss*`, and `k*` are completely decoupled from
 `H_FO`, `H_ss`, and `H_KDF`; `C*_enc` is encrypted under independent uniform `k*`, while keys
-and `ct*_X` are still real MLWR samples. -/
-noncomputable def game3Dist (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+and `ct*_X` are still real seeded MLWR samples (with `s' = cfg.genSecret rStar`). -/
+noncomputable def game3Dist (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) : PMF Bool :=
-  (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
+  (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
     (uniform T.Msg).bind fun mStar =>
-      cfg.pke.encSecretDist.bind fun rStar =>
-        let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+      (uniform T.FoRand).bind fun rStar =>
+        let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+          (cfg.genSecret rStar) mStar
         (uniform T.PkHash).bind fun pkhStar =>
           (uniform T.CtHash).bind fun cthStar =>
             (uniform T.AeadKey).bind fun kStar =>
@@ -423,9 +433,9 @@ noncomputable def game3Dist (cfg : Game234Config T Secret Matrix Sample CtU CtMa
 /-- **Game 4** (fixed challenge bit `b`): all `M` diversified public keys AND `ct*_X` are
 completely uniform (independent of `s`, `r*`, and `m*`), and `C*_enc` is encrypted under an
 independent uniform key `k*`. -/
-noncomputable def game4Dist (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+noncomputable def game4Dist (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) : PMF Bool :=
-  (mlwrUniformDist Matrix Sample M).bind fun inst =>
+  (mlwrUniformDist T.Seed Sample M).bind fun inst =>
     (uniform CtU).bind fun u =>
       (uniform CtTag).bind fun v =>
         let ctRaw := (u, v)
@@ -446,9 +456,9 @@ noncomputable def guessBitGame (game : Bool → PMF Bool) : PMF Bool :=
 public keys and challenge `ct*_X`, simulates Game 2.5 with a random `k*` and `ss*` and returns
 all messages queried to `H_FO` or `H_ss`. -/
 noncomputable def game23OwCpaAdversary
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) :
-    MKeyListOwCpaAdversary Matrix Sample CtU CtTag T.Msg M where
+    MKeyListOwCpaAdversary T.Seed Sample CtU CtTag T.Msg M where
   challengeIdx := cfg.challengeIdx
   guess := fun inst ctRaw =>
     (uniform T.PkHash).bind fun pkhStar =>
@@ -478,18 +488,32 @@ noncomputable def game23OwCpaAdversary
     rw [h0SS, zero_add] at hSS
     exact (game23ExtractMessages_length_le log').trans (Nat.add_le_add hFO hSS)
 
+/-- XOF `genSecret` distinguisher for the Game 2 → Game 2.5 OW-CPA hop: tests whether the
+ephemeral secret `s'` was expanded via `(uniform T.FoRand).map cfg.genSecret` or drawn from
+`cfg.pke.encSecretDist`. -/
+noncomputable def game23GenSecretDist
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
+    (A : Game2Adversary T M) (b : Bool) : EncSecret → PMF Bool :=
+  fun s' =>
+    (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+      (uniform T.Msg).bind fun mStar =>
+        let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) s' mStar
+        ((game23OwCpaAdversary cfg A b).guess inst ctRaw).map fun L => decide (mStar ∈ L)
+
 /-! ## Game 2 → Game 3 theorem -/
 
 omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
-/-- **Game 2 → Game 3 (ROM decoupling of `r*`, `ss*`, and `k*`).** For each bit `b`, decoupling
-`r*`, `ss*`, and `k*` changes the output distribution by at most the `M`-key list-OW-CPA
-probability of `game23OwCpaAdversary` plus `q_KDF / |SharedSecret|`. -/
+/-- **Game 2 → Game 3 (ROM decoupling of `r*`, `ss*`, `k*`, and `genSecret` XOF hop).** For each
+bit `b`, decoupling `r*`, `ss*`, and `k*` changes the output distribution by at most the `M`-key
+list-OW-CPA probability of `game23OwCpaAdversary`, the `genSecret` XOF distinguishing advantage
+`samplerDistAdvantage`, plus `q_KDF / |SharedSecret|`. -/
 theorem game23_hop_prob_le
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) :
     pmfDist (game2Dist cfg A b) (game3Dist cfg A b) ≤
-      (mKeyListOwCpaGame cfg.pke (game23OwCpaAdversary cfg A b)) true +
+      (mKeyListOwCpaGame cfg.seededPke (game23OwCpaAdversary cfg A b)) true +
+      samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game23GenSecretDist cfg A b) +
       (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
   have hreprog_hit {β : Type} [DecidableEq β] (comp : MultiOracleComp (xiphosOracleSpec T) Bool)
       (S : Set (xiphosOracleSpec T).Query) (log₁ log₂ : (xiphosOracleSpec T).Log)
@@ -510,12 +534,13 @@ theorem game23_hop_prob_le
       exact absurd (by simp [hhit e.1 hS y.2.keys (List.mem_keys_of_mem he)]) hmem
     · exact zero_le
     · exact le_rfl
-  have h2a :
+  have h2a_seeded :
       pmfDist (game2Dist cfg A b) (game25Dist cfg A b) ≤
-        (mKeyListOwCpaGame cfg.pke (game23OwCpaAdversary cfg A b)) true := by
-    have hstep (inst : MLWRInstance Matrix Sample M) (mStar : T.Msg) (rStar : T.FoRand)
+        (((uniform T.FoRand).map cfg.genSecret).bind (game23GenSecretDist cfg A b)) true := by
+    have hstep (inst : MLWRInstance T.Seed Sample M) (mStar : T.Msg) (rStar : T.FoRand)
         (pkhStar : T.PkHash) (cthStar : T.CtHash) (ssStar : T.SharedSecret) (kStar : T.AeadKey) :
-        let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+        let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+          (cfg.genSecret rStar) mStar
         let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
         pmfDist
           (((A.run view).runRandom (cfg.game2Log inst ctRaw pkhStar cthStar mStar rStar ssStar kStar)).map Prod.fst)
@@ -534,20 +559,58 @@ theorem game23_hop_prob_le
           rcases he with rfl | rfl | rfl <;> rcases hS with h | h <;> cases h)
         (fun e hS keys hm => List.mem_filterMap.mpr <| hS.elim
           (fun h => ⟨e, hm, by rw [h]⟩) (fun h => ⟨e, hm, by rw [h]⟩))
-    unfold game2Dist game25Dist mKeyListOwCpaGame game23OwCpaAdversary
+    have hRhsEq :
+        (((uniform T.FoRand).map cfg.genSecret).bind (game23GenSecretDist cfg A b)) =
+        (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+          (uniform T.Msg).bind fun mStar => (uniform T.FoRand).bind fun rStar =>
+            let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+              (cfg.genSecret rStar) mStar
+            ((game23OwCpaAdversary cfg A b).guess inst ctRaw).map fun L => decide (mStar ∈ L) := by
+      simp only [game23GenSecretDist, PMF.bind_map, Function.comp_def]
+      rw [PMF.bind_comm (uniform T.FoRand) (mlwrRealDist cfg.seededPke.keyCfg M)]
+      exact congrArg _ (funext fun _ => PMF.bind_comm _ _ _)
+    rw [hRhsEq]
+    unfold game2Dist game25Dist game23OwCpaAdversary
     refine (pmfDist_bind_le _ _ _ _ fun inst => pmfDist_bind_le _ _ _ _ fun mStar =>
       pmfDist_bind_le _ _ _ _ fun rStar => pmfDist_bind_le _ _ _ _ fun pkhStar =>
       pmfDist_bind_le _ _ _ _ fun cthStar => pmfDist_bind_le _ _ _ _ fun ssStar =>
       pmfDist_bind_le _ _ _ _ fun kStar => hstep inst mStar rStar pkhStar cthStar ssStar kStar
       ).trans (le_of_eq <| by simp only [PMF.bind_apply, PMF.map_bind, PMF.map_comp, Function.comp_def])
+  have h2a_genSecret :
+      (((uniform T.FoRand).map cfg.genSecret).bind (game23GenSecretDist cfg A b)) true ≤
+        (mKeyListOwCpaGame cfg.seededPke (game23OwCpaAdversary cfg A b)) true +
+        samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game23GenSecretDist cfg A b) := by
+    have hTargetEq :
+        cfg.pke.encSecretDist.bind (game23GenSecretDist cfg A b) =
+        mKeyListOwCpaGame cfg.seededPke (game23OwCpaAdversary cfg A b) := by
+      unfold mKeyListOwCpaGame game23GenSecretDist
+      change cfg.pke.encSecretDist.bind (fun s' =>
+        (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+          (uniform T.Msg).bind fun mStar =>
+            ((game23OwCpaAdversary cfg A b).guess inst
+              (cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) s' mStar)).map
+              fun L => decide (mStar ∈ L)) =
+        (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+          (uniform T.Msg).bind fun mStar =>
+            cfg.pke.encSecretDist.bind fun s' =>
+              ((game23OwCpaAdversary cfg A b).guess inst
+                (cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) s' mStar)).map
+                fun L => decide (mStar ∈ L)
+      rw [PMF.bind_comm cfg.pke.encSecretDist (mlwrRealDist cfg.seededPke.keyCfg M)]
+      exact congrArg _ (funext fun _ => PMF.bind_comm _ _ _)
+    simpa only [hTargetEq, samplerDistAdvantage] using
+      le_add_pmfDist (((uniform T.FoRand).map cfg.genSecret).bind (game23GenSecretDist cfg A b))
+        (cfg.pke.encSecretDist.bind (game23GenSecretDist cfg A b))
+  have h2a := h2a_seeded.trans h2a_genSecret
   have h2b :
       pmfDist (game25Dist cfg A b) (game3Dist cfg A b) ≤
         (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
     have h25_comm :
         game25Dist cfg A b =
-          (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
-            (uniform T.Msg).bind fun mStar => cfg.pke.encSecretDist.bind fun rStar =>
-              let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+          (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+            (uniform T.Msg).bind fun mStar => (uniform T.FoRand).bind fun rStar =>
+              let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+                (cfg.genSecret rStar) mStar
               (uniform T.PkHash).bind fun pkhStar => (uniform T.CtHash).bind fun cthStar =>
                 (uniform T.AeadKey).bind fun kStar => (uniform T.SharedSecret).bind fun ssStar =>
                   ((A.run (cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b)))).runRandom
@@ -555,17 +618,19 @@ theorem game23_hop_prob_le
       unfold game25Dist; simp_rw [PMF.bind_comm (uniform T.SharedSecret) (uniform T.AeadKey)]
     have h3_pad :
         game3Dist cfg A b =
-          (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
-            (uniform T.Msg).bind fun mStar => cfg.pke.encSecretDist.bind fun rStar =>
-              let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+          (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+            (uniform T.Msg).bind fun mStar => (uniform T.FoRand).bind fun rStar =>
+              let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+                (cfg.genSecret rStar) mStar
               (uniform T.PkHash).bind fun pkhStar => (uniform T.CtHash).bind fun cthStar =>
                 (uniform T.AeadKey).bind fun kStar => (uniform T.SharedSecret).bind fun _ =>
                   ((A.run (cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b)))).runRandom
                     (cfg.pubLog inst ctRaw pkhStar cthStar)).map Prod.fst := by
       unfold game3Dist; simp_rw [PMF.bind_const (uniform T.SharedSecret)]
-    have hstep (inst : MLWRInstance Matrix Sample M) (mStar : T.Msg) (rStar : T.FoRand)
+    have hstep (inst : MLWRInstance T.Seed Sample M) (mStar : T.Msg) (rStar : T.FoRand)
         (pkhStar : T.PkHash) (cthStar : T.CtHash) (kStar : T.AeadKey) :
-        let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+        let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+          (cfg.genSecret rStar) mStar
         let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
         pmfDist
           ((uniform T.SharedSecret).bind fun ssStar =>
@@ -574,7 +639,8 @@ theorem game23_hop_prob_le
             ((A.run view).runRandom (cfg.pubLog inst ctRaw pkhStar cthStar)).map Prod.fst) ≤
           (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret := by
       dsimp only
-      set ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+      set ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+        (cfg.genSecret rStar) mStar
       set view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
       set log3 := cfg.pubLog inst ctRaw pkhStar cthStar
       set μ := (A.run view).runRandom log3
@@ -610,17 +676,17 @@ theorem game23_hop_prob_le
         hstep inst mStar rStar pkhStar cthStar kStar).trans_eq (by simp only [pmf_tsum_mul_const])
   exact (pmfDist_triangle _ (game25Dist cfg A b) _).trans (add_le_add h2a h2b)
 
-/-! ## Game 3 → Game 4 (one-shot tight MLWR) and Game 4 → AEAD IND-CPA -/
+/-! ## Game 3 → Game 4 (genSecret XOF + one-shot tight MLWR) and Game 4 → AEAD IND-CPA -/
 
-/-- One-shot `M`-block MLWR distinguisher for replacing all `M` diversified public keys with
-uniform in Game 3 (fixed bit `b`, zero factor-of-`M` loss). -/
-noncomputable def game34KeysDist
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
-    (A : Game2Adversary T M) (b : Bool) : MLWRDistinguisher Matrix Sample M where
-  run := fun inst =>
-    (uniform T.Msg).bind fun mStar =>
-      cfg.pke.encSecretDist.bind fun rStar =>
-        let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+/-- XOF `genSecret` distinguisher for the Game 3 → Game 4 hop: separates
+`(uniform T.FoRand).map cfg.genSecret` from `cfg.pke.encSecretDist`. -/
+noncomputable def game34GenSecretDist
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
+    (A : Game2Adversary T M) (b : Bool) : EncSecret → PMF Bool :=
+  fun s' =>
+    (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+      (uniform T.Msg).bind fun mStar =>
+        let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) s' mStar
         (uniform T.PkHash).bind fun pkhStar =>
           (uniform T.CtHash).bind fun cthStar =>
             (uniform T.AeadKey).bind fun kStar =>
@@ -628,16 +694,32 @@ noncomputable def game34KeysDist
               let log := cfg.pubLog inst ctRaw pkhStar cthStar
               ((A.run view).runRandom log).map Prod.fst
 
-/-- Single-secret (`1`-block) MLWR distinguisher for replacing the challenge KEM ciphertext
+/-- One-shot `M`-block seeded MLWR distinguisher for replacing all `M` diversified public keys
+with uniform in Game 3 (fixed bit `b`, zero factor-of-`M` loss). -/
+noncomputable def game34KeysDist
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
+    (A : Game2Adversary T M) (b : Bool) : MLWRDistinguisher T.Seed Sample M where
+  run := fun inst =>
+    (uniform T.Msg).bind fun mStar =>
+      cfg.pke.encSecretDist.bind fun s' =>
+        let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) s' mStar
+        (uniform T.PkHash).bind fun pkhStar =>
+          (uniform T.CtHash).bind fun cthStar =>
+            (uniform T.AeadKey).bind fun kStar =>
+              let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
+              let log := cfg.pubLog inst ctRaw pkhStar cthStar
+              ((A.run view).runRandom log).map Prod.fst
+
+/-- Single-secret (`1`-block) seeded MLWR distinguisher for replacing the challenge KEM ciphertext
 `ct*_X` with uniform after all `M` public keys are uniform (fixed bit `b`). -/
 noncomputable def game34CtDist
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) :
-    MLWRDistinguisher (Matrix × Sample) (CtU × CtMask) 1 where
+    MLWRDistinguisher (T.Seed × Sample) (CtU × CtMask) 1 where
   run := fun ctInst =>
-    (mlwrUniformDist Matrix Sample M).bind fun bg =>
+    (mlwrUniformDist T.Seed Sample M).bind fun bg =>
       (uniform T.Msg).bind fun mStar =>
-        let inst' : MLWRInstance Matrix Sample M :=
+        let inst' : MLWRInstance T.Seed Sample M :=
           (Function.update bg.1 cfg.challengeIdx (ctInst.1 0).1,
            Function.update bg.2 cfg.challengeIdx (ctInst.1 0).2)
         let ctRaw : CtU × CtTag := ((ctInst.2 0).1, cfg.pke.maskMsg (ctInst.2 0).2 mStar)
@@ -648,64 +730,85 @@ noncomputable def game34CtDist
               let log := cfg.pubLog inst' ctRaw pkhStar cthStar
               ((A.run view).runRandom log).map Prod.fst
 
-/-- **Game 3 → Game 4 (one-shot tight MLWR key & ciphertext replacement).** For each challenge
-bit `b`, replacing all `M` diversified public keys simultaneously in one `M`-block MLWR hop
-(zero factor-of-`M` loss) and replacing `ct*_X` in one `1`-block MLWR hop transitions Game 3 to
-Game 4.
-
-Stepped through in the body. -/
+/-- **Game 3 → Game 4 (`genSecret` XOF hop + one-shot tight MLWR key & ciphertext replacement).**
+For each challenge bit `b`, replacing `cfg.genSecret rStar` with `cfg.pke.encSecretDist`, replacing
+all `M` diversified public keys simultaneously in one `M`-block MLWR hop (zero factor-of-`M` loss),
+and replacing `ct*_X` in one `1`-block MLWR hop transitions Game 3 to Game 4. -/
 theorem game34_hop_prob_le
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) :
     pmfDist (game3Dist cfg A b) (game4Dist cfg A b) ≤
-      mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A b) +
-      mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A b) := by
-  let body (inst : MLWRInstance Matrix Sample M) (ctRaw : CtU × CtTag) (_ : T.Msg) : PMF Bool :=
+      samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game34GenSecretDist cfg A b) +
+      mlwrAdvantage cfg.seededPke.keyCfg M (game34KeysDist cfg A b) +
+      mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (game34CtDist cfg A b) := by
+  let body (inst : MLWRInstance T.Seed Sample M) (ctRaw : CtU × CtTag) (_ : T.Msg) : PMF Bool :=
     (uniform T.PkHash).bind fun pkhStar =>
       (uniform T.CtHash).bind fun cthStar =>
         (uniform T.AeadKey).bind fun kStar =>
           let view := cfg.toPublicView inst ctRaw (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))
           let log := cfg.pubLog inst ctRaw pkhStar cthStar
           ((A.run view).runRandom log).map Prod.fst
-  have hBridge := mlwr_replace_keys_and_ct_bridge cfg.pke cfg.challengeIdx body
+  have hG3Eq : game3Dist cfg A b =
+      ((uniform T.FoRand).map cfg.genSecret).bind (game34GenSecretDist cfg A b) := by
+    simp only [game3Dist, game34GenSecretDist, PMF.bind_map, Function.comp_def]
+    rw [PMF.bind_comm (uniform T.FoRand) (mlwrRealDist cfg.seededPke.keyCfg M)]
+    exact congrArg _ (funext fun _ => PMF.bind_comm _ _ _)
+  have hG3MidEq : cfg.pke.encSecretDist.bind (game34GenSecretDist cfg A b) =
+      (mlwrRealDist cfg.seededPke.keyCfg M).bind (game34KeysDist cfg A b).run := by
+    change cfg.pke.encSecretDist.bind (fun s' =>
+      (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+        (uniform T.Msg).bind fun mStar =>
+          body inst (cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) s' mStar) mStar) =
+      (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
+        (uniform T.Msg).bind fun mStar => cfg.pke.encSecretDist.bind fun s' =>
+          body inst (cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) s' mStar) mStar
+    rw [PMF.bind_comm cfg.pke.encSecretDist (mlwrRealDist cfg.seededPke.keyCfg M)]
+    exact congrArg _ (funext fun _ => PMF.bind_comm _ _ _)
+  have hBridge := mlwr_replace_keys_and_ct_bridge cfg.seededPke cfg.challengeIdx body
   have hIdealEq :
-      (mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind (game34CtDist cfg A b).run =
+      (mlwrUniformDist (T.Seed × Sample) (CtU × CtMask) 1).bind (game34CtDist cfg A b).run =
         game4Dist cfg A b := by
-    have h := mlwr_replace_keys_and_ct_ideal cfg.pke cfg.challengeIdx body
-    change ((mlwrUniformDist (Matrix × Sample) (CtU × CtMask) 1).bind fun ctInst =>
-      (mlwrUniformDist Matrix Sample M).bind fun bg =>
+    have h := mlwr_replace_keys_and_ct_ideal cfg.seededPke cfg.challengeIdx body
+    change ((mlwrUniformDist (T.Seed × Sample) (CtU × CtMask) 1).bind fun ctInst =>
+      (mlwrUniformDist T.Seed Sample M).bind fun bg =>
         (uniform T.Msg).bind fun m =>
           body (Function.update bg.1 cfg.challengeIdx (ctInst.1 0).1,
                 Function.update bg.2 cfg.challengeIdx (ctInst.1 0).2)
-            ((ctInst.2 0).1, cfg.pke.maskMsg (ctInst.2 0).2 m) m) = game4Dist cfg A b
+            ((ctInst.2 0).1, cfg.seededPke.maskMsg (ctInst.2 0).2 m) m) = game4Dist cfg A b
     rw [h]; unfold game4Dist
     congr 1; funext inst; congr 1; funext u; congr 1; funext v; ext x
     rw [PMF.bind_apply]
     dsimp only [body]
     rw [ENNReal.tsum_mul_right, (uniform T.Msg).tsum_coe, one_mul]
-  refine (pmfDist_triangle _ ((mlwrUniformDist Matrix Sample M).bind (game34KeysDist cfg A b).run) _).trans ?_
+  refine (pmfDist_triangle _ (cfg.pke.encSecretDist.bind (game34GenSecretDist cfg A b)) _).trans ?_
   rw [show pmfDist (game3Dist cfg A b)
-        ((mlwrUniformDist Matrix Sample M).bind (game34KeysDist cfg A b).run) =
-        mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A b) from rfl,
-      show (mlwrUniformDist Matrix Sample M).bind (game34KeysDist cfg A b).run =
-        (mlwrRealDist cfg.pke.encMlwrConfig 1).bind (game34CtDist cfg A b).run from hBridge,
+        (cfg.pke.encSecretDist.bind (game34GenSecretDist cfg A b)) =
+        samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game34GenSecretDist cfg A b) by
+      rw [hG3Eq]; rfl, hG3MidEq]
+  refine ((add_le_add_right
+    (pmfDist_triangle _ ((mlwrUniformDist T.Seed Sample M).bind (game34KeysDist cfg A b).run) _) _).trans ?_)
+  rw [show pmfDist ((mlwrRealDist cfg.seededPke.keyCfg M).bind (game34KeysDist cfg A b).run)
+        ((mlwrUniformDist T.Seed Sample M).bind (game34KeysDist cfg A b).run) =
+        mlwrAdvantage cfg.seededPke.keyCfg M (game34KeysDist cfg A b) from rfl,
+      show (mlwrUniformDist T.Seed Sample M).bind (game34KeysDist cfg A b).run =
+        (mlwrRealDist cfg.seededPke.encMlwrConfig 1).bind (game34CtDist cfg A b).run from hBridge,
       ← hIdealEq]
-  exact le_rfl
+  exact le_of_eq (by unfold mlwrAdvantage; ac_rfl)
 
 /-- State carried by the AEAD IND-CPA adversary built from Game 4: uniform `M`-block keys,
 uniform challenge `ct*_X`, and public challenge hashes `(pkh*, cth*)`. -/
-abbrev Game4AeadState (T : XiphosTypes) (Matrix Sample CtU CtTag : Type) (M : ℕ) :=
-  MLWRInstance Matrix Sample M × (CtU × CtTag) × T.PkHash × T.CtHash
+abbrev Game4AeadState (T : XiphosTypes) (Sample CtU CtTag : Type) (M : ℕ) :=
+  MLWRInstance T.Seed Sample M × (CtU × CtTag) × T.PkHash × T.CtHash
 
 /-- AEAD IND-CPA adversary constructed from Game 4: samples uniform keys, uniform `ct*_X`, and
 `(pkh*, cth*)` independently of the AEAD challenge key `k*`, and forwards the challenge
 enclosing ciphertext `C*_enc` to `A`. -/
 noncomputable def game4AeadAdversary
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) :
-    AeadIndCpaAdversary (Game4AeadState T Matrix Sample CtU CtTag M) T.Plaintext T.AeadCt where
+    AeadIndCpaAdversary (Game4AeadState T Sample CtU CtTag M) T.Plaintext T.AeadCt where
   choose :=
-    (mlwrUniformDist Matrix Sample M).bind fun inst =>
+    (mlwrUniformDist T.Seed Sample M).bind fun inst =>
       (uniform CtU).bind fun u =>
         (uniform CtTag).bind fun v =>
           (uniform T.PkHash).bind fun pkhStar =>
@@ -719,14 +822,15 @@ noncomputable def game4AeadAdversary
 /-- AEAD IND-CPA adversary constructed directly from Game 3 (without replacing keys and `ct*_X`
 with uniform), yielding the tightest confidentiality-only bound. -/
 noncomputable def game3AeadAdversary
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) :
-    AeadIndCpaAdversary (Game4AeadState T Matrix Sample CtU CtTag M) T.Plaintext T.AeadCt where
+    AeadIndCpaAdversary (Game4AeadState T Sample CtU CtTag M) T.Plaintext T.AeadCt where
   choose :=
-    (mlwrRealDist cfg.pke.keyCfg M).bind fun inst =>
+    (mlwrRealDist cfg.seededPke.keyCfg M).bind fun inst =>
       (uniform T.Msg).bind fun mStar =>
-        cfg.pke.encSecretDist.bind fun rStar =>
-          let ctRaw := cfg.pke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx) rStar mStar
+        (uniform T.FoRand).bind fun rStar =>
+          let ctRaw := cfg.seededPke.encrypt (inst.1 cfg.challengeIdx) (inst.2 cfg.challengeIdx)
+            (cfg.genSecret rStar) mStar
           (uniform T.PkHash).bind fun pkhStar =>
             (uniform T.CtHash).map fun cthStar =>
               (cfg.pt0, cfg.pt1, (inst, ctRaw, pkhStar, cthStar))
@@ -738,7 +842,7 @@ noncomputable def game3AeadAdversary
 omit [Fintype CtMask] [Nonempty CtMask] in
 /-- Exact equality between Game 4 at bit `b` and `aeadIndCpaGame` of `game4AeadAdversary`. -/
 theorem game4Dist_eq_aeadIndCpaGame
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) :
     game4Dist cfg A b = aeadIndCpaGame cfg.aeadScheme (game4AeadAdversary cfg A) b := by
   simp [game4Dist, aeadIndCpaGame, game4AeadAdversary, Game234Config.aeadScheme,
@@ -748,7 +852,7 @@ omit [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
   [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag] in
 /-- Exact equality between Game 3 at bit `b` and `aeadIndCpaGame` of `game3AeadAdversary`. -/
 theorem game3Dist_eq_aeadIndCpaGame
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) (b : Bool) :
     game3Dist cfg A b = aeadIndCpaGame cfg.aeadScheme (game3AeadAdversary cfg A) b := by
   simp [game3Dist, aeadIndCpaGame, game3AeadAdversary, Game234Config.aeadScheme,
@@ -758,7 +862,7 @@ omit [Fintype CtMask] [Nonempty CtMask] in
 /-- **Game 4 reduces directly to AEAD IND-CPA.** In Game 4 the distinguishing gap between
 `b = false` and `b = true` equals `aeadIndCpaAdvantage` of `game4AeadAdversary`. -/
 theorem game4_aead_indCpa_prob_le
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) :
     pmfDist (game4Dist cfg A false) (game4Dist cfg A true) ≤
       aeadIndCpaAdvantage cfg.aeadScheme (game4AeadAdversary cfg A) := by
@@ -768,31 +872,35 @@ theorem game4_aead_indCpa_prob_le
 /-! ## Combined Games 2 → 3 → 4 bounds -/
 
 /-- **Combined Games 2 → 3 → 4 (left-or-right distinguishing gap through Game 4).** Composes:
-- Game 2 → Game 3 (`game23_hop_prob_le` + `mKey_listOwCpa_prob_le`, zero factor-of-`M` loss),
-- Game 3 → Game 4 (`game34_hop_prob_le`, one-shot `M`-block + `1`-block MLWR per challenge bit),
+- Game 2 → Game 3 (`game23_hop_prob_le` + `mKey_listOwCpa_prob_le`, zero factor-of-`M` loss,
+  plus explicit `genSecret` XOF distinguishing term),
+- Game 3 → Game 4 (`game34_hop_prob_le`, `genSecret` XOF term + one-shot `M`-block + `1`-block
+  MLWR per challenge bit),
 - Game 4 → AEAD IND-CPA (`game4_aead_indCpa_prob_le`),
-for both `b = false` and `b = true`.
-
-Stepped through in the body. -/
+for both `b = false` and `b = true`. -/
 theorem game24_combined_prob_le
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) :
     pmfDist (game2Dist cfg A false) (game2Dist cfg A true) ≤
-      (mlwrAdvantage cfg.pke.keyCfg M (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A false)) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A false)) +
-       mlwrAdvantage cfg.pke.keyCfg M (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A true)) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A true))) +
-      (mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A false) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A false) +
-       mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A true) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A true)) +
+      (mlwrAdvantage cfg.seededPke.keyCfg M (mKeyKeysDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A false)) +
+       mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A false)) +
+       mlwrAdvantage cfg.seededPke.keyCfg M (mKeyKeysDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A true)) +
+       mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A true))) +
+      (mlwrAdvantage cfg.seededPke.keyCfg M (game34KeysDist cfg A false) +
+       mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (game34CtDist cfg A false) +
+       mlwrAdvantage cfg.seededPke.keyCfg M (game34KeysDist cfg A true) +
+       mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (game34CtDist cfg A true)) +
+      (samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game23GenSecretDist cfg A false) +
+       samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game23GenSecretDist cfg A true) +
+       samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game34GenSecretDist cfg A false) +
+       samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game34GenSecretDist cfg A true)) +
       2 * ((A.q .H_FO + A.q .H_ss : ℕ) : ℝ≥0∞) / Fintype.card T.Msg +
       2 * (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret +
       aeadIndCpaAdvantage cfg.aeadScheme (game4AeadAdversary cfg A) := by
   have h23_0 := (game23_hop_prob_le cfg A false).trans
-    (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A false)) _)
+    (add_le_add_left (add_le_add_left (mKey_listOwCpa_prob_le cfg.seededPke (game23OwCpaAdversary cfg A false)) _) _)
   have h23_1 := (game23_hop_prob_le cfg A true).trans
-    (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A true)) _)
+    (add_le_add_left (add_le_add_left (mKey_listOwCpa_prob_le cfg.seededPke (game23OwCpaAdversary cfg A true)) _) _)
   have h1 := pmfDist_triangle (game2Dist cfg A false) (game3Dist cfg A false) (game2Dist cfg A true)
   have h2 := pmfDist_triangle (game3Dist cfg A false) (game4Dist cfg A false) (game2Dist cfg A true)
   have h3 := pmfDist_triangle (game4Dist cfg A false) (game4Dist cfg A true) (game2Dist cfg A true)
@@ -812,20 +920,22 @@ Game 3, confidentiality of `C*_enc` follows immediately from `game3AeadAdversary
 paying the extra Game 3 → Game 4 MLWR hops (which additionally establish ciphertext/key
 anonymity in `game24_combined_prob_le`). -/
 theorem game24_indCpa_tight_prob_le
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) :
     pmfDist (game2Dist cfg A false) (game2Dist cfg A true) ≤
-      (mlwrAdvantage cfg.pke.keyCfg M (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A false)) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A false)) +
-       mlwrAdvantage cfg.pke.keyCfg M (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A true)) +
-       mlwrAdvantage cfg.pke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A true))) +
+      (mlwrAdvantage cfg.seededPke.keyCfg M (mKeyKeysDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A false)) +
+       mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A false)) +
+       mlwrAdvantage cfg.seededPke.keyCfg M (mKeyKeysDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A true)) +
+       mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A true))) +
+      (samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game23GenSecretDist cfg A false) +
+       samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game23GenSecretDist cfg A true)) +
       2 * ((A.q .H_FO + A.q .H_ss : ℕ) : ℝ≥0∞) / Fintype.card T.Msg +
       2 * (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret +
       aeadIndCpaAdvantage cfg.aeadScheme (game3AeadAdversary cfg A) := by
   have h23_0 := (game23_hop_prob_le cfg A false).trans
-    (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A false)) _)
+    (add_le_add_left (add_le_add_left (mKey_listOwCpa_prob_le cfg.seededPke (game23OwCpaAdversary cfg A false)) _) _)
   have h23_1 := (game23_hop_prob_le cfg A true).trans
-    (add_le_add_left (mKey_listOwCpa_prob_le cfg.pke (game23OwCpaAdversary cfg A true)) _)
+    (add_le_add_left (add_le_add_left (mKey_listOwCpa_prob_le cfg.seededPke (game23OwCpaAdversary cfg A true)) _) _)
   have h3 : pmfDist (game3Dist cfg A false) (game3Dist cfg A true) =
       aeadIndCpaAdvantage cfg.aeadScheme (game3AeadAdversary cfg A) := by
     rw [game3Dist_eq_aeadIndCpaGame, game3Dist_eq_aeadIndCpaGame]; rfl
@@ -846,19 +956,23 @@ theorem game24_indCpa_tight_prob_le
 /-- **Bit-guessing corollary for Games 2 → 3 → 4.** Converts `game24_combined_prob_le` into an
 upper bound on the adversary's challenge-bit guessing probability in Game 2. -/
 theorem game24_guess_prob_le
-    (cfg : Game234Config T Secret Matrix Sample CtU CtMask CtTag M)
+    (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) :
     (guessBitGame (game2Dist cfg A)) true ≤
       (2 : ℝ≥0∞)⁻¹ +
       (2 : ℝ≥0∞)⁻¹ *
-        ((mlwrAdvantage cfg.pke.keyCfg M (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A false)) +
-          mlwrAdvantage cfg.pke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A false)) +
-          mlwrAdvantage cfg.pke.keyCfg M (mKeyKeysDistinguisher cfg.pke (game23OwCpaAdversary cfg A true)) +
-          mlwrAdvantage cfg.pke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.pke (game23OwCpaAdversary cfg A true))) +
-         (mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A false) +
-          mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A false) +
-          mlwrAdvantage cfg.pke.keyCfg M (game34KeysDist cfg A true) +
-          mlwrAdvantage cfg.pke.encMlwrConfig 1 (game34CtDist cfg A true)) +
+        ((mlwrAdvantage cfg.seededPke.keyCfg M (mKeyKeysDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A false)) +
+          mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A false)) +
+          mlwrAdvantage cfg.seededPke.keyCfg M (mKeyKeysDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A true)) +
+          mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (mKeyCtDistinguisher cfg.seededPke (game23OwCpaAdversary cfg A true))) +
+         (mlwrAdvantage cfg.seededPke.keyCfg M (game34KeysDist cfg A false) +
+          mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (game34CtDist cfg A false) +
+          mlwrAdvantage cfg.seededPke.keyCfg M (game34KeysDist cfg A true) +
+          mlwrAdvantage cfg.seededPke.encMlwrConfig 1 (game34CtDist cfg A true)) +
+         (samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game23GenSecretDist cfg A false) +
+          samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game23GenSecretDist cfg A true) +
+          samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game34GenSecretDist cfg A false) +
+          samplerDistAdvantage cfg.genSecret cfg.pke.encSecretDist (game34GenSecretDist cfg A true)) +
          2 * ((A.q .H_FO + A.q .H_ss : ℕ) : ℝ≥0∞) / Fintype.card T.Msg +
          2 * (A.q .H_KDF : ℝ≥0∞) / Fintype.card T.SharedSecret +
          aeadIndCpaAdvantage cfg.aeadScheme (game4AeadAdversary cfg A)) := by

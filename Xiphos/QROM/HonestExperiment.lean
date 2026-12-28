@@ -271,8 +271,10 @@ theorem HonestQromConfig.diversifiers_ne {T : XiphosTypes} {M m : ℕ}
   fun heq => h (cfg.diversifiers_injective heq)
 
 /-- Build an `HonestQromConfig` from a `Xiphos.Security.UnifiedConfig` and bijective codec. -/
-def HonestQromConfig.ofUnifiedConfig {T : XiphosTypes} {Sample CtU CtMask CtTag : Type} {M m : ℕ}
-    (ucfg : UnifiedConfig T Sample CtU CtMask CtTag M) (codec : HonestOracleCodec T m)
+def HonestQromConfig.ofUnifiedConfig
+    {T : XiphosTypes} {EncSecret Matrix Sample CtU CtMask CtTag : Type} {M m : ℕ}
+    (ucfg : UnifiedConfig T EncSecret Matrix Sample CtU CtMask CtTag M)
+    (codec : HonestOracleCodec T m)
     (epkStar : T.Epk) (pt0 pt1 : T.Plaintext) : HonestQromConfig T M m where
   alg := ucfg.cfg.alg
   codec := codec
@@ -808,5 +810,446 @@ theorem honest_game01_hop_prob_le :
       2 * ((A.qRO .H_div : ℝ) + (A.qRO .H_fb : ℝ)) / Real.sqrt (2 ^ m : ℝ) by ring]
 
 end Hop01
+
+/-! ## Full outer expectation factoring contexts (CF-01, zero point-collapse) -/
+
+/-- Full outer expectation over `honestSampleDist cfg` and uniform `(hCt, hPk, hFO)`. -/
+noncomputable def honestFullAvg {T : XiphosTypes} {M m : ℕ}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.Epk] [Fintype T.ClassicalSS]
+    (cfg : HonestQromConfig T M m)
+    (F : HonestSample T m → (T.Ct → BitVec m) → (T.Pk → BitVec m) →
+      (T.Msg × T.PkHash → BitVec m) → ℝ) : ℝ :=
+  honestSampleAvg cfg fun smp => avgCtPkFo fun hCt hPk hFO => F smp hCt hPk hFO
+
+/-- Full outer sample excluding `kStarBits` (enables pulling `uniform T.AeadKey` outside). -/
+structure HonestCtxNoK (T : XiphosTypes) (m : ℕ) where
+  /-- Shared Xiphos secret vector `s`. -/
+  secretVec : T.SecretVec
+  /-- Diversified matrix-seed table `rhoOf : T.Div → T.Seed`. -/
+  rhoOf : T.Div → T.Seed
+  /-- Challenge encapsulation randomness / PKE message `m*`. -/
+  mStar : T.Msg
+  /-- Challenge FO randomness bit-vector `r*`. -/
+  rStarBits : BitVec m
+  /-- Challenge provisional shared-secret bit-vector `ss*`. -/
+  ssStarBits : BitVec m
+  /-- Base auxiliary oracle table `H_div`. -/
+  hDiv : T.Seed × T.Div → BitVec m
+  /-- Base auxiliary oracle table `H_ss`. -/
+  hSs : T.Msg × T.CtHash → BitVec m
+  /-- Base auxiliary oracle table `H_fb`. -/
+  hFb : T.Seed × T.CtHash → BitVec m
+  /-- Base auxiliary oracle table `H_KDF`. -/
+  hKdf : T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m
+  /-- Decompressed ciphertext-hash oracle table `H_ct`. -/
+  hCt : T.Ct → BitVec m
+  /-- Decompressed public-key-hash oracle table `H_pk`. -/
+  hPk : T.Pk → BitVec m
+  /-- Base `H_FO` oracle table. -/
+  hFO : T.Msg × T.PkHash → BitVec m
+
+/-- Reinsert `kStarBits` into an `HonestCtxNoK` context to form an `HonestSample`. -/
+def HonestCtxNoK.withK {T : XiphosTypes} {m : ℕ} (ctx : HonestCtxNoK T m) (kBits : BitVec m) :
+    HonestSample T m :=
+  ⟨ctx.secretVec, ctx.rhoOf, ctx.mStar, ctx.rStarBits, ctx.ssStarBits, kBits,
+   ctx.hDiv, ctx.hSs, ctx.hFb, ctx.hKdf⟩
+
+/-- Full outer sample excluding `ssStarBits` (enables per-sample `H_KDF` hidden-fiber bounds). -/
+structure HonestCtxNoSs (T : XiphosTypes) (m : ℕ) where
+  /-- Shared Xiphos secret vector `s`. -/
+  secretVec : T.SecretVec
+  /-- Diversified matrix-seed table `rhoOf : T.Div → T.Seed`. -/
+  rhoOf : T.Div → T.Seed
+  /-- Challenge encapsulation randomness / PKE message `m*`. -/
+  mStar : T.Msg
+  /-- Challenge FO randomness bit-vector `r*`. -/
+  rStarBits : BitVec m
+  /-- Challenge AEAD key bit-vector `k*`. -/
+  kStarBits : BitVec m
+  /-- Base auxiliary oracle table `H_div`. -/
+  hDiv : T.Seed × T.Div → BitVec m
+  /-- Base auxiliary oracle table `H_ss`. -/
+  hSs : T.Msg × T.CtHash → BitVec m
+  /-- Base auxiliary oracle table `H_fb`. -/
+  hFb : T.Seed × T.CtHash → BitVec m
+  /-- Base auxiliary oracle table `H_KDF`. -/
+  hKdf : T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m
+  /-- Decompressed ciphertext-hash oracle table `H_ct`. -/
+  hCt : T.Ct → BitVec m
+  /-- Decompressed public-key-hash oracle table `H_pk`. -/
+  hPk : T.Pk → BitVec m
+  /-- Base `H_FO` oracle table. -/
+  hFO : T.Msg × T.PkHash → BitVec m
+
+/-- Reinsert `ssStarBits` into an `HonestCtxNoSs` context to form an `HonestSample`. -/
+def HonestCtxNoSs.withSs {T : XiphosTypes} {m : ℕ} (ctx : HonestCtxNoSs T m) (ssBits : BitVec m) :
+    HonestSample T m :=
+  ⟨ctx.secretVec, ctx.rhoOf, ctx.mStar, ctx.rStarBits, ssBits, ctx.kStarBits,
+   ctx.hDiv, ctx.hSs, ctx.hFb, ctx.hKdf⟩
+
+/-- Full outer sample excluding `hKdf` (enables per-sample different-`epk` guard bounds). -/
+structure HonestCtxNoKdf (T : XiphosTypes) (m : ℕ) where
+  /-- Shared Xiphos secret vector `s`. -/
+  secretVec : T.SecretVec
+  /-- Diversified matrix-seed table `rhoOf : T.Div → T.Seed`. -/
+  rhoOf : T.Div → T.Seed
+  /-- Challenge encapsulation randomness / PKE message `m*`. -/
+  mStar : T.Msg
+  /-- Challenge FO randomness bit-vector `r*`. -/
+  rStarBits : BitVec m
+  /-- Challenge provisional shared-secret bit-vector `ss*`. -/
+  ssStarBits : BitVec m
+  /-- Challenge AEAD key bit-vector `k*`. -/
+  kStarBits : BitVec m
+  /-- Base auxiliary oracle table `H_div`. -/
+  hDiv : T.Seed × T.Div → BitVec m
+  /-- Base auxiliary oracle table `H_ss`. -/
+  hSs : T.Msg × T.CtHash → BitVec m
+  /-- Base auxiliary oracle table `H_fb`. -/
+  hFb : T.Seed × T.CtHash → BitVec m
+  /-- Decompressed ciphertext-hash oracle table `H_ct`. -/
+  hCt : T.Ct → BitVec m
+  /-- Decompressed public-key-hash oracle table `H_pk`. -/
+  hPk : T.Pk → BitVec m
+  /-- Base `H_FO` oracle table. -/
+  hFO : T.Msg × T.PkHash → BitVec m
+
+/-- Reinsert `hKdf` into an `HonestCtxNoKdf` context to form an `HonestSample`. -/
+def HonestCtxNoKdf.withKdf {T : XiphosTypes} {m : ℕ} (ctx : HonestCtxNoKdf T m)
+    (hKdf : T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m) : HonestSample T m :=
+  ⟨ctx.secretVec, ctx.rhoOf, ctx.mStar, ctx.rStarBits, ctx.ssStarBits, ctx.kStarBits,
+   ctx.hDiv, ctx.hSs, ctx.hFb, hKdf⟩
+
+/-- Joint distribution over `(smp, hCt, hPk, hFO)` matching `honestFullAvg`. -/
+noncomputable def honestFullDist {T : XiphosTypes} {M m : ℕ}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.Epk] [Fintype T.ClassicalSS]
+    (cfg : HonestQromConfig T M m) :
+    PMF (HonestSample T m × (T.Ct → BitVec m) × (T.Pk → BitVec m) ×
+      (T.Msg × T.PkHash → BitVec m)) :=
+  letI : Fintype T.Msg := T.fintypeMsg; letI : Fintype T.PkHash := T.fintypePkHash
+  (honestSampleDist cfg).bind fun smp =>
+    (uniform (T.Ct → BitVec m)).bind fun hCt =>
+      (uniform (T.Pk → BitVec m)).bind fun hPk =>
+        (uniform (T.Msg × T.PkHash → BitVec m)).map fun hFO => (smp, hCt, hPk, hFO)
+
+/-- Joint distribution over `HonestCtxNoK T m`. -/
+noncomputable def honestCtxNoKDist {T : XiphosTypes} {M m : ℕ}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.Epk] [Fintype T.ClassicalSS]
+    (cfg : HonestQromConfig T M m) : PMF (HonestCtxNoK T m) :=
+  letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+  letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
+  letI : Fintype T.CtHash := T.fintypeCtHash; letI : Fintype T.PkHash := T.fintypePkHash
+  letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+  cfg.secretDist.bind fun s => (uniform (T.Div → T.Seed)).bind fun rhoOf =>
+    (uniform T.Msg).bind fun mStar => (uniform (BitVec m)).bind fun rBits =>
+      (uniform (BitVec m)).bind fun ssBits => (uniform (T.Seed × T.Div → BitVec m)).bind fun hDiv =>
+        (uniform (T.Msg × T.CtHash → BitVec m)).bind fun hSs =>
+          (uniform (T.Seed × T.CtHash → BitVec m)).bind fun hFb =>
+            (uniform (T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)).bind fun hKdf =>
+              (uniform (T.Ct → BitVec m)).bind fun hCt => (uniform (T.Pk → BitVec m)).bind fun hPk =>
+                (uniform (T.Msg × T.PkHash → BitVec m)).map fun hFO =>
+                  ⟨s, rhoOf, mStar, rBits, ssBits, hDiv, hSs, hFb, hKdf, hCt, hPk, hFO⟩
+
+/-- Joint distribution over `HonestCtxNoSs T m`. -/
+noncomputable def honestCtxNoSsDist {T : XiphosTypes} {M m : ℕ}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.Epk] [Fintype T.ClassicalSS]
+    (cfg : HonestQromConfig T M m) : PMF (HonestCtxNoSs T m) :=
+  letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+  letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
+  letI : Fintype T.CtHash := T.fintypeCtHash; letI : Fintype T.PkHash := T.fintypePkHash
+  letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+  cfg.secretDist.bind fun s => (uniform (T.Div → T.Seed)).bind fun rhoOf =>
+    (uniform T.Msg).bind fun mStar => (uniform (BitVec m)).bind fun rBits =>
+      (uniform (BitVec m)).bind fun kBits => (uniform (T.Seed × T.Div → BitVec m)).bind fun hDiv =>
+        (uniform (T.Msg × T.CtHash → BitVec m)).bind fun hSs =>
+          (uniform (T.Seed × T.CtHash → BitVec m)).bind fun hFb =>
+            (uniform (T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)).bind fun hKdf =>
+              (uniform (T.Ct → BitVec m)).bind fun hCt => (uniform (T.Pk → BitVec m)).bind fun hPk =>
+                (uniform (T.Msg × T.PkHash → BitVec m)).map fun hFO =>
+                  ⟨s, rhoOf, mStar, rBits, kBits, hDiv, hSs, hFb, hKdf, hCt, hPk, hFO⟩
+
+/-- Joint distribution over `HonestCtxNoKdf T m`. -/
+noncomputable def honestCtxNoKdfDist {T : XiphosTypes} {M m : ℕ}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.Epk] [Fintype T.ClassicalSS]
+    (cfg : HonestQromConfig T M m) : PMF (HonestCtxNoKdf T m) :=
+  letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+  letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
+  letI : Fintype T.CtHash := T.fintypeCtHash; letI : Fintype T.PkHash := T.fintypePkHash
+  cfg.secretDist.bind fun s => (uniform (T.Div → T.Seed)).bind fun rhoOf =>
+    (uniform T.Msg).bind fun mStar => (uniform (BitVec m)).bind fun rBits =>
+      (uniform (BitVec m)).bind fun ssBits => (uniform (BitVec m)).bind fun kBits =>
+        (uniform (T.Seed × T.Div → BitVec m)).bind fun hDiv =>
+          (uniform (T.Msg × T.CtHash → BitVec m)).bind fun hSs =>
+            (uniform (T.Seed × T.CtHash → BitVec m)).bind fun hFb =>
+              (uniform (T.Ct → BitVec m)).bind fun hCt => (uniform (T.Pk → BitVec m)).bind fun hPk =>
+                (uniform (T.Msg × T.PkHash → BitVec m)).map fun hFO =>
+                  ⟨s, rhoOf, mStar, rBits, ssBits, kBits, hDiv, hSs, hFb, hCt, hPk, hFO⟩
+
+section FullAvgHelpers
+
+variable {T : XiphosTypes} {M m : ℕ}
+  [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.Epk] [Fintype T.ClassicalSS]
+
+/-- `honestFullAvg` agrees with the `PMF` expectation over `honestFullDist`. -/
+theorem honestFullAvg_eq_tsum (cfg : HonestQromConfig T M m)
+    (F : HonestSample T m → (T.Ct → BitVec m) → (T.Pk → BitVec m) →
+      (T.Msg × T.PkHash → BitVec m) → ℝ)
+    (hF : ∀ smp hCt hPk hFO, 0 ≤ F smp hCt hPk hFO ∧ F smp hCt hPk hFO ≤ 1) :
+    honestFullAvg cfg F =
+      ∑' p, (honestFullDist cfg p).toReal * F p.1 p.2.1 p.2.2.1 p.2.2.2 := by
+  let _ : Fintype T.Msg := T.fintypeMsg; let _ : Fintype T.PkHash := T.fintypePkHash
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Fintype T.CtHash := T.fintypeCtHash
+  let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
+  have hber : ∀ (μ : PMF (HonestSample T m × (T.Ct → BitVec m) × (T.Pk → BitVec m) ×
+      (T.Msg × T.PkHash → BitVec m))),
+      ((μ.bind fun p => bernoulliPMF (F p.1 p.2.1 p.2.2.1 p.2.2.2)
+          (hF p.1 p.2.1 p.2.2.1 p.2.2.2).1 (hF p.1 p.2.1 p.2.2.1 p.2.2.2).2) true).toReal =
+      ∑' p, (μ p).toReal * F p.1 p.2.1 p.2.2.1 p.2.2.2 := fun μ => by
+    rw [PMF.bind_apply, ENNReal.tsum_toReal_eq fun p => ENNReal.mul_ne_top
+      (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one μ p))
+      (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ true))]
+    exact tsum_congr fun p => by rw [ENNReal.toReal_mul, bernoulliPMF_true_toReal]
+  rw [← hber (honestFullDist cfg)]
+  unfold honestFullDist honestFullAvg honestSampleAvg
+  simp only [PMF.map, Function.comp_apply, PMF.bind_bind, PMF.pure_bind]
+  rw [PMF.bind_apply, ENNReal.tsum_toReal_eq fun smp => ENNReal.mul_ne_top
+    (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ smp))
+    (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ true))]
+  refine tsum_congr fun smp => ?_
+  rw [ENNReal.toReal_mul]; congr 1
+  simp only [PMF.bind_apply]
+  have h1 := pmfBind_bernoulli_true_toReal (uniform (T.Ct → BitVec m))
+    (fun hCt => (∑ hPk : T.Pk → BitVec m, ∑ hFO : T.Msg × T.PkHash → BitVec m,
+      F smp hCt hPk hFO) / ((Fintype.card (T.Pk → BitVec m) : ℝ) *
+      (Fintype.card (T.Msg × T.PkHash → BitVec m) : ℝ)))
+    fun hCt => by
+      have hp : (0 : ℝ) < (Fintype.card (T.Pk → BitVec m) : ℝ) *
+          (Fintype.card (T.Msg × T.PkHash → BitVec m) : ℝ) := by positivity
+      exact ⟨div_nonneg (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ =>
+        (hF _ _ _ _).1) hp.le, (div_le_one hp).mpr ((Finset.sum_le_sum fun _ _ =>
+        Finset.sum_le_sum fun _ _ => (hF _ _ _ _).2).trans_eq
+        (by simp [Finset.sum_const, nsmul_eq_mul]))⟩
+  have heq : (uniform (T.Ct → BitVec m)).bind (fun hCt => (uniform (T.Pk → BitVec m)).bind
+      fun hPk => (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
+        bernoulliPMF (F smp hCt hPk hFO) (hF smp hCt hPk hFO).1 (hF smp hCt hPk hFO).2) =
+    (uniform (T.Ct → BitVec m)).bind fun hCt =>
+      bernoulliPMF ((∑ hPk, ∑ hFO, F smp hCt hPk hFO) /
+        ((Fintype.card (T.Pk → BitVec m) : ℝ) * (Fintype.card (T.Msg × T.PkHash → BitVec m) : ℝ)))
+        (div_nonneg (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => (hF _ _ _ _).1)
+          (by positivity))
+        ((div_le_one (by positivity)).mpr ((Finset.sum_le_sum fun _ _ =>
+          Finset.sum_le_sum fun _ _ => (hF _ _ _ _).2).trans_eq
+          (by simp [Finset.sum_const, nsmul_eq_mul]))) := by
+    refine congrArg ((uniform (T.Ct → BitVec m)).bind ·) (funext fun hCt => ?_)
+    have hsum1 : ((uniform (T.Pk → BitVec m)).bind fun hPk =>
+        (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
+          bernoulliPMF (F smp hCt hPk hFO) (hF smp hCt hPk hFO).1 (hF smp hCt hPk hFO).2) true =
+      ENNReal.ofReal ((∑ hPk, ∑ hFO, F smp hCt hPk hFO) /
+        ((Fintype.card (T.Pk → BitVec m) : ℝ) *
+          (Fintype.card (T.Msg × T.PkHash → BitVec m) : ℝ))) := by
+      have hp : (0 : ℝ) < (Fintype.card (T.Pk → BitVec m) : ℝ) *
+          (Fintype.card (T.Msg × T.PkHash → BitVec m) : ℝ) := by positivity
+      have hr : (((uniform (T.Pk → BitVec m)).bind fun hPk =>
+          (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
+            bernoulliPMF (F smp hCt hPk hFO) (hF smp hCt hPk hFO).1 (hF smp hCt hPk hFO).2)
+            true).toReal = (∑ hPk, ∑ hFO, F smp hCt hPk hFO) /
+          ((Fintype.card (T.Pk → BitVec m) : ℝ) *
+            (Fintype.card (T.Msg × T.PkHash → BitVec m) : ℝ)) := by
+        rw [PMF.bind_apply, tsum_fintype, ENNReal.toReal_sum fun _ _ => ENNReal.mul_ne_top
+          (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ _))
+          (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ true))]
+        simp_rw [ENNReal.toReal_mul, uniform_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
+          pmfBind_bernoulli_true_toReal _ _ (fun hFO => hF smp hCt _ hFO),
+          uniform_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
+          ← Finset.mul_sum, inv_mul_eq_div, div_div]
+        rw [mul_comm]
+      rw [← hr, ENNReal.ofReal_toReal (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ _))]
+    ext b; cases b
+    · have hlhs : ((uniform (T.Pk → BitVec m)).bind fun hPk =>
+          (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
+            bernoulliPMF (F smp hCt hPk hFO) (hF smp hCt hPk hFO).1 (hF smp hCt hPk hFO).2) false =
+        1 - ((uniform (T.Pk → BitVec m)).bind fun hPk =>
+          (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
+            bernoulliPMF (F smp hCt hPk hFO) (hF smp hCt hPk hFO).1 (hF smp hCt hPk hFO).2) true := by
+        have ht := PMF.tsum_coe ((uniform (T.Pk → BitVec m)).bind fun hPk =>
+          (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
+            bernoulliPMF (F smp hCt hPk hFO) (hF smp hCt hPk hFO).1 (hF smp hCt hPk hFO).2)
+        rw [tsum_fintype, Fintype.sum_bool, add_comm] at ht
+        exact ENNReal.eq_sub_of_add_eq (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ _)) ht
+      have hnn : 0 ≤ (∑ hPk, ∑ hFO, F smp hCt hPk hFO) /
+          ((Fintype.card (T.Pk → BitVec m) : ℝ) *
+            (Fintype.card (T.Msg × T.PkHash → BitVec m) : ℝ)) :=
+        div_nonneg (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => (hF _ _ _ _).1)
+          (by positivity)
+      rw [hlhs, hsum1, bernoulliPMF_apply, ite_eq_right Bool.false_ne_true,
+        ← ENNReal.ofReal_one, ← ENNReal.ofReal_sub 1 hnn]
+    · simpa [bernoulliPMF_apply] using hsum1
+  have hrew : (∑' a : T.Ct → BitVec m, (uniform (T.Ct → BitVec m)) a *
+      ∑' b : T.Pk → BitVec m, (uniform (T.Pk → BitVec m)) b *
+        ∑' c : T.Msg × T.PkHash → BitVec m, (uniform (T.Msg × T.PkHash → BitVec m)) c *
+          bernoulliPMF (F smp a b c) (hF smp a b c).1 (hF smp a b c).2 true) =
+    ((uniform (T.Ct → BitVec m)).bind fun hCt => (uniform (T.Pk → BitVec m)).bind
+      fun hPk => (uniform (T.Msg × T.PkHash → BitVec m)).bind fun hFO =>
+        bernoulliPMF (F smp hCt hPk hFO) (hF smp hCt hPk hFO).1 (hF smp hCt hPk hFO).2) true := by
+    simp only [PMF.bind_apply]
+  rw [hrew, heq, h1]; unfold avgCtPkFo
+  simp_rw [uniform_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
+    ← Finset.mul_sum, ← Finset.sum_div, inv_mul_eq_div, div_div]; ring_nf
+
+private theorem uniform_bitVec_bind_equiv {β γ : Type*} [Fintype β] [Nonempty β]
+    (e : BitVec m ≃ β) (f : BitVec m → PMF γ) :
+    (uniform (BitVec m)).bind f = (uniform β).bind fun b => f (e.symm b) := by
+  have heq : uniform (BitVec m) = (uniform β).map e.symm := by
+    ext x; rw [PMF.map_apply, tsum_eq_single (e x)]
+    · simp only [Equiv.symm_apply_apply, ↓reduceIte, uniform_apply]
+      rw [← Fintype.card_congr e]
+    · intro b hb; simp [show x ≠ e.symm b from fun h => hb (by rw [h, Equiv.apply_symm_apply])]
+  rw [heq, PMF.bind_map]; rfl
+
+/-- Factor `honestFullDist` into `honestCtxNoKDist` and `uniform T.AeadKey`. -/
+theorem honestFullDist_eq_ctxNoK_bind (cfg : HonestQromConfig T M m) :
+    letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Nonempty T.AeadKey := T.nonemptyAeadKey
+    honestFullDist cfg = (honestCtxNoKDist cfg).bind fun ctx =>
+      (uniform T.AeadKey).map fun kStar =>
+        (ctx.withK (cfg.codec.toAeadKeyEquiv.symm kStar), ctx.hCt, ctx.hPk, ctx.hFO) := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  let _ : Fintype T.Msg := T.fintypeMsg; let _ : Nonempty T.Msg := T.nonemptyMsg
+  let _ : Fintype T.CtHash := T.fintypeCtHash; let _ : Fintype T.PkHash := T.fintypePkHash
+  let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
+  let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
+  unfold honestFullDist honestSampleDist honestCtxNoKDist
+  simp only [PMF.map, Function.comp_apply, PMF.bind_bind, PMF.pure_bind]
+  refine congrArg (cfg.secretDist.bind ·) (funext fun s =>
+    congrArg ((uniform (T.Div → T.Seed)).bind ·) (funext fun rhoOf =>
+      congrArg ((uniform T.Msg).bind ·) (funext fun mStar =>
+        congrArg ((uniform (BitVec m)).bind ·) (funext fun rBits =>
+          congrArg ((uniform (BitVec m)).bind ·) (funext fun ssBits => ?_)))))
+  rw [uniform_bitVec_bind_equiv cfg.codec.toAeadKeyEquiv]
+  conv_lhs =>
+    rw [PMF.bind_comm]; arg 2; ext hDiv; rw [PMF.bind_comm]; arg 2; ext hSs
+    rw [PMF.bind_comm]; arg 2; ext hFb; rw [PMF.bind_comm]; arg 2; ext hKdf
+    rw [PMF.bind_comm]; arg 2; ext hCt; rw [PMF.bind_comm]; arg 2; ext hPk
+    rw [PMF.bind_comm]
+  rfl
+
+/-- Factor `honestFullDist` into `honestCtxNoSsDist` and `uniform T.SharedSecret`. -/
+theorem honestFullDist_eq_ctxNoSs_bind (cfg : HonestQromConfig T M m) :
+    letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+    letI : Nonempty T.SharedSecret := T.nonemptySharedSecret
+    honestFullDist cfg = (honestCtxNoSsDist cfg).bind fun ctx =>
+      (uniform T.SharedSecret).map fun ss =>
+        (ctx.withSs (cfg.codec.toSharedSecretEquiv.symm ss), ctx.hCt, ctx.hPk, ctx.hFO) := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  let _ : Fintype T.Msg := T.fintypeMsg; let _ : Nonempty T.Msg := T.nonemptyMsg
+  let _ : Fintype T.CtHash := T.fintypeCtHash; let _ : Fintype T.PkHash := T.fintypePkHash
+  let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
+  let _ : Nonempty T.SharedSecret := T.nonemptySharedSecret
+  unfold honestFullDist honestSampleDist honestCtxNoSsDist
+  simp only [PMF.map, Function.comp_apply, PMF.bind_bind, PMF.pure_bind]
+  refine congrArg (cfg.secretDist.bind ·) (funext fun s =>
+    congrArg ((uniform (T.Div → T.Seed)).bind ·) (funext fun rhoOf =>
+      congrArg ((uniform T.Msg).bind ·) (funext fun mStar =>
+        congrArg ((uniform (BitVec m)).bind ·) (funext fun rBits => ?_))))
+  rw [uniform_bitVec_bind_equiv cfg.codec.toSharedSecretEquiv]
+  conv_lhs =>
+    rw [PMF.bind_comm]; arg 2; ext kBits; rw [PMF.bind_comm]; arg 2; ext hDiv
+    rw [PMF.bind_comm]; arg 2; ext hSs; rw [PMF.bind_comm]; arg 2; ext hFb
+    rw [PMF.bind_comm]; arg 2; ext hKdf; rw [PMF.bind_comm]; arg 2; ext hCt
+    rw [PMF.bind_comm]; arg 2; ext hPk; rw [PMF.bind_comm]
+  rfl
+
+/-- Factor `honestFullDist` into `honestCtxNoKdfDist` and uniform `hKdf`. -/
+theorem honestFullDist_eq_ctxNoKdf_bind (cfg : HonestQromConfig T M m) :
+    letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+    honestFullDist cfg = (honestCtxNoKdfDist cfg).bind fun ctx =>
+      (uniform (T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)).map fun hKdf =>
+        (ctx.withKdf hKdf, ctx.hCt, ctx.hPk, ctx.hFO) := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  let _ : Fintype T.Msg := T.fintypeMsg; let _ : Nonempty T.Msg := T.nonemptyMsg
+  let _ : Fintype T.CtHash := T.fintypeCtHash; let _ : Fintype T.PkHash := T.fintypePkHash
+  let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
+  unfold honestFullDist honestSampleDist honestCtxNoKdfDist
+  simp only [PMF.map, Function.comp_apply, PMF.bind_bind, PMF.pure_bind]
+  refine congrArg (cfg.secretDist.bind ·) (funext fun s =>
+    congrArg ((uniform (T.Div → T.Seed)).bind ·) (funext fun rhoOf =>
+      congrArg ((uniform T.Msg).bind ·) (funext fun mStar =>
+        congrArg ((uniform (BitVec m)).bind ·) (funext fun rBits =>
+          congrArg ((uniform (BitVec m)).bind ·) (funext fun ssBits =>
+            congrArg ((uniform (BitVec m)).bind ·) (funext fun kBits =>
+              congrArg ((uniform (T.Seed × T.Div → BitVec m)).bind ·) (funext fun hDiv =>
+                congrArg ((uniform (T.Msg × T.CtHash → BitVec m)).bind ·) (funext fun hSs =>
+                  congrArg ((uniform (T.Seed × T.CtHash → BitVec m)).bind ·) (funext fun hFb => ?_)))))))))
+  conv_lhs =>
+    rw [PMF.bind_comm]; arg 2; ext hCt; rw [PMF.bind_comm]; arg 2; ext hPk
+    rw [PMF.bind_comm]
+  rfl
+
+/-- `PMF` Bernoulli expectation identity for `honestFullAvg` factored over any `PMF.bind`. -/
+theorem honestFullAvg_eq_bind_bernoulli {Ctx : Type*} (cfg : HonestQromConfig T M m)
+    (F : HonestSample T m → (T.Ct → BitVec m) → (T.Pk → BitVec m) →
+      (T.Msg × T.PkHash → BitVec m) → ℝ)
+    (hF : ∀ smp hCt hPk hFO, 0 ≤ F smp hCt hPk hFO ∧ F smp hCt hPk hFO ≤ 1)
+    (μ : PMF Ctx)
+    (g : Ctx → PMF (HonestSample T m × (T.Ct → BitVec m) × (T.Pk → BitVec m) ×
+      (T.Msg × T.PkHash → BitVec m)))
+    (hdist : honestFullDist cfg = μ.bind g) :
+    honestFullAvg cfg F =
+      ∑' c : Ctx, (μ c).toReal *
+        (((g c).bind fun p => bernoulliPMF (F p.1 p.2.1 p.2.2.1 p.2.2.2)
+          (hF p.1 p.2.1 p.2.2.1 p.2.2.2).1 (hF p.1 p.2.1 p.2.2.1 p.2.2.2).2) true).toReal := by
+  rw [honestFullAvg_eq_tsum cfg F hF]
+  have h1 : ((honestFullDist cfg).bind fun p => bernoulliPMF (F p.1 p.2.1 p.2.2.1 p.2.2.2)
+      (hF p.1 p.2.1 p.2.2.1 p.2.2.2).1 (hF p.1 p.2.1 p.2.2.1 p.2.2.2).2) true =
+    (μ.bind fun c => (g c).bind fun p => bernoulliPMF (F p.1 p.2.1 p.2.2.1 p.2.2.2)
+      (hF p.1 p.2.1 p.2.2.1 p.2.2.2).1 (hF p.1 p.2.1 p.2.2.1 p.2.2.2).2) true := by
+    rw [hdist, PMF.bind_bind]
+  have hl : ∑' p, (honestFullDist cfg p).toReal * F p.1 p.2.1 p.2.2.1 p.2.2.2 =
+      (((honestFullDist cfg).bind fun p => bernoulliPMF (F p.1 p.2.1 p.2.2.1 p.2.2.2)
+        (hF p.1 p.2.1 p.2.2.1 p.2.2.2).1 (hF p.1 p.2.1 p.2.2.1 p.2.2.2).2) true).toReal := by
+    rw [PMF.bind_apply, ENNReal.tsum_toReal_eq fun p => ENNReal.mul_ne_top
+      (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ p))
+      (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ true))]
+    exact tsum_congr fun p => by rw [ENNReal.toReal_mul, bernoulliPMF_true_toReal]
+  rw [hl, h1, PMF.bind_apply, ENNReal.tsum_toReal_eq fun c => ENNReal.mul_ne_top
+    (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ c))
+    (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ true))]
+  exact tsum_congr fun c => ENNReal.toReal_mul
+
+/-- `honestFullAvg` of two `[0, 1]`-valued functions bounded pointwise in difference by `B`
+differs by at most `B`. -/
+theorem abs_honestFullAvg_sub_le (cfg : HonestQromConfig T M m)
+    (F G : HonestSample T m → (T.Ct → BitVec m) → (T.Pk → BitVec m) →
+      (T.Msg × T.PkHash → BitVec m) → ℝ) (B : ℝ)
+    (hF : ∀ smp hCt hPk hFO, 0 ≤ F smp hCt hPk hFO ∧ F smp hCt hPk hFO ≤ 1)
+    (hG : ∀ smp hCt hPk hFO, 0 ≤ G smp hCt hPk hFO ∧ G smp hCt hPk hFO ≤ 1)
+    (hdiff : ∀ smp, |avgCtPkFo (F smp) - avgCtPkFo (G smp)| ≤ B) :
+    |honestFullAvg cfg F - honestFullAvg cfg G| ≤ B :=
+  abs_pmf_tsum_sub_le (honestSampleDist cfg) _ _ B
+    (fun smp => avgCtPkFo_mem_Icc _ (hF smp))
+    (fun smp => avgCtPkFo_mem_Icc _ (hG smp)) hdiff
+
+/-- `honestFullAvg` of a `[0, 1]`-valued function lies in `[0, 1]`. -/
+theorem honestFullAvg_mem_Icc (cfg : HonestQromConfig T M m)
+    (F : HonestSample T m → (T.Ct → BitVec m) → (T.Pk → BitVec m) →
+      (T.Msg × T.PkHash → BitVec m) → ℝ)
+    (hF : ∀ smp hCt hPk hFO, 0 ≤ F smp hCt hPk hFO ∧ F smp hCt hPk hFO ≤ 1) :
+    0 ≤ honestFullAvg cfg F ∧ honestFullAvg cfg F ≤ 1 := by
+  have h1 : ∀ smp, 0 ≤ avgCtPkFo (F smp) ∧ avgCtPkFo (F smp) ≤ 1 :=
+    fun smp => avgCtPkFo_mem_Icc _ (hF smp)
+  have hsum : Summable fun smp => (honestSampleDist cfg smp).toReal * avgCtPkFo (F smp) :=
+    (ENNReal.summable_toReal (ne_top_of_le_ne_top ENNReal.one_ne_top <|
+      (ENNReal.tsum_le_tsum fun smp => by
+        simpa using mul_le_mul_right (ENNReal.ofReal_le_one.mpr (h1 smp).2)
+          (honestSampleDist cfg smp)).trans_eq (honestSampleDist cfg).tsum_coe)).congr
+      fun smp => by rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (h1 smp).1]
+  have hP1 : ∑' smp, (honestSampleDist cfg smp).toReal = 1 := by
+    rw [← ENNReal.tsum_toReal_eq fun smp => ne_top_of_le_ne_top ENNReal.one_ne_top
+      ((honestSampleDist cfg).coe_le_one smp), (honestSampleDist cfg).tsum_coe, ENNReal.toReal_one]
+  exact ⟨tsum_nonneg fun smp => mul_nonneg ENNReal.toReal_nonneg (h1 smp).1,
+    (hsum.tsum_le_tsum (fun smp => mul_le_of_le_one_right ENNReal.toReal_nonneg (h1 smp).2)
+      (ENNReal.summable_toReal (by rw [(honestSampleDist cfg).tsum_coe]; exact ENNReal.one_ne_top))).trans_eq
+      hP1⟩
+
+end FullAvgHelpers
 
 end Xiphos.QROM

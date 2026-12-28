@@ -1162,4 +1162,298 @@ theorem challenge_guard_prob_le {T : XiphosTypes} {qD q_KDF : ℕ}
         2 * (q_KDF : ℝ) / Real.sqrt (@Fintype.card T.SharedSecret T.fintypeSharedSecret : ℝ) := by
   linarith [abs_sub_le p_real p_same p_guard, abs_sub_le p_same p_kdf_decoupled p_guard]
 
+/-! ## Section 4: Sampled (non-collapsed) outer-expectation guard and fiber bounds (CF-01) -/
+
+/-- Family-projector variant of `quantum_hidden_fiber_with_prob_le`: bounds the average
+`|measProb (P a) (run O_G a) - measProb (P a) (run O_H)|` even when `P` depends on `a`. -/
+theorem quantum_hidden_fiber_with_prob_family_le {X Y Z α : Type*}
+    [Fintype X] [Fintype Y] [Fintype Z] [Fintype α] [DecidableEq α] [Nonempty α]
+    {q : ℕ} (A : QAlg X Y Z q) (extract : X → α)
+    (O_G : α → (QState (X × Y × Z) →ₗ[ℂ] QState (X × Y × Z)))
+    (O_H : QState (X × Y × Z) →ₗ[ℂ] QState (X × Y × Z))
+    (P : α → (QState (X × Y × Z) →ₗ[ℂ] QState (X × Y × Z)))
+    (hG : ∀ a, IsUnitary (O_G a)) (hH : IsUnitary O_H) (hP : ∀ a, IsProj (P a))
+    (hagree : ∀ a φ, O_G a (queryProjCompl {x | extract x = a} φ) =
+      O_H (queryProjCompl {x | extract x = a} φ)) :
+    (∑ a : α, |measProb (P a) (runQAlgWith A (O_G a)) - measProb (P a) (runQAlgWith A O_H)|) /
+      (Fintype.card α : ℝ) ≤ 2 * (q : ℝ) / Real.sqrt (Fintype.card α : ℝ) := by
+  have hcard_pos : (0 : ℝ) < Fintype.card α := Nat.cast_pos.mpr Fintype.card_pos
+  calc _ ≤ (∑ a : α, ‖runQAlgWith A (O_G a) - runQAlgWith A O_H‖) / (Fintype.card α : ℝ) :=
+        div_le_div_of_nonneg_right (Finset.sum_le_sum fun a _ =>
+          abs_measProb_sub_le_of_norm_eq (hP a)
+            (by rw [norm_runQAlgWith A (hG a), norm_runQAlgWith A hH])
+            (by rw [norm_runQAlgWith A (hG a)])) hcard_pos.le
+    _ ≤ _ := quantum_hidden_fiber_with_norm_le A extract O_G O_H hG hH hagree
+
+private theorem abs_pmf_tsum_sub_le_ui {α : Type*} (μ : PMF α) (F G : α → ℝ) (B : ℝ)
+    (hF : ∀ a, 0 ≤ F a ∧ F a ≤ 1) (hG : ∀ a, 0 ≤ G a ∧ G a ≤ 1)
+    (hdiff : ∀ a, |F a - G a| ≤ B) :
+    |(∑' a, (μ a).toReal * F a) - (∑' a, (μ a).toReal * G a)| ≤ B := by
+  have hsum : ∀ H : α → ℝ, (∀ a, 0 ≤ H a ∧ H a ≤ 1) → Summable fun a => (μ a).toReal * H a :=
+    fun H hH => (ENNReal.summable_toReal (ne_top_of_le_ne_top ENNReal.one_ne_top <|
+      (ENNReal.tsum_le_tsum fun a => by
+        simpa using mul_le_mul_right (ENNReal.ofReal_le_one.mpr (hH a).2) (μ a)).trans_eq
+        μ.tsum_coe)).congr fun a => by rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (hH a).1]
+  have hP1 : ∑' a, (μ a).toReal = 1 := by
+    rw [← ENNReal.tsum_toReal_eq fun a => ne_top_of_le_ne_top ENNReal.one_ne_top (μ.coe_le_one a),
+      μ.tsum_coe, ENNReal.toReal_one]
+  have hone : ∀ H₁ H₂ : α → ℝ, (∀ a, 0 ≤ H₁ a ∧ H₁ a ≤ 1) → (∀ a, 0 ≤ H₂ a ∧ H₂ a ≤ 1) →
+      (∀ a, H₁ a - H₂ a ≤ B) → (∑' a, (μ a).toReal * H₁ a) - (∑' a, (μ a).toReal * H₂ a) ≤ B :=
+    fun H₁ H₂ h1 h2 hd => by
+      rw [← (hsum H₁ h1).tsum_sub (hsum H₂ h2)]
+      exact (((hsum H₁ h1).sub (hsum H₂ h2)).tsum_le_tsum (fun a => by
+        rw [← mul_sub]; exact mul_le_mul_of_nonneg_left (hd a) ENNReal.toReal_nonneg)
+        ((ENNReal.summable_toReal (by rw [μ.tsum_coe]; exact ENNReal.one_ne_top)).mul_right B)).trans_eq
+        (by rw [tsum_mul_right, hP1, one_mul])
+  exact abs_sub_le_iff.mpr ⟨hone F G hF hG fun a => (le_abs_self _).trans (hdiff a),
+    hone G F hG hF fun a => (le_abs_self _).trans (by rw [abs_sub_comm]; exact hdiff a)⟩
+
+private theorem abs_pmf_tsum_sub_le_pt {α : Type*} (μ : PMF α) (F G D : α → ℝ)
+    (hF : ∀ a, 0 ≤ F a ∧ F a ≤ 1) (hG : ∀ a, 0 ≤ G a ∧ G a ≤ 1)
+    (hD : ∀ a, 0 ≤ D a ∧ D a ≤ 1) (hdiff : ∀ a, |F a - G a| ≤ D a) :
+    |(∑' a, (μ a).toReal * F a) - (∑' a, (μ a).toReal * G a)| ≤
+      ∑' a, (μ a).toReal * D a := by
+  have hsum : ∀ H : α → ℝ, (∀ a, 0 ≤ H a ∧ H a ≤ 1) → Summable fun a => (μ a).toReal * H a :=
+    fun H hH => (ENNReal.summable_toReal (ne_top_of_le_ne_top ENNReal.one_ne_top <|
+      (ENNReal.tsum_le_tsum fun a => by
+        simpa using mul_le_mul_right (ENNReal.ofReal_le_one.mpr (hH a).2) (μ a)).trans_eq
+        μ.tsum_coe)).congr fun a => by rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (hH a).1]
+  have hone : ∀ H₁ H₂ : α → ℝ, (∀ a, 0 ≤ H₁ a ∧ H₁ a ≤ 1) → (∀ a, 0 ≤ H₂ a ∧ H₂ a ≤ 1) →
+      (∀ a, H₁ a - H₂ a ≤ D a) →
+      (∑' a, (μ a).toReal * H₁ a) - (∑' a, (μ a).toReal * H₂ a) ≤ ∑' a, (μ a).toReal * D a :=
+    fun H₁ H₂ h1 h2 hd => by
+      rw [← (hsum H₁ h1).tsum_sub (hsum H₂ h2)]
+      exact ((hsum H₁ h1).sub (hsum H₂ h2)).tsum_le_tsum (fun a => by
+        rw [← mul_sub]; exact mul_le_mul_of_nonneg_left (hd a) ENNReal.toReal_nonneg) (hsum D hD)
+  exact abs_sub_le_iff.mpr ⟨hone F G hF hG fun a => (le_abs_self _).trans (hdiff a),
+    hone G F hG hF fun a => (le_abs_self _).trans (by rw [abs_sub_comm]; exact hdiff a)⟩
+
+section SampledGuards
+
+variable {T : XiphosTypes} {M m qD : ℕ} {W : Type}
+  [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
+
+/-- **Sampled (non-collapsed) `AeadIntCtxtAdversary`:** samples the full outer context `ctx ← μ`
+inside `forge`, constructs `(pubKeys ctx, ctStar ctx, tbl ctx, otherDecap ctx)`, and runs
+`branchTranscriptPMF`. Syntactically omits both `kStar` and any fixed-view collapse. -/
+noncomputable def qromSampledIntCtxtAdversary {Ctx : Type*}
+    (cfg : HonestQromConfig T M m) (μ : PMF Ctx)
+    (pubKeys : Ctx → Fin M → T.Pk) (ctStar : Ctx → T.Ct)
+    (tbl : Ctx → MultiTables XiphosOracleId (xiphosQDom T) (fun _ => m))
+    (otherDecap : Ctx → DecapQuery T → U12Outcome T.Note)
+    (A : InteractiveXiphosQAdv T M m qD W) : AeadIntCtxtAdversary T.AeadCt where
+  forge cStar := μ.bind fun ctx =>
+    let qStar : DecapQuery T := ⟨cfg.epkStar, cStar, ctStar ctx⟩
+    let pv : PublicView T M := ⟨cfg.diversifiers, pubKeys ctx, cfg.ivkC, qStar⟩
+    (branchTranscriptPMF (A.toInteractiveQAlg pv) (tbl ctx)
+      (fun _ => guardSameEpkOracle qStar (otherDecap ctx))).map fun qs =>
+        (List.finRange qD).filterMap fun r =>
+          if isSameEpkForgery qStar (qs r) then some (qs r).aeadCt else none
+  maxQueries := qD
+  forge_len_le := fun _ _ hL => by
+    obtain ⟨_, _, hL'⟩ := (PMF.mem_support_bind_iff _ _ _).mp hL
+    obtain ⟨_, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hL'
+    exact (List.length_filterMap_le _ _).trans_eq List.length_finRange
+
+/-- **Exact forging-event equality for `qromSampledIntCtxtAdversary`** over the full outer
+expectation `μ × uniform T.AeadKey`. -/
+theorem qromSampledIntCtxtAdversary_win_prob_eq {Ctx : Type*}
+    (cfg : HonestQromConfig T M m) (μ : PMF Ctx)
+    (pubKeys : Ctx → Fin M → T.Pk) (ctStar : Ctx → T.Ct)
+    (tbl : Ctx → MultiTables XiphosOracleId (xiphosQDom T) (fun _ => m))
+    (otherDecap : Ctx → DecapQuery T → U12Outcome T.Note)
+    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) :
+    letI : Fintype T.AeadKey := T.fintypeAeadKey
+    letI : Nonempty T.AeadKey := T.nonemptyAeadKey
+    letI : DecidableEq T.Ct := T.decEqCt
+    letI : DecidableEq T.Epk := T.decEqEpk
+    letI : DecidableEq T.AeadCt := T.decEqAeadCt
+    (aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b)
+      (qromSampledIntCtxtAdversary cfg μ pubKeys ctStar tbl otherDecap A)).toReal =
+    ∑' ctx : Ctx, (μ ctx).toReal *
+      ((∑ kStar : T.AeadKey,
+        let qStar : DecapQuery T :=
+          ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), ctStar ctx⟩
+        let pv : PublicView T M := ⟨cfg.diversifiers, pubKeys ctx, cfg.ivkC, qStar⟩
+        transcriptHitProb (A.toInteractiveQAlg pv) (tbl ctx)
+          (fun _ => guardSameEpkOracle qStar (otherDecap ctx))
+          (fun q => isSameEpkForgery qStar q ∧ (cfg.alg.aeadDecrypt kStar q.aeadCt).isSome)) /
+        (Fintype.card T.AeadKey : ℝ)) := by
+  let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
+  let _ : DecidableEq T.Ct := T.decEqCt; let _ : DecidableEq T.Epk := T.decEqEpk
+  let _ : DecidableEq T.AeadCt := T.decEqAeadCt
+  unfold aeadIntCtxtAdvantage qromSampledIntCtxtAdversary
+  have hswap : ((uniform T.AeadKey).bind fun kStar =>
+      (μ.bind fun ctx =>
+        let qStar : DecapQuery T :=
+          ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), ctStar ctx⟩
+        let pv : PublicView T M := ⟨cfg.diversifiers, pubKeys ctx, cfg.ivkC, qStar⟩
+        (branchTranscriptPMF (A.toInteractiveQAlg pv) (tbl ctx)
+          (fun _ => guardSameEpkOracle qStar (otherDecap ctx))).map fun qs =>
+            (List.finRange qD).filterMap fun r =>
+              if isSameEpkForgery qStar (qs r) then some (qs r).aeadCt else none).map fun L =>
+        decide (∃ c' ∈ L, c' ≠ cfg.alg.aeadEncrypt kStar (cfg.challengePt b) ∧
+          (cfg.alg.aeadDecrypt kStar c').isSome)) =
+    μ.bind fun ctx => (uniform T.AeadKey).bind fun kStar =>
+      let cStar := cfg.alg.aeadEncrypt kStar (cfg.challengePt b)
+      let qStar : DecapQuery T := ⟨cfg.epkStar, cStar, ctStar ctx⟩
+      let pv : PublicView T M := ⟨cfg.diversifiers, pubKeys ctx, cfg.ivkC, qStar⟩
+      (branchTranscriptPMF (A.toInteractiveQAlg pv) (tbl ctx)
+        (fun _ => guardSameEpkOracle qStar (otherDecap ctx))).map fun qs =>
+          decide (∃ r : Fin qD,
+            isSameEpkForgery qStar (qs r) ∧ (cfg.alg.aeadDecrypt kStar (qs r).aeadCt).isSome) := by
+    simp only [PMF.map_bind]
+    rw [PMF.bind_comm]
+    refine congrArg (μ.bind ·) (funext fun ctx =>
+      congrArg ((uniform T.AeadKey).bind ·) (funext fun kStar => ?_))
+    rw [PMF.map_comp]; congr 1; funext qs
+    set cStar := cfg.alg.aeadEncrypt kStar (cfg.challengePt b)
+    set qStar : DecapQuery T := ⟨cfg.epkStar, cStar, ctStar ctx⟩
+    exact decide_eq_decide.mpr
+      ⟨by rintro ⟨c', hc', _, hdec⟩; rcases List.mem_filterMap.mp hc' with ⟨r, _, hr⟩
+          by_cases hf : isSameEpkForgery qStar (qs r)
+          · simp only [hf, ↓reduceIte, Option.some.injEq] at hr; exact ⟨r, hf, hr ▸ hdec⟩
+          · simp [hf] at hr,
+       by rintro ⟨r, hf, hdec⟩
+          exact ⟨(qs r).aeadCt, List.mem_filterMap.mpr ⟨r, List.mem_finRange r, by simp [hf]⟩,
+            hf.2.2, hdec⟩⟩
+  rw [hswap, PMF.bind_apply, ENNReal.tsum_toReal_eq fun ctx => ENNReal.mul_ne_top
+    (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one μ ctx))
+    (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ true))]
+  refine tsum_congr fun ctx => ?_
+  rw [ENNReal.toReal_mul]; congr 1
+  rw [PMF.bind_apply, tsum_fintype,
+    ENNReal.toReal_sum fun k _ => ENNReal.mul_ne_top
+      (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ k))
+      (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ true)), Finset.sum_div]
+  refine Finset.sum_congr rfl fun kStar _ => ?_
+  rw [ENNReal.toReal_mul, uniform_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast, inv_mul_eq_div]
+  congr 1; exact branchTranscriptPMF_event_toReal _ _ _ _
+
+/-- **Sampled (non-collapsed) same-`epk` challenge-guard bound** integrated over `μ × uniform T.AeadKey`. -/
+theorem same_epk_guard_sampled_prob_le {Ctx : Type*}
+    (cfg : HonestQromConfig T M m) (μ : PMF Ctx)
+    (pubKeys : Ctx → Fin M → T.Pk) (ctStar : Ctx → T.Ct)
+    (tbl : Ctx → MultiTables XiphosOracleId (xiphosQDom T) (fun _ => m))
+    (otherDecap : Ctx → DecapQuery T → U12Outcome T.Note)
+    (realDecap : Ctx → T.AeadKey → DecapQuery T → U12Outcome T.Note)
+    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (hagree : ∀ (ctx : Ctx) (kStar : T.AeadKey) (q : DecapQuery T),
+      let qStar : DecapQuery T :=
+        ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), ctStar ctx⟩
+      ¬ (isSameEpkForgery qStar q ∧ (cfg.alg.aeadDecrypt kStar q.aeadCt).isSome) →
+      realDecap ctx kStar q = guardSameEpkOracle qStar (otherDecap ctx) q) :
+    letI : Fintype T.AeadKey := T.fintypeAeadKey
+    letI : Nonempty T.AeadKey := T.nonemptyAeadKey
+    |(∑' ctx : Ctx, (μ ctx).toReal *
+        ((∑ kStar : T.AeadKey,
+          let qStar : DecapQuery T :=
+            ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), ctStar ctx⟩
+          let pv : PublicView T M := ⟨cfg.diversifiers, pubKeys ctx, cfg.ivkC, qStar⟩
+          interactiveProb (A.toInteractiveQAlg pv) (tbl ctx) (fun _ => realDecap ctx kStar)) /
+          (Fintype.card T.AeadKey : ℝ))) -
+      (∑' ctx : Ctx, (μ ctx).toReal *
+        ((∑ kStar : T.AeadKey,
+          let qStar : DecapQuery T :=
+            ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), ctStar ctx⟩
+          let pv : PublicView T M := ⟨cfg.diversifiers, pubKeys ctx, cfg.ivkC, qStar⟩
+          interactiveProb (A.toInteractiveQAlg pv) (tbl ctx)
+            (fun _ => guardSameEpkOracle qStar (otherDecap ctx))) /
+          (Fintype.card T.AeadKey : ℝ)))| ≤
+      (aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b)
+        (qromSampledIntCtxtAdversary cfg μ pubKeys ctStar tbl otherDecap A)).toReal := by
+  let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
+  let _ : DecidableEq T.Ct := T.decEqCt; let _ : DecidableEq T.Epk := T.decEqEpk
+  let _ : DecidableEq T.AeadCt := T.decEqAeadCt
+  rw [qromSampledIntCtxtAdversary_win_prob_eq cfg μ pubKeys ctStar tbl otherDecap A b]
+  refine abs_pmf_tsum_sub_le_pt μ _ _ _
+    (fun _ => ⟨div_nonneg (Finset.sum_nonneg fun _ _ => interactiveProb_nonneg _ _ _)
+      (Nat.cast_nonneg _), avg_le_of_forall_le _ 1 fun _ => interactiveProb_le_one _ _ _⟩)
+    (fun _ => ⟨div_nonneg (Finset.sum_nonneg fun _ _ => interactiveProb_nonneg _ _ _)
+      (Nat.cast_nonneg _), avg_le_of_forall_le _ 1 fun _ => interactiveProb_le_one _ _ _⟩)
+    (fun ctx => ⟨div_nonneg (Finset.sum_nonneg fun _ _ =>
+        Finset.sum_nonneg fun _ _ => by split_ifs <;> positivity) (Nat.cast_nonneg _),
+      avg_le_of_forall_le _ 1 fun kStar => by
+        unfold transcriptHitProb
+        exact (Finset.sum_le_sum fun qs _ => by split_ifs <;> [exact le_rfl; exact sq_nonneg _]).trans_eq
+          (sum_norm_sq_branchStateAux _ _ _ _ _)⟩)
+    fun ctx => ?_
+  rw [← sub_div, ← Finset.sum_sub_distrib]
+  exact (abs_avg_le_avg_abs _).trans (div_le_div_of_nonneg_right
+    (Finset.sum_le_sum fun kStar _ =>
+      interactiveProb_sub_guarded_le_transcriptHitProb _ _ _ _ _ (hagree ctx kStar))
+    (Nat.cast_nonneg _))
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.AeadCt] [Fintype T.Note] in
+/-- **Sampled (non-collapsed) hidden-`ss*` fiber bound for `H_KDF`** integrated over `μ`. -/
+theorem kdf_hidden_fiber_sampled_prob_le {Ctx : Type*} {Z : Ctx → Type*} [∀ c, Fintype (Z c)]
+    {q_KDF : ℕ} (μ : PMF Ctx)
+    (A_kdf : ∀ c, @QAlg (T.ClassicalSS × T.Epk × T.SharedSecret) (BitVec m) (Z c)
+      (@instFintypeProd T.ClassicalSS (T.Epk × T.SharedSecret) _
+        (@instFintypeProd T.Epk T.SharedSecret _ T.fintypeSharedSecret)) _ _ q_KDF)
+    (G : ∀ _c, T.SharedSecret → T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)
+    (H : Ctx → T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)
+    (P : ∀ c, QState ((T.ClassicalSS × T.Epk × T.SharedSecret) × BitVec m × Z c) →ₗ[ℂ]
+      QState ((T.ClassicalSS × T.Epk × T.SharedSecret) × BitVec m × Z c))
+    (hP : ∀ c, @IsProj ((T.ClassicalSS × T.Epk × T.SharedSecret) × BitVec m × Z c)
+      (@instFintypeProd (T.ClassicalSS × T.Epk × T.SharedSecret) (BitVec m × Z c)
+        (@instFintypeProd T.ClassicalSS (T.Epk × T.SharedSecret) _
+          (@instFintypeProd T.Epk T.SharedSecret _ T.fintypeSharedSecret)) _) (P c))
+    (hagree : ∀ c ss t, t.2.2 ≠ ss → G c ss t = H c t) :
+    letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+    |(∑' c : Ctx, (μ c).toReal *
+        ((∑ ss : T.SharedSecret, measProb (P c) (runQAlgBitVec (A_kdf c) (G c ss))) /
+          (Fintype.card T.SharedSecret : ℝ))) -
+      (∑' c : Ctx, (μ c).toReal * measProb (P c) (runQAlgBitVec (A_kdf c) (H c)))| ≤
+      2 * (q_KDF : ℝ) / Real.sqrt (@Fintype.card T.SharedSecret T.fintypeSharedSecret : ℝ) := by
+  let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
+  let _ : Nonempty T.SharedSecret := T.nonemptySharedSecret
+  refine abs_pmf_tsum_sub_le_ui μ _ _ _
+    (fun c => ⟨div_nonneg (Finset.sum_nonneg fun _ _ => measProb_nonneg _ _) (Nat.cast_nonneg _),
+      avg_le_of_forall_le _ 1 fun ss => measProb_le_one (hP c)
+        (norm_runQAlgBitVec (A_kdf c) (G c ss)).le⟩)
+    (fun c => ⟨measProb_nonneg _ _, measProb_le_one (hP c)
+      (norm_runQAlgBitVec (A_kdf c) (H c)).le⟩)
+    fun c => kdf_hidden_fiber_prob_le (A_kdf c) (G c) (H c) (hP c) (hagree c)
+
+/-- **Sampled (non-collapsed) different-`epk` challenge-guard bound** integrated over `μ`. -/
+theorem diff_epk_guard_sampled_prob_le {Ctx : Type*}
+    (cfg : HonestQromConfig T M m) (μ : PMF Ctx)
+    (smp : Ctx → HonestSample T m) (pv : Ctx → PublicView T M)
+    (tbl : Ctx → MultiTables XiphosOracleId (xiphosQDom T) (fun _ => m))
+    (otherDecap : Ctx → DecapQuery T → U12Outcome T.Note)
+    (realDecap : Ctx → (T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m) →
+      DecapQuery T → U12Outcome T.Note)
+    (A : InteractiveXiphosQAdv T M m qD W) (ε_fresh : ℝ)
+    (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ ε_fresh)
+    (hagree : ∀ (ctx : Ctx) (hKdf : T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)
+      (q : DecapQuery T),
+      ¬ (isDiffEpkForgery (pv ctx).challenge q ∧
+          (cfg.alg.aeadDecrypt
+            (cfg.codec.toAeadKeyEquiv
+              ({ smp ctx with hKdf := hKdf }.programHKdf cfg
+                (cfg.alg.kaAgree cfg.ivkC q.epk, q.epk, (smp ctx).ssStar cfg)))
+            q.aeadCt).isSome) →
+      realDecap ctx hKdf q = guardDiffEpkOracle (pv ctx).challenge (otherDecap ctx) q)
+    (hepk : ∀ ctx, (pv ctx).challenge.epk = cfg.epkStar) :
+    letI : Fintype T.SharedSecret := T.fintypeSharedSecret
+    |(∑' ctx : Ctx, (μ ctx).toReal *
+        ((∑ hKdf : T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m,
+          interactiveProb (A.toInteractiveQAlg (pv ctx)) (tbl ctx) (fun _ => realDecap ctx hKdf)) /
+          (Fintype.card (T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m) : ℝ))) -
+      (∑' ctx : Ctx, (μ ctx).toReal *
+        interactiveProb (A.toInteractiveQAlg (pv ctx)) (tbl ctx)
+          (fun _ => guardDiffEpkOracle (pv ctx).challenge (otherDecap ctx)))| ≤
+      (qD : ℝ) * ε_fresh := by
+  let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
+  exact abs_pmf_tsum_sub_le_ui μ _ _ _
+    (fun _ => ⟨div_nonneg (Finset.sum_nonneg fun _ _ => interactiveProb_nonneg _ _ _)
+      (Nat.cast_nonneg _), avg_le_of_forall_le _ 1 fun _ => interactiveProb_le_one _ _ _⟩)
+    (fun _ => ⟨interactiveProb_nonneg _ _ _, interactiveProb_le_one _ _ _⟩)
+    fun ctx => diff_epk_guard_prob_le cfg (smp ctx) (pv ctx) (tbl ctx) (otherDecap ctx)
+      (realDecap ctx) A ε_fresh hfresh (hagree ctx) (hepk ctx)
+
+end SampledGuards
+
 end Xiphos.QROM
