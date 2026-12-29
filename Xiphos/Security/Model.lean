@@ -11,7 +11,8 @@ public import Xiphos.U12
 # Security model for diversified Xiphos and Berik U-12 decryption
 
 Random-oracle interface, abstract cryptographic primitives, game states, and the `O_Dec^{U12}`
-decryption oracle for the `M`-diversifier IND-CCA2 + U-12 security analysis of Xiphos.
+decryption oracle for the `M`-diversifier selective hybrid confidentiality + experimental U-12
+analysis of Xiphos (adaptive post-challenge queries; no adaptive Phase 1 or standalone KEM).
 `PublicView` explicitly exposes `ivk_c` to model post-quantum ECDLP compromise.
 -/
 
@@ -220,8 +221,11 @@ structure XiphosAlg (T : XiphosTypes) where
   aeadDecrypt : T.AeadKey → T.AeadCt → Option T.Plaintext
   /-- Read the diversifier `d` from a Stage-1 decrypted note plaintext. -/
   extractDiv : T.Plaintext → T.Div
-  /-- U-12 Stage-2 note validation (lead byte, ephemeral key check, note commitment check),
-  depending only on classical `ivk_c`, `epk`, and plaintext — never on the Xiphos secret `s`. -/
+  /-- Experimental U-12 Stage-2 note validation (lead byte, ephemeral key check, note commitment
+  check), depending only on classical `ivk_c`, `epk`, and plaintext — never on the Xiphos secret
+  `s`. Queries are projected `(epk, aeadCt, ctX)` triples with total `kaAgree`: nullifier and
+  commitment are captured only by this fixed callback rather than independent per-query inputs,
+  and wire-output parsing, pre-Stage-1 malformed rejections, and full replay rules are open. -/
   checkNote : T.ClassicalIvk → T.Epk → T.Plaintext → Option T.Note
   /-- Fixed all-zero diversifier used on the fallback re-encryption path. -/
   zeroDiv : T.Div
@@ -304,7 +308,8 @@ instance (T : XiphosTypes) : DecidableEq (DecapQuery T) :=
       else isFalse fun h => h2 (by cases h; rfl)
     else isFalse fun h => h1 (by cases h; rfl)
 
-/-- Public inputs handed to the `M`-diversifier IND-CCA2 + U-12 adversary. Explicitly includes
+/-- Public inputs handed to the `M`-diversifier selective hybrid confidentiality + experimental
+U-12 adversary (adaptive post-challenge queries). Explicitly includes
 the classical incoming viewing key `ivk_c` so the model assumes full post-quantum ECDLP
 compromise. -/
 structure PublicView (T : XiphosTypes) (M : ℕ) where
@@ -431,8 +436,9 @@ def decapU12Oracle {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T) : U12Outcome T.Note :=
   if q = challenge then .botStage1 else decapU12With alg s rhoOf ivkC O q
 
-/-- Full Game 0 `O_Dec^{U12}` computation as a `MultiOracleComp`, mirroring constant-time fallback
-queries to `H_fb`, `H_div`, `H_pk`, and `H_FO` on both AEAD success and failure paths. -/
+/-- Full Game 0 `O_Dec^{U12}` computation as a `MultiOracleComp`, issuing fallback queries to
+`H_fb`, `H_div`, `H_pk`, and `H_FO` on both AEAD success and failure paths (model-level query
+structure only; does not certify dummy execution or constant time in compiled code). -/
 def decapU12Game0Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     (matSeed z : T.Seed) (ivkC : T.ClassicalIvk) (q : DecapQuery T) :
     MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note) :=
@@ -461,9 +467,9 @@ def decapU12Game0Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     else
       .pure .botStage1
 
-/-- **Linking lemma (CF-04): `decapU12Game0Comp` agrees with `decapU12With` on every fixed table.**
-Even though `decapU12Game0Comp` unconditionally queries `H_fb`, `H_div`, `H_pk`, and `H_FO` for
-constant-time trace uniformity, its returned `U12Outcome` equals `decapU12With` identically. -/
+/-- **Result-equality linking lemma (CF-04): `decapU12Game0Comp` agrees with `decapU12With`.**
+Although `decapU12Game0Comp` queries `H_fb`, `H_div`, `H_pk`, and `H_FO` on failure, the returned
+`U12Outcome` equals `decapU12With` on every fixed table (result equality only; not CT evidence). -/
 theorem decapU12Game0Comp_runTables_eq_decapU12With {T : XiphosTypes} (alg : XiphosAlg T)
     (s : T.SecretVec) (matSeed z : T.Seed) (ivkC : T.ClassicalIvk)
     (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T) :
@@ -533,7 +539,7 @@ theorem decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap
     hCtH hPkH hSS hPt hNote hEncCt hSymKey pkSeed pkSeed_derivePk kaAgree aeadEncrypt aeadDecrypt
     extractDiv checkNote O sk ivkC q hH_div hH_ct hH_ss hH_pk hH_fo hKdf hAead hExtDiv hCheck
 
-/-! ## Adaptive IND-CCA2 + U-12 adversaries -/
+/-! ## Adaptive post-challenge selective hybrid confidentiality + experimental U-12 adversaries -/
 
 /-- An adaptive adversary with direct access to the random oracles `xiphosOracleSpec T` and to the
 3-outcome `O_Dec^{U12}` decryption oracle. -/

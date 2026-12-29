@@ -2,6 +2,16 @@
 
 Lean 4 formalization workspace for Xiphos.
 
+## Scope
+
+Headline proofs cover **selective hybrid confidentiality with adaptive post-challenge queries**
+(challenge fixed before queries) and **published-key unlinkability**; adaptive challenge
+selection, a standalone real-or-random KEM experiment, and ciphertext anonymity are **not**
+formalized. See [Xiphos/TrustedDefs.lean](Xiphos/TrustedDefs.lean) and
+[docs/wave12-status.md](docs/wave12-status.md) for exact theorem boundaries (including fixed QROM
+oracle schedules, equal-seed-discarded QROM unlinkability, projected decapsulation queries, and
+experimental U-12 vs. draft closure status).
+
 ## Build and Checks
 
 ```bash

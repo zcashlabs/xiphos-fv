@@ -33,8 +33,9 @@ theorem (`Xiphos.QROM.InteractiveQROM`) to the deployed literal parameters of **
   discharge fixed-key `H_FO`-seed spreadness; legacy `FixedKeySeededSpreadAssumptionA4` was
   disproved at `pk = ⟨0, 0⟩` and replaced by `AdmissibleKeySeededSpreadAssumptionA4` with
   `γ ≤ 255`), and `gamma_le_{m,256}_of_*`.
-* **Conditional QROM sub-reductions & arithmetic checks** (NOT headline; headline IND-CCA2 + U-12
-  lives in `Xiphos.Capstones` / classical ROM):
+* **Conditional QROM sub-reductions & arithmetic checks** (NOT headline; classical ROM selective
+  hybrid confidentiality with adaptive post-challenge queries is the headline, living in
+  `Xiphos.Capstones`):
   `xiphos{768,1024}_live_qrom_ind_cca2_u12_conditional_of_hop12`,
   `xiphos{768,1024}_qrom_unlinkability_capstone` (rewired to wire-PK seeded unlinkability
   `xiphos_interactive_qrom_seeded_unlinkability_prob_le`),
@@ -220,7 +221,7 @@ theorem liveQromPerBitBound_256_le {T : XiphosTypes} {M qD qH γ matchCap : ℕ}
   have hkdf' : 2 * (qRO .H_KDF : ℝ) / (2 ^ 128 : ℝ) ≤ 2 * (qH : ℝ) / (2 ^ 128 : ℝ) := by gcongr
   linarith
 
-/-! ## Conditional Live QROM IND-CCA2 + U-12 sub-reductions (NOT headline) -/
+/-! ## Conditional Live QROM Selective Hybrid Confidentiality + U-12 (NOT headline) -/
 
 section LiveCapstones
 
@@ -306,11 +307,12 @@ private theorem live_qrom_ind_cca2_u12_256_le :
   nlinarith [show (0 : ℝ) ≤ (qD : ℝ) + 1 by positivity]
 
 include hqOwPos hqRO hMatchCap hδInd in
-/-- **Xiphos-768 Live QROM IND-CCA2 + Berik U-12 Conditional Sub-Reduction (`M = 10 ^ 6`, `m = 256`).**
-Modular conditional theorem (NOT a headline capstone; classical ROM IND-CCA2 + U-12 is the
+/-- **Xiphos-768 Live QROM Selective Hybrid Confidentiality + U-12 (`M = 10 ^ 6`, `m = 256`).**
+Modular conditional theorem (NOT headline; classical ROM selective hybrid confidentiality is the
 headline). Generic in `cfg`, `br`, and `δInd` (same underlying theorem
 `live_qrom_ind_cca2_u12_256_le` as `xiphos1024_live_qrom_ind_cca2_u12_conditional_of_hop12`,
-paired with `xiphos768_samples_eq`). Conditional on `W12` (including unreduced `εTable13`,
+paired with `xiphos768_samples_eq`). Selective challenge, fixed oracle schedule, projected queries,
+and positive query premise `0 < qRO .H_FO + qRO .H_ss`. Conditional on `W12` (unreduced `εTable13`,
 `εTable32`, and witness-chosen C3 fields) and `hMatchCap`; `honestCtCollProb` and
 `liveOwStepBound` remain in `compBit` (not bounded by `liveQromStatOverhead`). -/
 theorem xiphos768_live_qrom_ind_cca2_u12_conditional_of_hop12 :
@@ -342,11 +344,12 @@ theorem xiphos768_live_qrom_ind_cca2_u12_conditional_of_hop12 :
     live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hqOwPos hqRO hMatchCap W12 δInd hδInd⟩
 
 include hqOwPos hqRO hMatchCap hδInd in
-/-- **Xiphos-1024 Live QROM IND-CCA2 + Berik U-12 Conditional Sub-Reduction (`M = 10 ^ 6`, `m = 256`).**
-Modular conditional theorem (NOT a headline capstone; classical ROM IND-CCA2 + U-12 is the
+/-- **Xiphos-1024 Live QROM Selective Hybrid Confidentiality + U-12 (`M = 10 ^ 6`, `m = 256`).**
+Modular conditional theorem (NOT headline; classical ROM selective hybrid confidentiality is the
 headline). Generic in `cfg`, `br`, and `δInd` (same underlying theorem
 `live_qrom_ind_cca2_u12_256_le` as `xiphos768_live_qrom_ind_cca2_u12_conditional_of_hop12`,
-paired with `xiphos1024_samples_eq`). Conditional on `W12` (including unreduced `εTable13`,
+paired with `xiphos1024_samples_eq`). Selective challenge, fixed oracle schedule, projected queries,
+and positive query premise `0 < qRO .H_FO + qRO .H_ss`. Conditional on `W12` (unreduced `εTable13`,
 `εTable32`, and witness-chosen C3 fields) and `hMatchCap`; `honestCtCollProb` and
 `liveOwStepBound` remain in `compBit` (not bounded by `liveQromStatOverhead`). -/
 theorem xiphos1024_live_qrom_ind_cca2_u12_conditional_of_hop12 :
@@ -393,10 +396,9 @@ variable {T : XiphosTypes} {Secret Matrix Sample : Type}
   (hSeed : @Fintype.card T.Seed T.fintypeSeed = 2 ^ 256)
 
 include hSeed in
-/-- **Xiphos-768 Wire-PK `(ρ, b)` Joint-`H_div` QROM Unlinkability Capstone (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).**
-Rewired in Wave 10 to `xiphos_interactive_qrom_seeded_unlinkability_prob_le` (exposes the exact
-transmitted `(ρ, b)` wire public keys matching `kopisEncodePk` and reduces directly to seeded
-Decision-MLWR `E.cfg.ofSeeded E.genMat`, with no `genMat`-hiding gap). -/
+/-- **Xiphos-768 Wire-PK `(ρ, b)` QROM Unlinkability (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).**
+Scores equal master seeds (`ms0 = ms1`) as `0` (`probQromGuessNoColl`), fixes non-`H_div` tables to
+`baseTables` (no full shared-table collision game), and uses a fixed oracle schedule `sched`. -/
 theorem xiphos768_qrom_unlinkability_capstone :
     mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6 + 1) = 768000768 ∧
       E.probQromGuessNoColl A ≤
@@ -412,10 +414,9 @@ theorem xiphos768_qrom_unlinkability_capstone :
     exact h⟩
 
 include hSeed in
-/-- **Xiphos-1024 Wire-PK `(ρ, b)` Joint-`H_div` QROM Unlinkability Capstone (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).**
-Rewired in Wave 10 to `xiphos_interactive_qrom_seeded_unlinkability_prob_le` (exposes the exact
-transmitted `(ρ, b)` wire public keys matching `kopisEncodePk` and reduces directly to seeded
-Decision-MLWR `E.cfg.ofSeeded E.genMat`, with no `genMat`-hiding gap). -/
+/-- **Xiphos-1024 Wire-PK `(ρ, b)` QROM Unlinkability (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).**
+Scores equal master seeds (`ms0 = ms1`) as `0` (`probQromGuessNoColl`), fixes non-`H_div` tables to
+`baseTables` (no full shared-table collision game), and uses a fixed oracle schedule `sched`. -/
 theorem xiphos1024_qrom_unlinkability_capstone :
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6 + 1) = 1024001024 ∧
       E.probQromGuessNoColl A ≤

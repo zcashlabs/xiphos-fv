@@ -50,11 +50,12 @@ private theorem million_mul_inv_pow_le_real {a b : ℕ} (hab : 20 + b = a) :
         rw [show (2 ^ a : ℕ) = 2 ^ 20 * 2 ^ b by rw [← Nat.pow_add, hab],
           Nat.cast_mul, mul_inv, ← mul_assoc, mul_inv_cancel₀ h20ne, one_mul]
 
-/-- **Composed Kopis-768 tight QROM IND-CCA2 + U-12 capstone (`M = 10⁶`, `τ = 2⁻⁵¹²`).**
-Combines `SpreadBridge` (restricted `hSam` on generated admissible matrices), `DFRBridge`
-(`KopisCoeffTailBound` at `2⁻¹⁴⁴`), and `honest_implicit_hq_tight_ind_cca2_u12_prob_le`. Proves
-`pkeChallengeDfr cfg ≤ 2⁻¹³⁶` alongside the two-bit tight bound using `εDfr = 2⁻¹¹⁶`,
-`εSpread = 2⁻²⁵⁶ + εSam`, and `εBadKey = 2⁻⁹⁰³ + genMatDistAdvantage (10⁶)`. -/
+/-- **Composed Kopis-768 tight QROM selective hybrid confidentiality + experimental U-12
+(`M = 10⁶`, `τ = 2⁻⁵¹²`).** Combines `SpreadBridge`, `DFRBridge`, and
+`honest_implicit_hq_tight_ind_cca2_u12_prob_le`, proving `pkeChallengeDfr cfg ≤ 2⁻¹³⁶` alongside
+the two-bit tight bound using `εDfr = 2⁻¹¹⁶`, `εSpread = 2⁻²⁵⁶ + εSam`, and
+`εBadKey = 2⁻⁹⁰³ + genMatDistAdvantage (10⁶)`. Explicit premises: `hSam`, `hfail`, `hTail0`
+(`2⁻¹⁴⁴`), and `hfresh`. Selective challenge, fixed oracle schedule, projected queries. -/
 theorem kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le
     {T : XiphosTypes} {m qD : ℕ} {W Secret Sample CtU CtMask CtTag : Type}
     [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.SecretVec]
@@ -138,11 +139,12 @@ theorem kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le
     (hTail0 cfg.challengeIdx)
   exact ⟨hchal, honest_implicit_hq_tight_ind_cca2_u12_prob_le cfg br A hunpub hpub hbadKey hdfr hfresh⟩
 
-/-- **Composed Kopis-1024 tight QROM IND-CCA2 + U-12 capstone (`M = 10⁶`, `τ = 2⁻⁵¹²`).**
-Combines `SpreadBridge` (restricted `hSam` on generated admissible matrices), `DFRBridge`
-(`KopisCoeffTailBound` at `2⁻¹⁷³`), and `honest_implicit_hq_tight_ind_cca2_u12_prob_le`. Proves
-`pkeChallengeDfr cfg ≤ 2⁻¹⁶⁵` alongside the two-bit tight bound using `εDfr = 2⁻¹⁴⁵`,
-`εSpread = 2⁻²⁵⁶ + εSam`, and `εBadKey = 2⁻¹¹⁸⁵ + genMatDistAdvantage (10⁶)`. -/
+/-- **Composed Kopis-1024 tight QROM selective hybrid confidentiality + experimental U-12
+(`M = 10⁶`, `τ = 2⁻⁵¹²`).** Combines `SpreadBridge`, `DFRBridge`, and
+`honest_implicit_hq_tight_ind_cca2_u12_prob_le`, proving `pkeChallengeDfr cfg ≤ 2⁻¹⁶⁵` alongside
+the two-bit tight bound using `εDfr = 2⁻¹⁴⁵`, `εSpread = 2⁻²⁵⁶ + εSam`, and
+`εBadKey = 2⁻¹¹⁸⁵ + genMatDistAdvantage (10⁶)`. Explicit premises: `hSam`, `hfail`, `hTail0`
+(`2⁻¹⁷³`), and `hfresh`. Selective challenge, fixed oracle schedule, projected queries. -/
 theorem kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le
     {T : XiphosTypes} {m qD : ℕ} {W Secret Sample CtU CtMask CtTag : Type}
     [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.SecretVec]

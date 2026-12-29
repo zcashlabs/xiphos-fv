@@ -917,8 +917,8 @@ theorem game24_combined_prob_le
 
 /-- **Tight Games 2 → 3 → AEAD IND-CPA bound.** Since `k*` is already independent uniform in
 Game 3, confidentiality of `C*_enc` follows immediately from `game3AeadAdversary` without
-paying the extra Game 3 → Game 4 MLWR hops (which additionally establish ciphertext/key
-anonymity in `game24_combined_prob_le`). -/
+paying the extra Game 3 → Game 4 MLWR hops. (Game 4 replaces challenge ciphertext components at
+one fixed recipient; two-recipient ciphertext anonymity is an open endpoint.) -/
 theorem game24_indCpa_tight_prob_le
     (cfg : Game234Config T Secret EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : Game2Adversary T M) :

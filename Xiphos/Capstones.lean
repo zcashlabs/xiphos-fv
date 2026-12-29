@@ -205,11 +205,11 @@ private theorem u12_zero_s_leakage_capstone_of {T : XiphosTypes} (alg : XiphosAl
 
 /-! ## Theorem 1 capstones: Berik U-12 Zero-`s` Leakage at deployed parameters -/
 
-/-- **Xiphos-768 Berik U-12 Zero-`s` Leakage capstone.** At `M = 10^6` diversified public keys,
-256-bit oracle ranges (`2^256`), and Kopis-768 honest DFR `δ_768 = 2⁻¹³⁶`, any adaptive
-IND-CCA2 + U-12 adversary with classical `ivk_c` and query budgets `(qRO ≤ qH, qD)` distinguishes
-the real `O_Dec^{U12}` oracle from the secret-free simulator `compileCcaGame2` (zero access to
-`s`). Classical ROM only. -/
+/-- **Xiphos-768 Experimental U-12 Zero-`s` Leakage bound.** At `M = 10^6` diversified public keys,
+256-bit oracle ranges (`2^256`), and Kopis-768 honest DFR `δ_768 = 2⁻¹³⁶`, any selective hybrid
+confidentiality adversary with adaptive post-challenge queries, classical `ivk_c`, and budgets
+`(qRO ≤ qH, qD)` distinguishes the real `O_Dec^{U12}` oracle from the secret-free simulator
+`compileCcaGame2` (zero access to `s`). Classical ROM only; U-12 is experimental, not draft. -/
 theorem xiphos768_u12_zero_s_leakage_capstone {T : XiphosTypes} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin (10 ^ 6) → T.Div × T.Pk) (pubPkh : Fin (10 ^ 6) → T.PkHash)
     (hinjPk : Function.Injective fun j => (pubKeys j).2)
@@ -275,7 +275,7 @@ theorem xiphos1024_u12_zero_s_leakage_capstone {T : XiphosTypes} (alg : XiphosAl
   u12_zero_s_leakage_capstone_of alg s pubKeys pubPkh hinjPk hinjPkh ivkC challenge
     hSeed hSS hPkh hDFR hSpread hAead hq hqRO
 
-/-! ## Concrete Kopis-768 / Kopis-1024 Unified IND-CCA2 + U-12 Capstones (`M = 10^6`) -/
+/-! ## Concrete Kopis-768 / Kopis-1024 Selective Hybrid Confidentiality + U-12 (`M = 10^6`) -/
 
 /-- Concrete byte-message `MKeyPkeScheme` wrapping `kopisMKeyPkeScheme` via `codec.deserializeMsg`
 (`Bytes 32 ≃ Poly2 params`), matching `kopisXiphosPrimitives.pkeEncrypt` and
@@ -305,11 +305,12 @@ noncomputable def kopis1024ByteMKeyPkeScheme :=
   kopisByteMKeyPkeScheme xiphos1024Params kopis1024Codec
     (cbdSecretPMF xiphos1024Params) (cbdSecretPMF xiphos1024Params)
 
-/-- **Concrete Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`,
-parametric DFR `2 ^ (-dfrExp)`).** Avoids hard-coding an unproved Kopis `pkeMaxKeyDfr` exponent:
-`dfrExp` is a parameter whose key-averaged multi-key DFR hypothesis `hDFR` remains an explicit
-external assumption. Selective challenge scope (`pt0, pt1, challengeIdx, epkStar` fixed in
-`ucfg.cfg`); independent `(s, matSeed, z)` sampling; seed-visible MLWR. Classical ROM only. -/
+/-- **Concrete Xiphos-768 Classical-ROM Selective Hybrid Confidentiality + Experimental U-12
+(`M = 10^6`, parametric DFR `2 ^ (-dfrExp)`).** Avoids hard-coding an unproved Kopis `pkeMaxKeyDfr`
+exponent: `dfrExp` is a parameter whose key-averaged multi-key DFR hypothesis `hDFR` remains an
+explicit external assumption. Selective challenge with adaptive post-challenge queries (no adaptive
+Phase 1, standalone KEM, or ciphertext anonymity); independent `(s, matSeed, z)` sampling;
+seed-visible MLWR. Classical ROM only. -/
 theorem xiphos768_unified_rom_capstone_of_dfr
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
@@ -383,14 +384,14 @@ theorem xiphos768_unified_rom_capstone_of_dfr
   · intro s rho r m
     rw [← ucfg.encodeCt_encrypt s rho r m, hEncCt, hEnc, hKeyCfg]
 
-/-- **Concrete Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
-Specializes `xiphos768_unified_rom_capstone_of_dfr` to the **external, unproved** key-averaged
-DFR target `δ_768 = 2⁻¹³⁶` (Lean's `Kopis.DFR` proves only fixed-message single-key `2⁻¹³¹`
-conditionally under `KopisDfrIndependenceAssumption`, not `𝔼[pkeMaxKeyDfr] ≤ 2⁻¹³⁶`).
+/-- **Concrete Xiphos-768 Classical-ROM Selective Hybrid Confidentiality + Experimental U-12
+(`M = 10^6`).** Specializes `xiphos768_unified_rom_capstone_of_dfr` to the **external, unproved**
+key-averaged DFR target `δ_768 = 2⁻¹³⁶` (Lean's `Kopis.DFR` proves only fixed-message single-key
+`2⁻¹³¹` conditionally under `KopisDfrIndependenceAssumption`, not `𝔼[pkeMaxKeyDfr] ≤ 2⁻¹³⁶`).
 The final two conjuncts (`≤ 2⁻⁸²` / `≤ 2⁻⁶⁶`) are **config-independent arithmetic evaluations of
 the ROM + DFR terms alone**, excluding `γ`, AEAD, `genSecret`, and seed-visible MLWR terms.
-Explicitly assumes selective challenge scope (`pt0, pt1, challengeIdx, epkStar` fixed in
-`ucfg.cfg`). Classical ROM only. -/
+Selective challenge with adaptive post-challenge queries (no adaptive Phase 1, standalone KEM, or
+ciphertext anonymity). Classical ROM only. -/
 theorem xiphos768_unified_rom_capstone
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
@@ -470,11 +471,12 @@ theorem xiphos768_unified_rom_capstone
   · intro s rho r m
     rw [← ucfg.encodeCt_encrypt s rho r m, hEncCt, hEnc, hKeyCfg]
 
-/-- **Concrete Xiphos-1024 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`,
-parametric DFR `2 ^ (-dfrExp)`).** Avoids hard-coding an unproved Kopis `pkeMaxKeyDfr` exponent:
-`dfrExp` is a parameter whose key-averaged multi-key DFR hypothesis `hDFR` remains an explicit
-external assumption. Selective challenge scope (`pt0, pt1, challengeIdx, epkStar` fixed in
-`ucfg.cfg`); independent `(s, matSeed, z)` sampling; seed-visible MLWR. Classical ROM only. -/
+/-- **Concrete Xiphos-1024 Classical-ROM Selective Hybrid Confidentiality + Experimental U-12
+(`M = 10^6`, parametric DFR `2 ^ (-dfrExp)`).** Avoids hard-coding an unproved Kopis `pkeMaxKeyDfr`
+exponent: `dfrExp` is a parameter whose key-averaged multi-key DFR hypothesis `hDFR` remains an
+explicit external assumption. Selective challenge with adaptive post-challenge queries (no adaptive
+Phase 1, standalone KEM, or ciphertext anonymity); independent `(s, matSeed, z)` sampling;
+seed-visible MLWR. Classical ROM only. -/
 theorem xiphos1024_unified_rom_capstone_of_dfr
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
@@ -548,14 +550,14 @@ theorem xiphos1024_unified_rom_capstone_of_dfr
   · intro s rho r m
     rw [← ucfg.encodeCt_encrypt s rho r m, hEncCt, hEnc, hKeyCfg]
 
-/-- **Concrete Xiphos-1024 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
-Specializes `xiphos1024_unified_rom_capstone_of_dfr` to the **external, unproved** key-averaged
-DFR target `δ_1024 = 2⁻¹⁶⁵` (Lean's `Kopis.DFR` proves only fixed-message single-key `2⁻¹⁵⁹`
-conditionally under `KopisDfrIndependenceAssumption`, not `𝔼[pkeMaxKeyDfr] ≤ 2⁻¹⁶⁵`).
+/-- **Concrete Xiphos-1024 Classical-ROM Selective Hybrid Confidentiality + Experimental U-12
+(`M = 10^6`).** Specializes `xiphos1024_unified_rom_capstone_of_dfr` to the **external, unproved**
+key-averaged DFR target `δ_1024 = 2⁻¹⁶⁵` (Lean's `Kopis.DFR` proves only fixed-message single-key
+`2⁻¹⁵⁹` conditionally under `KopisDfrIndependenceAssumption`, not `𝔼[pkeMaxKeyDfr] ≤ 2⁻¹⁶⁵`).
 The final two conjuncts (`≤ 2⁻¹¹¹` / `≤ 2⁻⁹⁵`) are **config-independent arithmetic evaluations of
 the ROM + DFR terms alone**, excluding `γ`, AEAD, `genSecret`, and seed-visible MLWR terms.
-Explicitly assumes selective challenge scope (`pt0, pt1, challengeIdx, epkStar` fixed in
-`ucfg.cfg`). Classical ROM only. -/
+Selective challenge with adaptive post-challenge queries (no adaptive Phase 1, standalone KEM, or
+ciphertext anonymity). Classical ROM only. -/
 theorem xiphos1024_unified_rom_capstone
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)

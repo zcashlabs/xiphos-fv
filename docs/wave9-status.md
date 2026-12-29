@@ -35,7 +35,7 @@ Allowed statuses: `CLOSED`, `CONDITIONAL`, `PARTIAL`, `OPEN`, `RE-SCOPED`.
 
 Every undischarged hypothesis or external parameter remaining on the headline theorems after Wave 9.
 
-### 2.1 Classical ROM IND-CCA2 + U-12
+### 2.1 Classical ROM Selective Hybrid Confidentiality + Experimental U-12 (no adaptive Phase 1, standalone KEM, or ciphertext anonymity)
 - `Xiphos.Security.xiphos_unified_rom_ind_cca2_u12_prob_le` (`Security/UnifiedROM.lean:6273`)
 - `Xiphos.Capstones.xiphos{768,1024}_unified_rom_capstone_of_dfr` (`Capstones.lean:313,:478`)
 - `Xiphos.Capstones.xiphos{768,1024}_unified_rom_capstone` (`Capstones.lean:394,:559`)
@@ -62,7 +62,7 @@ Every undischarged hypothesis or external parameter remaining on the headline th
 | `genMatDistAdvantage` (matrix-only legacy) | Only on legacy matrix-only capstones (which hide `ρ` behind `genMat ρ`; see `const_genMat_hides_seed_from_matrix_view`) | Computational assumption | Fable CF-06/10 |
 | `mat_seed` secrecy (F-01) | No reuse with plain Kopis | Required precondition | F-01 |
 
-### 2.3 Live Interactive QROM IND-CCA2 + U-12
+### 2.3 Live Interactive QROM Selective Hybrid Confidentiality + Experimental U-12 (fixed oracle schedule; requires `0 < qRO .H_FO + qRO .H_ss`)
 - `Xiphos.QROM.honest_live_qrom_ind_cca2_u12_prob_le` (`QROM/LiveCapstone.lean:3376`)
 - `Xiphos.QROM.Capstones.xiphos{768,1024}_live_qrom_ind_cca2_u12_capstone` (`QROM/Capstones.lean:301,:333`)
 
@@ -79,7 +79,7 @@ Every undischarged hypothesis or external parameter remaining on the headline th
 | `samplerDistAdvantage`, `mlwrAdvantage (ofSeeded)`, `aeadIndCpaAdvantage`, `aeadIntCtxtAdvantage`, `εFresh` | Option 2 XOF, seed-visible Decision-MLWR, and symmetric AEAD assumptions | Computational assumptions | Fable, Astra |
 | Selective challenge & independent `(s, matSeed, z)` | Fixed `(pt0, pt1, challengeIdx, epkStar)` in `HonestQromConfig`; idealized `H_kg` | Scope restriction / assumption | Fable, Astra |
 
-### 2.4 Interactive QROM Unlinkability
+### 2.4 Interactive QROM Unlinkability (equal master seeds discarded; no full shared-table collision game; fixed schedule)
 - Wire-PK `(ρ, b)`: `Xiphos.QROM.xiphos_interactive_qrom_seeded_unlinkability_prob_le` (`QROM/InteractiveQROM.lean:1163`)
 - Matrix-only (legacy): `Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le` (`QROM/InteractiveQROM.lean:798`)
 

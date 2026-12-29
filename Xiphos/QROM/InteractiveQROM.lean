@@ -130,7 +130,9 @@ private theorem avg_sub_const {α : Type*} [Fintype α] [Nonempty α] (f : α �
 /-! ## Shared interactive 7-oracle Xiphos adversary and environment -/
 
 /-- Single interactive 7-oracle quantum-classical Xiphos adversary holding `PublicView T M` and
-making `qD` adaptive classical queries to `O_Dec^{U12}`. -/
+making `qD` adaptive classical queries to `O_Dec^{U12}`. The oracle schedule `sched` (oracle names,
+order, and per-block query counts) is **fixed before the public view**; unitaries adapt to the view
+and transcript. Queries are projected `(epk, aeadCt, ctX)` triples with fixed `checkNote`. -/
 structure InteractiveXiphosQAdv (T : XiphosTypes)
     [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
     [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note]
@@ -1134,8 +1136,10 @@ theorem probDecoupledGuessSeeded_eq_mlwr_game :
   rw [hstep]
   exact Finset.sum_congr rfl fun b _ => by rw [hrun, bernoulliPMF_true_toReal]
 
-/-- **Wire public-key `(ρ, b)` Joint-`H_div` Interactive 7-Oracle QROM Unlinkability (no `ms0 = ms1`
-cutoff).** -/
+/-- **Wire public-key `(ρ, b)` Interactive 7-Oracle QROM Unlinkability (`probQromGuessRaw`, no
+`ms0 = ms1` cutoff).** Gives wallet `0` priority in the shared `H_div` table on equal master seeds
+and fixes non-`H_div` tables to `baseTables` (no full shared-table collision game); oracle schedule
+`sched` is fixed before the public view. -/
 theorem xiphos_interactive_qrom_seeded_unlinkability_raw_prob_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     E.probQromGuessRaw A ≤
@@ -1155,10 +1159,10 @@ theorem xiphos_interactive_qrom_seeded_unlinkability_raw_prob_le :
       4 * (totalQueryCount A.sched .H_div : ℝ) / Real.sqrt (Fintype.card T.Seed : ℝ) := by ring
   linarith [unlink_seeded_step0_le E A, unlink_seeded_step1_le E A]
 
-/-- **Wire public-key `(ρ, b)` Joint-`H_div` Interactive 7-Oracle QROM Unlinkability (CF-06/CF-10).**
-Exposes the exact transmitted public-key pairs `(ρ, b)` (matching `kopisEncodePk`), proves raw-seed
-consistency with `H_div(ms_i, d) = toSeedEquiv.symm (rho_i d)`, handles the `ms0 = ms1` collision
-explicitly (`1 / |T.Seed|`), and reduces directly to two one-shot `(M + 1)`-block seeded
+/-- **Wire public-key `(ρ, b)` Interactive 7-Oracle QROM Unlinkability (`probQromGuessNoColl`,
+CF-06/CF-10).** Exposes `(ρ, b)` (matching `kopisEncodePk`), **scores equal master seeds
+`ms0 = ms1` as `0`** (collision discarded), fixes non-`H_div` tables to `baseTables` (no full
+shared-table game), fixes oracle schedule `sched`, and reduces to two `(M + 1)`-block seeded
 Decision-MLWR advantages over `E.cfg.ofSeeded E.genMat` (no `genMat`-hiding gap). -/
 theorem xiphos_interactive_qrom_seeded_unlinkability_prob_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed

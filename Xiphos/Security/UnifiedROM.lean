@@ -13,7 +13,7 @@ public import Xiphos.Security.Game234
 @[expose] public section
 
 /-!
-# Unified Classical-ROM IND-CCA2 + Berik U-12 Reduction
+# Unified Classical-ROM Selective Hybrid Confidentiality + Experimental U-12 Reduction
 
 This module closes the cross-hop adversary wiring boundary by driving all five games
 (`unifiedGame0Dist` through `unifiedGame4Dist`) with a **single adaptive `UnifiedCcaAdversary`**
@@ -503,10 +503,10 @@ structure UnifiedConfig (T : XiphosTypes) (EncSecret Matrix Sample CtU CtMask Ct
   /-- The `M` target diversifiers `d_0, ..., d_{M-1}` are pairwise distinct. -/
   diversifiers_injective : Function.Injective cfg.diversifiers
 
-/-- A single adaptive IND-CCA2 + Berik U-12 adversary receiving the full `PublicView T M`
-(`M` diversified public keys, classical `ivk_c`, and challenge `(epk*, C_enc*, ct_X*)`) and
-making adaptive queries to all seven random oracles (`xiphosOracleSpec T`) and the 3-outcome
-decryption oracle `O_Dec^{U12}` (`botStage1 | botStage2 | note`). -/
+/-- A single selective hybrid confidentiality + experimental U-12 adversary receiving the full
+`PublicView T M` (`M` diversified public keys, classical `ivk_c`, and pre-fixed challenge
+`(epk*, C_enc*, ct_X*)`) and making adaptive post-challenge queries to all seven random oracles
+(`xiphosOracleSpec T`) and the 3-outcome decryption oracle `O_Dec^{U12}` over projected triples. -/
 structure UnifiedCcaAdversary (T : XiphosTypes) (M : ℕ) where
   /-- Adaptive adversary computation given `PublicView T M`, returning a distinguishing bit. -/
   run : PublicView T M → CcaAdversary T Bool
@@ -530,7 +530,7 @@ structure AeadIntCtxtAdversary (AeadCt : Type*) where
 
 /-- One-ciphertext AEAD INT-CTXT advantage of `B` on plaintext `pt`: the probability over a fresh
 uniform key `k*` that `B` produces some ciphertext `c' ≠ aeadEncrypt k* pt` validly decrypting
-under `k*`. Required for full hybrid IND-CCA2 when `dq.ctX = ct*` queries are permitted. -/
+under `k*`. Needed for selective hybrid confidentiality when `dq.ctX = ct*` queries are allowed. -/
 noncomputable def aeadIntCtxtAdvantage {T : XiphosTypes} (alg : XiphosAlg T)
     (pt : T.Plaintext) (B : AeadIntCtxtAdversary T.AeadCt) : ℝ≥0∞ :=
   ((uniform T.AeadKey).bind fun kStar =>
@@ -946,7 +946,8 @@ variable {T : XiphosTypes} {EncSecret Matrix Sample CtU CtMask CtTag : Type}
   [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
   [Fintype CtTag] [Nonempty CtTag] {M : ℕ}
 
-/-- **Real single-`matSeed` Unified Game 0** (`M`-diversifier Xiphos IND-CCA2 + Berik U-12):
+/-- **Real single-`matSeed` Unified Game 0** (`M`-diversifier selective hybrid confidentiality +
+experimental Berik U-12):
 starts from the empty random-oracle log `[]`, samples `s`, a single `matSeed`, a single `z`, and
 `mStar` independently (idealizing deployed `H_kg(sk)` expansion — see `Xiphos.Kopis.Bridge`),
 fixes selective challenge parameters `(pt0, pt1, challengeIdx, epkStar)` in `ucfg.cfg`, derives
@@ -6262,14 +6263,15 @@ theorem unified_game04_hop_prob_le (A : UnifiedCcaAdversary T M) (b : Bool) :
         (add_le_add (unified_game13_hop_prob_le ucfg hDFR hSpread hAead A b)
           (unified_game34_hop_prob_le ucfg A b))))).trans_eq (by dsimp only [u12, owCpa]; ring)
 
-/-- **End-to-end Unified Classical-ROM IND-CCA2 + Berik U-12 Theorem (through Game 4).**
-For one adaptive `UnifiedCcaAdversary A` holding classical `ivk_c` and querying all seven random
-oracles and the 3-outcome `O_Dec^{U12}` oracle (`botStage1 | botStage2 | note`), chains real
-single-`matSeed` `unifiedGame0Dist ucfg A false` through `unifiedGame4Dist` to
-`unifiedGame0Dist ucfg A true` using key-averaged HHK17 δ-correctness (`pkeMaxKeyDfr`), seeded
-`M`-block + `1`-block Decision-MLWR (`ucfg.cfg.seededPke`), and explicit `genSecret` XOF
-distinguishing terms. Selective challenge scope: `pt0, pt1, challengeIdx, epkStar` are fixed in
-`ucfg.cfg`. Classical ROM only. -/
+/-- **End-to-end Classical-ROM Selective Hybrid Confidentiality + U-12 (through Game 4).**
+For one `UnifiedCcaAdversary A` holding classical `ivk_c` and making adaptive post-challenge
+queries to all seven random oracles and the projected 3-outcome `O_Dec^{U12}` oracle
+(`botStage1 | botStage2 | note`), chains real single-`matSeed` `unifiedGame0Dist ucfg A false`
+through `unifiedGame4Dist` to `unifiedGame0Dist ucfg A true` using key-averaged HHK17
+`pkeMaxKeyDfr`, seeded `M`-block + `1`-block Decision-MLWR (`ucfg.cfg.seededPke`), and explicit
+`genSecret` XOF distinguishing terms. Selective challenge scope: `pt0, pt1, challengeIdx, epkStar`
+are fixed in `ucfg.cfg` (no adaptive Phase 1, standalone KEM, or ciphertext anonymity). Classical
+ROM only. -/
 theorem xiphos_unified_rom_ind_cca2_u12_prob_le (A : UnifiedCcaAdversary T M) :
     let u12 : ℝ≥0∞ :=
       (A.qRO .H_div : ℝ≥0∞) / Fintype.card T.Seed +
@@ -6332,7 +6334,7 @@ theorem xiphos_unified_rom_ind_cca2_u12_prob_le (A : UnifiedCcaAdversary T M) :
       (add_le_add h4 (hsymm ▸ h04t))))).trans_eq
     (by simp only [Game234Config.challengePt, Bool.false_eq_true, ↓reduceIte]; dsimp only [u12]; ring)
 
-/-- **Tight End-to-End Unified Classical-ROM IND-CCA2 + Berik U-12 Theorem (through Game 3).**
+/-- **Tight End-to-End Classical-ROM Selective Hybrid Confidentiality + U-12 (through Game 3).**
 Invokes AEAD IND-CPA at Game 3 (`game3Dist_eq_aeadIndCpaGame` via `game3AeadAdversary`), saving
 the Game 3 → Game 4 `game34KeysDist` / `game34CtDist` / `game34GenSecretDist` terms. Selective
 challenge scope: `pt0, pt1, challengeIdx, epkStar` are fixed in `ucfg.cfg`. Classical ROM only. -/
@@ -6393,7 +6395,7 @@ theorem xiphos_unified_rom_ind_cca2_u12_tight_prob_le (A : UnifiedCcaAdversary T
       (add_le_add h3 (hsymm ▸ h03 true))))).trans_eq
     (by simp only [Game234Config.challengePt, Bool.false_eq_true, ↓reduceIte]; dsimp only [u12]; ring)
 
-/-- **Unified bit-guessing IND-CCA2 + Berik U-12 bound.** Converts
+/-- **Unified bit-guessing selective hybrid confidentiality + U-12 bound.** Converts
 `xiphos_unified_rom_ind_cca2_u12_prob_le` into the `1/2 + 1/2 · Adv` guessing-game bound for the
 same single `UnifiedCcaAdversary A`. Selective challenge scope (`pt0, pt1, challengeIdx, epkStar`
 fixed in `ucfg.cfg`). -/
@@ -6651,7 +6653,7 @@ theorem unified_rom_capstone_of
   exact ⟨hmain, by
     rw [heq]; exact (guessBit_le_half_add_half_pmfDist _ _).trans (add_le_add le_rfl (mul_le_mul_right hmain _))⟩
 
-/-- **Abstract Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
+/-- **Abstract Xiphos-768 Classical-ROM Selective Hybrid Confidentiality + U-12 (`M = 10^6`).**
 Polymorphic over any `UnifiedConfig` satisfying Xiphos-768 literals (`768,000,000` samples,
 `2^256`, external unproved key-averaged target `δ_768 = 2⁻¹³⁶`, classical `ivk_c` exposed).
 The final two conjuncts (`≤ 2⁻⁸²` at `(2^48, 2^32)` and `≤ 2⁻⁶⁶` at `(2^64, 2^40)`) are
@@ -6691,7 +6693,7 @@ theorem xiphos768_unified_rom_capstone
     unified_rom_plus_dfr_le (by norm_num) (by norm_num),
     unified_rom_plus_dfr_le (by norm_num) (by norm_num)⟩
 
-/-- **Abstract Xiphos-1024 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
+/-- **Abstract Xiphos-1024 Classical-ROM Selective Hybrid Confidentiality + U-12 (`M = 10^6`).**
 Specializes `unified_rom_capstone_of` to Xiphos-1024 literals (`1,024,000,000` samples, `2^256`,
 external unproved key-averaged target `δ_1024 = 2⁻¹⁶⁵`, classical `ivk_c` exposed).
 The final two conjuncts (`≤ 2⁻¹¹¹` at `(2^48, 2^32)` and `≤ 2⁻⁹⁵` at `(2^64, 2^40)`) are
