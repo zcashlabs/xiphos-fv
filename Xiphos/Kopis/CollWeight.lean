@@ -43,7 +43,8 @@ elements in the `CompressToR10` collision difference set bounds the collision pr
 
 By contrast, `kopis1024_id_mat_vecBPrime_const` shows that even the invertible identity matrix
 collapses `CompressToR10(A * s')` to `0` on the full support of `CBD_6`, so any admissible-key
-predicate for `AdmissibleKeySeededSpreadAssumptionA4` must exclude more than `⟨0, 0⟩`.
+predicate for `AdmissibleKeySeededSpreadAssumptionA4` (admissible-key fixed-key seeded
+`γ`-spreadness from `Xiphos/Kopis/Spread.lean`) must exclude more than `⟨0, 0⟩`.
 -/
 
 namespace Xiphos.Kopis
@@ -57,7 +58,8 @@ section Generic
 
 variable {Pk Sk Msg Rand Ct : Type*}
 
-/-- Single-message coin-collision probability `Pr_{r₁, r₂ ← randDist}[enc pk m r₁ = enc pk m r₂]`. -/
+/-- Single-message coin-collision probability
+`Pr_{r₁, r₂ ← randDist}[enc pk m r₁ = enc pk m r₂]`. -/
 noncomputable def collProb [DecidableEq Ct] (randDist : PMF Rand)
     (enc : Pk → Msg → Rand → Ct) (pk : Pk) (m : Msg) : ℝ≥0∞ :=
   (randDist.bind fun r₁ => randDist.map fun r₂ => decide (enc pk m r₁ = enc pk m r₂)) true
@@ -322,6 +324,7 @@ private theorem two_dvd_choose_two_pow : ∀ m i : ℕ, 0 < i → i < 2 ^ m → 
 private def monoPoly {R : Type*} [CommRing R] {n : ℕ} (j : ℕ) : Poly R n :=
   ⟨fun i => if i.val = j then 1 else 0⟩
 
+/-- Multiplying monomial `X ^ j` by `X` yields `X ^ (j + 1)` whenever `j + 1 < n`. -/
 private theorem monoPoly_mul_one_step {R : Type*} [CommRing R] {n : ℕ} [NeZero n]
     {j : ℕ} (hj : j + 1 < n) :
     (monoPoly (R := R) (n := n) j) * (monoPoly 1) = monoPoly (j + 1) := by
@@ -341,6 +344,7 @@ private theorem monoPoly_mul_one_step {R : Type*} [CommRing R] {n : ℕ} [NeZero
     simp only [monoPoly, hne, ↓reduceIte, zero_mul, neg_zero, dite_eq_ite, ite_self]
   · intro h; exact absurd (Finset.mem_univ _) h
 
+/-- The `j`-th power of `X` equals `monoPoly j` for all `j < n`. -/
 private theorem monoPoly_pow {R : Type*} [CommRing R] {n : ℕ} [NeZero n] :
     ∀ j : ℕ, j < n → (monoPoly (R := R) (n := n) 1) ^ j = monoPoly j
   | 0, _ => by ext i; simp [monoPoly]
@@ -348,6 +352,7 @@ private theorem monoPoly_pow {R : Type*} [CommRing R] {n : ℕ} [NeZero n] :
   | j + 2, h => by
     rw [pow_succ, monoPoly_pow (j + 1) (by omega), monoPoly_mul_one_step h]
 
+/-- In `R[X] / (X^n + 1)` with `n ≥ 2`, the monomial `X` satisfies `X ^ n = -1`. -/
 private theorem monoPoly_pow_n {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (hn2 : 2 ≤ n) :
     (monoPoly (R := R) (n := n) 1) ^ n = -1 := by
   have hn_eq : (monoPoly (R := R) (n := n) 1) ^ n =
@@ -376,6 +381,7 @@ private theorem monoPoly_pow_n {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (hn
 private def constPoly {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (c : R) : Poly R n :=
   ⟨fun i => if i.val = 0 then c else 0⟩
 
+/-- Multiplying by `constPoly c` scales every polynomial coefficient by `c`. -/
 private theorem constPoly_mul {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (c : R) (f : Poly R n) :
     constPoly c * f = ⟨fun k => c * f.coeff k⟩ := by
   ext k; rw [Poly.mul_coeff, Finset.sum_eq_single ⟨0, k.pos⟩]
@@ -385,6 +391,7 @@ private theorem constPoly_mul {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (c :
     simp only [constPoly, hne, ↓reduceIte, zero_mul, neg_zero, dite_eq_ite, ite_self]
   · intro h; exact absurd (Finset.mem_univ _) h
 
+/-- `constPoly (a : R)` agrees with the natural-number cast `(a : Poly R n)`. -/
 private theorem constPoly_eq_natCast {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (a : ℕ) :
     (constPoly (a : R) : Poly R n) = (a : Poly R n) := by
   induction a with
@@ -394,18 +401,22 @@ private theorem constPoly_eq_natCast {R : Type*} [CommRing R] {n : ℕ} [NeZero 
     simp only [Nat.cast_succ, Poly.add_coeff, ← ih, constPoly, Poly.one_coeff]
     split_ifs <;> simp
 
+/-- `constPoly` preserves addition. -/
 private theorem constPoly_add {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (a b : R) :
     (constPoly (a + b) : Poly R n) = constPoly a + constPoly b := by
   ext i; simp only [constPoly, Poly.add_coeff]; split_ifs <;> simp
 
+/-- `constPoly` preserves negation. -/
 private theorem constPoly_neg {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (a : R) :
     (constPoly (-a) : Poly R n) = -constPoly a := by
   ext i; simp only [constPoly, Poly.neg_coeff]; split_ifs <;> simp
 
+/-- `constPoly` preserves multiplication. -/
 private theorem constPoly_mul_const {R : Type*} [CommRing R] {n : ℕ} [NeZero n] (a b : R) :
     (constPoly (a * b) : Poly R n) = constPoly a * constPoly b := by
   rw [constPoly_mul]; ext i; simp [constPoly]
 
+/-- A unit constant polynomial perturbed by a nilpotent element remains a unit. -/
 private theorem isUnit_constPoly_add_nilpotent {e n : ℕ} [NeZero e] [NeZero n]
     {c : ZMod (2 ^ e)} (hc : IsUnit c) {y : Poly (ZMod (2 ^ e)) n} (hy : IsNilpotent y) :
     IsUnit (constPoly c + y) := by
@@ -422,12 +433,15 @@ private theorem isUnit_constPoly_add_nilpotent {e n : ℕ} [NeZero e] [NeZero n]
     rwa [mul_comm] at h
   exact uc.isUnit.mul hnil.isUnit_one_add
 
+/-- Any element of `ZMod (2 ^ e)` with odd canonical representative is a unit. -/
 private theorem isUnit_zmod_two_pow_of_odd {e : ℕ} {c : ZMod (2 ^ e)} (hodd : c.val % 2 = 1) :
     IsUnit c := by
   have : c = (c.val : ZMod (2 ^ e)) := (ZMod.natCast_zmod_val c).symm
   rw [this, ZMod.isUnit_iff_coprime]
   exact (Nat.coprime_two_right.mpr (Nat.odd_iff.mpr hodd)).pow_right e
 
+/-- Any polynomial in `(ℤ / 2^e ℤ)[X] / (X^(2^m) + 1)` with an odd coefficient divides
+`constPoly 2`. -/
 private theorem isUnit_two_pow_negacyclic_of_not_even {m e : ℕ} (hm : 1 ≤ m) (he : 1 ≤ e)
     (u : Poly (ZMod (2 ^ e)) (2 ^ m)) (hodd : ∃ j : Fin (2 ^ m), (u.coeff j).val % 2 = 1) :
     ∃ z : Poly (ZMod (2 ^ e)) (2 ^ m), u * z = constPoly (2 : ZMod (2 ^ e)) := by
@@ -650,7 +664,7 @@ private theorem isUnit_two_pow_negacyclic_of_not_even {m e : ℕ} (hm : 1 ≤ m)
   rw [hu_factor, hwu', mul_assoc (t ^ k.val), ← mul_assoc (wu : Poly (ZMod (2 ^ e)) n),
     wu.mul_inv, one_mul, ← mul_assoc, ← pow_add, Nat.add_sub_cancel' k.isLt.le, ← htwo_eq]
 
-/-- **Unconditional ideal floor in Kopis rings.** For `n = 2 ^ m` (`m ≥ 1`), `q = 2 ^ e`, and
+/-- Unconditional ideal floor in Kopis rings. For `n = 2 ^ m` (`m ≥ 1`), `q = 2 ^ e`, and
 any `Δ ∈ R_q` with a coefficient not divisible by `2 ^ (v + 1)`, the principal ideal `Δ * R_q`
 contains `2 ^ (v + 1) * R_q`. -/
 private theorem two_pow_succ_mul_mem_ideal_of_not_dvd {m e v : ℕ} (hm : 1 ≤ m) (he : 1 ≤ e)
@@ -787,19 +801,20 @@ end NegacyclicIdeal
 
 section KopisCollWeight
 
-/-- Real Kopis key-generation distribution: sample a uniform matrix `A ← U(R_q^{ℓ×ℓ})` and an
+/-- Idealized Kopis key-generation distribution: sample a uniform matrix `A ← U(R_q^{ℓ×ℓ})` and an
 independent secret `s ← cbdSecretPMF P`, returning `(pkeKeyGenFromSamples P A s, s)`. -/
 noncomputable def kopisKeyGenPMF (P : XiphosParams) :
     PMF (PkePublicKey P × VecR (ZMod P.q) P.n P.ℓ) :=
   (uniform (MatR (ZMod P.q) P.n P.ℓ)).bind fun A =>
     (cbdSecretPMF P).map fun s => (pkeKeyGenFromSamples P A s, s)
 
-/-- Small-difference coefficient set `{z : ZMod P.q | |centeredVal z| < 2 ^ P.shiftQP}` containing
-every difference `y - x` with `compressToRpCoeff P x = compressToRpCoeff P y`. -/
+/-- Small-difference coefficient set, the image of `[-(2 ^ P.shiftQP - 1), 2 ^ P.shiftQP - 1]` in
+`ZMod P.q`, containing every `y - x` with `compressToRpCoeff P x = compressToRpCoeff P y`. -/
 private def smallDiffCoeffs (P : XiphosParams) : Finset (ZMod P.q) :=
   (Finset.range (2 ^ (P.shiftQP + 1) - 1)).image fun (k : ℕ) =>
     (((k : ℤ) - ((2 ^ P.shiftQP : ℕ) : ℤ) + 1 : ℤ) : ZMod P.q)
 
+/-- The small-difference coefficient set has cardinality at most `2 ^ (P.shiftQP + 1)`. -/
 private theorem card_smallDiffCoeffs_le (P : XiphosParams) :
     (smallDiffCoeffs P).card ≤ 2 ^ (P.shiftQP + 1) := by
   calc (smallDiffCoeffs P).card
@@ -807,6 +822,8 @@ private theorem card_smallDiffCoeffs_le (P : XiphosParams) :
     _ = 2 ^ (P.shiftQP + 1) - 1 := Finset.card_range _
     _ ≤ 2 ^ (P.shiftQP + 1) := Nat.sub_le _ _
 
+/-- Two coefficients with equal `compressToRpCoeff` output differ by an element of
+`smallDiffCoeffs P`. -/
 private theorem sub_mem_smallDiffCoeffs_of_compress_eq (P : XiphosParams) {x y : ZMod P.q}
     (h : compressToRpCoeff P x = compressToRpCoeff P y) :
     y - x ∈ smallDiffCoeffs P := by
@@ -839,10 +856,12 @@ private theorem sub_mem_smallDiffCoeffs_of_compress_eq (P : XiphosParams) {x y :
   rw [hdiff]
   exact Finset.mem_image.mpr ⟨k, Finset.mem_range.mpr hk_lt, by rw [hk_eq]⟩
 
-/-- Small-difference polynomial set in `PolyQ P` of cardinality at most `2 ^ ((shiftQP + 1) * n)`. -/
+/-- Small-difference polynomial set in `PolyQ P` of cardinality at most
+`2 ^ ((shiftQP + 1) * n)`. -/
 private def smallDiffPolys (P : XiphosParams) : Finset (PolyQ P) :=
   (Fintype.piFinset fun _ : Fin P.n => smallDiffCoeffs P).image Poly.mk
 
+/-- The small-difference polynomial set has cardinality at most `2 ^ ((P.shiftQP + 1) * P.n)`. -/
 private theorem card_smallDiffPolys_le (P : XiphosParams) :
     (smallDiffPolys P).card ≤ 2 ^ ((P.shiftQP + 1) * P.n) := by
   calc (smallDiffPolys P).card
@@ -852,12 +871,16 @@ private theorem card_smallDiffPolys_le (P : XiphosParams) :
     _ ≤ (2 ^ (P.shiftQP + 1)) ^ P.n := Nat.pow_le_pow_left (card_smallDiffCoeffs_le P) _
     _ = 2 ^ ((P.shiftQP + 1) * P.n) := (Nat.pow_mul 2 _ _).symm
 
+/-- Two polynomials with equal `compressToRpPoly` output differ by an element of
+`smallDiffPolys P`. -/
 private theorem sub_mem_smallDiffPolys_of_compress_eq (P : XiphosParams) {f g : PolyQ P}
     (h : compressToRpPoly P f = compressToRpPoly P g) :
     g - f ∈ smallDiffPolys P := by
   refine Finset.mem_image.mpr ⟨(g - f).coeff, Fintype.mem_piFinset.mpr fun k => ?_, rfl⟩
   exact sub_mem_smallDiffCoeffs_of_compress_eq P (congrArg (fun p => p.coeff k) h)
 
+/-- Transfers `card_ideal_ge_of_contains_two_pow` along `n = 2 ^ m` and `q = 2 ^ e` for any `Δ`
+not divisible by `2 ^ (v + 1)`. -/
 private theorem card_ideal_ge_of_not_dvd_eq {n q m e v : ℕ} [NeZero q]
     (hm : 1 ≤ m) (he : 1 ≤ e) (hv : v < e) (hn : n = 2 ^ m) (hq : q = 2 ^ e)
     (Δ : Poly (ZMod q) n) (hndvd : ∃ k : Fin n, ¬ (2 ^ (v + 1) ∣ (Δ.coeff k).val)) :
@@ -1042,8 +1065,7 @@ private theorem uniform_mat_compress_coll_le (P : XiphosParams) {m v : ℕ}
   congr 1; norm_cast; exact (Nat.pow_mul 2 _ _).symm
 
 /-- Any two distinct vectors in the support of `cbdSecretPMF P` differ by at least one coefficient
-not divisible by `2 ^ (v + 1)` whenever `P.μ < 2 ^ (v + 1) ≤ P.q / 2` (in fact `P.μ < P.q` and
-`P.μ < 2 ^ (v + 1)`). -/
+not divisible by `2 ^ (v + 1)` whenever `v + 1 ≤ P.logQ`, `P.μ < P.q`, and `P.μ < 2 ^ (v + 1)`. -/
 private theorem exists_not_dvd_sub_of_mem_cbdSecret_support (P : XiphosParams) {v : ℕ}
     (hvq : v + 1 ≤ P.logQ) (hμq : P.μ < P.q) (hμv : P.μ < 2 ^ (v + 1))
     {u₁ u₂ : VecR (ZMod P.q) P.n P.ℓ}
@@ -1224,6 +1246,7 @@ theorem kopis_collWeight_prob_le (P : XiphosParams) (msgDist : PMF (Poly2 P))
       (hstep2.trans_eq (by rw [PMF.bind_apply]; exact tsum_congr fun u₁ => by rw [PMF.map_apply]))
   exact htsum_eq.trans hvec_bound
 
+/-- For `1 ≤ a ≤ b`, `2 ^ (-a) + 2 ^ (-b) ≤ 2 ^ (-(a - 1))` in `ℝ≥0∞`. -/
 private theorem inv_pow_add_inv_pow_le_succ {a b : ℕ} (ha : 1 ≤ a) (hab : a ≤ b) :
     ((2 ^ a : ℕ) : ℝ≥0∞)⁻¹ + ((2 ^ b : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ (a - 1) : ℕ) : ℝ≥0∞)⁻¹ := by
   have hle : ((2 ^ b : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ a : ℕ) : ℝ≥0∞)⁻¹ :=

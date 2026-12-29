@@ -21,23 +21,43 @@ public import Mathlib.Tactic.Ring
 /-!
 # Implicit `H_q(ct)` QROM Reduction for Multi-Key Xiphos with Berik U-12
 
-Redesigns the live QROM IND-CCA2 + U-12 reduction using the SXY18/JZCWM18 implicit-`H_q(ct)`
-change of variables (`hSsOfQ`) paired with a secret-free, `msgEnum`-free decryption simulator
-(`implicitHqRecordedOracle`) that reads only the compressed `H_FO` database `D_FO`, eliminating
-`liveSimOracleFull`, `hMsgComplete`, `hMatchCap`, `εTable13`, `εTable32`, and `LiveHop12Witness`.
+Proves multi-key IND-CCA2 security of Xiphos with Berik U-12 rejection in the QROM using the
+implicit-`H_q(ct)` change of variables (`hSsOfQ`) and a secret-free decryption simulator
+(`implicitHqRecordedOracle`) reading only the compressed `H_FO` database `D_FO`.
 
-## Contents
-* **Change of variables `hSsOfQ`**: defines `firstGoodPublishedIdx`, `hSsSlot`, and `hSsOfQ`,
-  proving unconditional injectivity (`hSsSlot_injective`) and exact uniformity preservation
-  (`hSsOfQ_uniform_eq`) even across multi-key cross-collisions, `H_pk`/`H_ct` collisions, and
-  partial PKE decryption failures.
-* **Secret-free implicit-`H_q(ct)` simulator**: defines `implicitHqRecordedOracle`, which derives
-  `ssX := H_q(q.ctX)`, decrypts the AEAD ciphertext, checks the recovered diversifier against
-  `cfg.diversifiers`, and validates `q.ctX` strictly against recorded entries of `D_FO`.
-* **Local decompression hit and collision bounds**: proves reusable `stdDecomp` bounds for
-  single-coordinate subset hits (`norm_sq_subsetProjAtDB_decompAllOnDB_le`,
-  `norm_sq_subsetProjAtDB_decompExceptLift_le`) and distinct-pair output equality
-  (`norm_sq_eq_coord_decompAllOnDB_le`) directly from `LocalValidation` and `CompressedOracle`.
+## Main endpoints
+* `honest_implicit_hq_ind_cca2_u12_prob_le` — end-to-end bound with the `√(2 * εDfr)` hop.
+* `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le` — tighter bound linear in `M` and `εDfr`
+  (`48 * M * (q_FO + q_ss) ^ 2 * εDfr`).
+* `honest_implicit_hq_qD1_hyps_sat` and `honest_implicit_hq_goodCoins_qD1_hyps_sat` — structural
+  `qD = 1` hypothesis-satisfiability witnesses (`LinearMap.id`, `|LHS| = 0`).
+
+## Proof route
+1. `hSsOfQ` change of variables — *proven* (`hSsSlot_injective`, `hSsOfQ_uniform_eq`), exact
+   uniformity even across multi-key cross-collisions, `H_pk`/`H_ct` collisions, and decryption
+   failures.
+2. Secret-free oracle — *proven* (`implicitHqRecordedOracle`); checks `D_FO` membership classically
+   via `Classical.propDecidable` over `T.Msg` (non-computable).
+3. Local `stdDecomp` bounds — *proven* (`norm_sq_subsetProjAtDB_decompAllOnDB_le`,
+   `norm_sq_eq_pair_decompLocal2_le`, `norm_sq_eq_pair_decompAllOnDB_le`).
+4. Honest games `G0` through `G1d` — *proven* (`impl_game0_to_game1a_prob_le`,
+   `impl_game1a_to_game1b_prob_le`, `impl_game1b_to_game1c_eq`, `impl_game1c_to_game1d_prob_le`).
+5. Compressed `H_FO` hops `G1d` through `G1g_recorded` — *proven* (`impl_game1d_to_game1e_prob_le`,
+   `impl_game1e_to_noXStar_prob_le`, `probImplG1eNoXStar_eq_compReal`,
+   `impl_compReal_to_compDiag_prob_le`, `impl_compDiag_to_compRecorded_prob_le`).
+6. Two-oracle O2H, `H_KDF` decoupling, and same-`epk` integrity — *proven*
+   (`impl_compRecorded_to_game2b_ow_le`, `impl_game2b_to_game2d_prob_le`,
+   `impl_game2d_to_game3_intCtxt_le`).
+7. Seeded MLWR and AEAD IND-CPA — *proven* (`probImplG3_eq_game3Gen`, `impl_hop3_genSecret_prob_le`,
+   `impl_hop34_mlwr_prob_le`, `impl_game4_aead_indCpa_prob_eq`).
+8. Linear-in-`δ` good-coins hybrid (`G1f_diag` to `G1g_recorded`) — *proven*
+   (`perKey_goodCoins_step_le`, `impl_compDiag_to_compRecorded_goodCoins_prob_le`).
+
+## Assumptions
+Both capstones take explicit hypotheses: `SeedAvgUnpubSpreadBound` (restricted to
+`s ∈ cfg.secretDist.support`), `PublishedKeySpreadBound` (restricted to `s ∈ cfg.secretDist.support`
+and `admissiblePk`), `badPublishedKeyProb cfg admissiblePk ≤ εBadKey`, key-averaged
+`PublishedKeyDfrBound`, and a uniform `aeadFreshAcceptProb ≤ εFresh` bound.
 -/
 
 namespace Xiphos.QROM
@@ -203,7 +223,7 @@ def hSsOfQRec (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
       | none => hSs p
     | none => hSs p
 
-/-- **Exact pushforward of `uniform (α → γ) × uniform (β → γ)` to `uniform (α ⊕ β → γ)`.** -/
+/-- Exact pushforward of `uniform (α → γ) × uniform (β → γ)` to `uniform (α ⊕ β → γ)`. -/
 private theorem uniform_prod_sum_elim_eq {α β γ : Type*}
     [Fintype α] [Fintype β] [Fintype γ] [DecidableEq α] [DecidableEq β] [Nonempty γ] :
     ((uniform (α → γ)).bind fun f => (uniform (β → γ)).map fun g => Sum.elim f g) =
@@ -274,7 +294,7 @@ private theorem uniform_map_precomp_injective {ι α γ : Type*}
           rw [← mul_assoc, ENNReal.mul_inv_cancel hne0 hnetop, one_mul, uniform_apply]
 
 /-- **Exact `hSsOfQ` change-of-variables law (zero loss, zero DFR, zero `M = 1` assumption).**
-For every fixed `(smp, hCt, hPk, hFO)`, pushing `uniform (T.Ct → BitVec m) × uniform (LiveSsTbl T m)`
+For fixed `(smp, hCt, hPk, hFO)`, pushing `uniform (T.Ct → BitVec m) × uniform (LiveSsTbl T m)`
 along `hSsOfQ` produces `uniform (LiveSsTbl T m)` identically. -/
 theorem hSsOfQ_uniform_eq [Fintype T.Ct]
     (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
@@ -413,11 +433,12 @@ theorem findPublishedDivIdx_eq_none_iff (cfg : HonestQromConfig T M m) (d : T.Di
     | none => rfl
     | some j => exact absurd ⟨j, (findPublishedDivIdx_eq_some_iff cfg d j).mp hf⟩ hnot
 
-/-- **Secret-free implicit-`H_q(ct)` U-12 decryption oracle (`implicitHqRecordedOracle`).**
+/-- Secret-free implicit-`H_q(ct)` U-12 decryption oracle (`implicitHqRecordedOracle`).
 Rejects `q.ctX = qStar.ctX`, derives `ssX := toSharedSecret (hQ q.ctX)` and `kEnc` via `hKdf`,
-AEAD-decrypts `q.aeadCt`, checks that `extractDiv pt` is published at some index `j`, and accepts
-iff there exists a recorded `D_FO (msg, toPkHash (hPk (pubKeys j))) = some rBits` re-encrypting
-to `q.ctX`. Takes zero `secretVec`, zero `msgEnum`, and zero `liveSimOracleFull`. -/
+AEAD-decrypts `q.aeadCt`, checks that `extractDiv pt` is published at some index `j`, and checks
+classically (via `Classical.propDecidable` over `T.Msg`, non-computable) whether a recorded
+`D_FO (msg, toPkHash (hPk (pubKeys j))) = some rBits` re-encrypts to `q.ctX`. Takes zero
+`secretVec` and zero `msgEnum`. -/
 noncomputable def implicitHqRecordedOracle (cfg : HonestQromConfig T M m)
     (pubKeys : Fin M → T.Pk) (qStar : DecapQuery T)
     (hQ : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hKdf : LiveKdfTbl T m)
@@ -794,6 +815,8 @@ theorem norm_sq_subsetProjAtDB_decompAllOnDB_le {A X : Type*} [Fintype A] [Finty
   linarith [htri (subsetProjAtDB coord T (decompAtDB m coord (P_some χ)))
       (subsetProjAtDB coord T (decompAtDB m coord (P_none χ))), hsome_norm, hnone_bound]
 
+/-- Off-diagonal two-coordinate equality mass after local decompression, when diagonal `some`
+entries vanish. -/
 private lemma norm_sq_eq_pair_decompLocal2_offdiag_le {m : ℕ}
     (ψ0 : QState (Option (BitVec m) × Option (BitVec m)))
     (hdiag0 : ∀ v : BitVec m, ψ0 (some v, some v) = 0) :
@@ -1395,7 +1418,7 @@ theorem avg_norm_sq_isSome_coord_except_le {A X W : Type*} [Fintype A] [Fintype 
 
 end StdDecompBounds
 
-/-! ## Section 4: Milestone 2 — Games `G0 → G1 → G1a → G1b → G1c` -/
+/-! ## Honest games `G0` through `G1c` -/
 
 section Milestone2
 
@@ -1600,6 +1623,8 @@ private def withQueryEventOutProj {ι : Type} [Fintype ι] [DecidableEq ι]
     · simp only [h, ↓reduceIte]; exact ⟨rfl, fun _ _ => rfl⟩
     · simp only [h, ↓reduceIte]; exact ⟨by ext _ _; simp, fun _ _ => by simp⟩
 
+/-- Expresses an interactive game's output probability with an attached query event via an output
+projector. -/
 private theorem interactiveProb_withQueryEventOutProj {ι : Type} [Fintype ι] [DecidableEq ι]
     {dom : ι → Type} [∀ j, Fintype (dom j)] [∀ j, DecidableEq (dom j)]
     {outBits : ι → ℕ} {W Q Resp : Type}
@@ -1627,12 +1652,14 @@ def programFiber {X Y α : Type*} [DecidableEq α] (extract : X → α) (a : α)
     (V H : X → Y) : X → Y :=
   fun x => if extract x = a then V x else H x
 
+/-- `programFiber` leaves inputs outside the target fiber `extract x = a` unchanged. -/
 private theorem programFiber_ne {X Y α : Type*} [DecidableEq α] (extract : X → α)
     {a : α} {x : X} (hx : extract x ≠ a) (V H : X → Y) :
     programFiber extract a V H x = H x := by
   simp [programFiber, hx]
 
-/-- Exact fiber-resampling identity via the coordinate-swapping involution on `(X → Y) × (X → Y)`. -/
+/-- Exact fiber-resampling identity via the coordinate-swapping involution on
+`(X → Y) × (X → Y)`. -/
 theorem avg_programFiber_eq {X Y α : Type*} [Fintype X] [DecidableEq X] [Fintype Y]
     [DecidableEq α] (extract : X → α) (a : α) (F : (X → Y) → (X → Y) → ℝ) :
     (∑ H : X → Y, ∑ V : X → Y, F (programFiber extract a V H) V) /
@@ -1720,6 +1747,8 @@ noncomputable def updateRhoUnpub {T : XiphosTypes} {M m : ℕ} (cfg : HonestQrom
       letI : Decidable (d ∈ Set.range cfg.diversifiers) := Classical.propDecidable _
       if hd : d ∈ Set.range cfg.diversifiers then smp.rhoOf d else rhoU ⟨d, hd⟩ }
 
+/-- Average of a Bernoulli trial over a finite uniform index equals binding over that index
+directly. -/
 private theorem pmf_bind_bernoulli_avg {α U : Type*} [Fintype U] [Nonempty U]
     (μ : PMF α) (g : α → U → ℝ) (hg : ∀ a u, 0 ≤ g a u ∧ g a u ≤ 1) :
     μ.bind (fun a => bernoulliPMF ((∑ u : U, g a u) / (Fintype.card U : ℝ))
@@ -1745,6 +1774,8 @@ private theorem pmf_bind_bernoulli_avg {α U : Type*} [Fintype U] [Nonempty U]
   simp_rw [hsplit]
   exact PMF.bind_comm μ (uniform U) _
 
+/-- Splits the expectation of a bounded score under `(uniform α).bind (μ.map mk)` into an explicit
+average over `α`. -/
 private theorem pmf_avg_split_uniform {α β γ : Type*} [Fintype α] [Nonempty α]
     (μ : PMF β) (mk : α → β → γ) (G : γ → ℝ) (hG : ∀ c, 0 ≤ G c ∧ G c ≤ 1) :
     ∑' c : γ, (((uniform α).bind fun a => μ.map (mk a)) c).toReal * G c =
@@ -1769,6 +1800,8 @@ private theorem pmf_avg_split_uniform {α β γ : Type*} [Fintype α] [Nonempty 
   simp_rw [ENNReal.toReal_mul, uniform_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
     ← Finset.mul_sum, inv_mul_eq_div, hmap]
 
+/-- Re-sampling `rhoOf` uniformly on unpublished diversifiers preserves the distribution of `rhoOf`.
+-/
 private theorem avg_upd_unpub_rho_eq {T : XiphosTypes} {M m : ℕ} [Fintype T.Div]
     (cfg : HonestQromConfig T M m) :
     letI : Fintype T.Seed := T.fintypeSeed
@@ -1804,6 +1837,8 @@ private theorem avg_upd_unpub_rho_eq {T : XiphosTypes} {M m : ℕ} [Fintype T.Di
         (Fintype.sum_equiv e.symm _ G fun _ => rfl))
   rw [hnum]; field_simp [hUpos]
 
+/-- Averaging a bounded score over `updateRhoUnpub` leaves its expectation under `honestSampleDist`
+unchanged. -/
 private theorem avg_updateRhoUnpub_eq {T : XiphosTypes} {M m : ℕ}
     [Fintype T.Div] [Fintype T.Epk] [Fintype T.ClassicalSS]
     (cfg : HonestQromConfig T M m) (F : HonestSample T m → ℝ)
@@ -1881,7 +1916,7 @@ private theorem avg_updateRhoUnpub_eq {T : XiphosTypes} {M m : ℕ}
   simp_rw [hswap]
   exact avg_upd_unpub_rho_eq cfg (fun rho => ∑' r, (μRest r).toReal * F (mk s rho r))
 
-/-- **Seed-and-randomness-averaged encryption spreadness.**
+/-- Seed-and-randomness-averaged encryption spreadness.
 For every secret `s ∈ cfg.secretDist.support`, message `msg`, and ciphertext `ct`, choosing a
 uniform seed `rho` and uniform FO randomness `r` produces `pkeEncrypt r (derivePk s rho) msg = ct`
 with probability at most `ε`. -/
@@ -2005,6 +2040,7 @@ private theorem updateRhoUnpub_pubKeys (smp : HonestSample T m)
 
 omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
   [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] in
+/-- `updateRhoUnpub` leaves `honestView` unchanged. -/
 private theorem updateRhoUnpub_honestView (smp : HonestSample T m)
     (rhoU : {d : T.Div // d ∉ Set.range cfg.diversifiers} → T.Seed) :
     honestView cfg (updateRhoUnpub cfg smp rhoU) b = honestView cfg smp b :=
@@ -2016,6 +2052,7 @@ private theorem updateRhoUnpub_honestView (smp : HonestSample T m)
 
 omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
   [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] in
+/-- `updateRhoUnpub` leaves `honestGame1Tables` unchanged. -/
 private theorem updateRhoUnpub_tables (smp : HonestSample T m)
     (rhoU : {d : T.Div // d ∉ Set.range cfg.diversifiers} → T.Seed)
     (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hFO : LiveFoTbl T m) :
@@ -2044,6 +2081,7 @@ private theorem updateRhoUnpub_tables (smp : HonestSample T m)
 
 omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
   [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] in
+/-- `updateRhoUnpub` leaves `decapU12PubOracle` unchanged. -/
 private theorem updateRhoUnpub_decapPub (smp : HonestSample T m)
     (rhoU : {d : T.Div // d ∉ Set.range cfg.diversifiers} → T.Seed)
     (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hFO : LiveFoTbl T m) :
@@ -2060,6 +2098,7 @@ private theorem updateRhoUnpub_decapPub (smp : HonestSample T m)
 
 omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
   [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] in
+/-- `updateRhoUnpub` preserves `pkHashNoColl`. -/
 private theorem updateRhoUnpub_pkHashNoColl (smp : HonestSample T m)
     (rhoU : {d : T.Div // d ∉ Set.range cfg.diversifiers} → T.Seed) (hPk : T.Pk → BitVec m) :
     pkHashNoColl cfg (updateRhoUnpub cfg smp rhoU) hPk ↔ pkHashNoColl cfg smp hPk := by
@@ -3263,8 +3302,8 @@ private theorem impl_g1a_to_g1b_per_round_le {εSpreadUnpub : ℝ}
   linarith [hsplit_rho, hO2H_pk, hfo', hadd, hM]
 
 /-- **Hop G1a → G1b (`O_real → decapU12PubOracle`, universal over `A`).**
-Charges `qD * (2 * M / 2^m + 2 * (q_pk + q_FO) / √(2^m) + εSpreadUnpub)`, with zero `|T.Div|`
-or `|T.Msg|` factor and zero `LiveHop12Witness`. -/
+Charges `qD * (2 * M / 2^m + 2 * (q_pk + q_FO) / √(2^m) + εSpreadUnpub)`, with no `|T.Div|`
+or `|T.Msg|` factor. -/
 theorem impl_game1a_to_game1b_prob_le {εSpreadUnpub : ℝ}
     (hspread : SeedAvgUnpubSpreadBound cfg εSpreadUnpub) :
     |probImplG1a cfg A b - probImplG1b cfg A b| ≤
@@ -3680,6 +3719,7 @@ private structure QProg (X : Type*) (m : ℕ) (Z : Type*) [Fintype X] [Fintype Z
   step : Fin (q + 1) → (QState (X × BitVec m × Z) →ₗ[ℂ] QState (X × BitVec m × Z))
   step_unitary : ∀ k, IsUnitary (step k)
 
+/-- Executes a `QProg` against classical oracle `H` by alternating unitary steps and XOR queries. -/
 private def QProg.run {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (P : QProg X m Z) (H : X → BitVec m) :
     QState (X × BitVec m × Z) →ₗ[ℂ] QState (X × BitVec m × Z) :=
@@ -3689,6 +3729,7 @@ private def QProg.run {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
         ((bitVecXorOracle H).comp (go n (Nat.le_of_succ_le hn)))
   go P.q (le_refl P.q)
 
+/-- Zero-query `QProg` applying a single unitary `U`. -/
 private def QProg.unitary {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (U : QState (X × BitVec m × Z) →ₗ[ℂ] QState (X × BitVec m × Z)) (hU : IsUnitary U) :
     QProg X m Z where
@@ -3696,20 +3737,24 @@ private def QProg.unitary {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
   step _ := U
   step_unitary _ := hU
 
+/-- Running `QProg.unitary U hU` applies `U` with no oracle queries. -/
 @[simp] private theorem QProg.run_unitary {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (U : QState (X × BitVec m × Z) →ₗ[ℂ] QState (X × BitVec m × Z)) (hU : IsUnitary U)
     (H : X → BitVec m) (ψ : QState (X × BitVec m × Z)) :
     (QProg.unitary U hU).run H ψ = U ψ := rfl
 
+/-- One-query `QProg` performing a single XOR oracle query. -/
 private def QProg.query {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z] : QProg X m Z where
   q := 1
   step _ := LinearMap.id
   step_unitary _ := IsUnitary.id
 
+/-- Running `QProg.query` performs `bitVecXorOracle H`. -/
 @[simp] private theorem QProg.run_query {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (H : X → BitVec m) (ψ : QState (X × BitVec m × Z)) :
     (QProg.query (X := X) (m := m) (Z := Z)).run H ψ = bitVecXorOracle H ψ := rfl
 
+/-- Sequential composition of two `QProg` fragments (`P₁` followed by `P₂`). -/
 private def QProg.seq {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (P₁ P₂ : QProg X m Z) : QProg X m Z where
   q := P₁.q + P₂.q
@@ -3724,6 +3769,8 @@ private def QProg.seq {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     · exact (P₂.step_unitary _).comp (P₁.step_unitary _)
     · exact P₂.step_unitary _
 
+/-- Prefix execution of `P₁.seq P₂` agrees with `P₁` on its first `P₁.q` steps and then continues
+with `P₂`. -/
 private theorem QProg.run_seq_go {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (P₁ P₂ : QProg X m Z) (H : X → BitVec m) (ψ : QState (X × BitVec m × Z)) :
     (∀ (n : ℕ) (hn : n < P₁.q),
@@ -3770,11 +3817,13 @@ private theorem QProg.run_seq_go {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     exact congrArg (fun v => P₂.step ⟨k + 1, Nat.lt_succ_of_le hk⟩ (bitVecXorOracle H v))
       (ih (Nat.le_of_succ_le hk))
 
+/-- Running `P₁.seq P₂` runs `P₁` then `P₂` on the resulting state. -/
 @[simp] private theorem QProg.run_seq {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (P₁ P₂ : QProg X m Z) (H : X → BitVec m) (ψ : QState (X × BitVec m × Z)) :
     (P₁.seq P₂).run H ψ = P₂.run H (P₁.run H ψ) :=
   (QProg.run_seq_go P₁ P₂ H ψ).2 P₂.q (le_refl P₂.q)
 
+/-- Packages a `QProg` and a unit initial state as a standard `QAlg` with query budget `P.q`. -/
 private def QProg.toQAlg {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (P : QProg X m Z) (init : QState (X × BitVec m × Z)) (hinit : ‖init‖ = 1) :
     QAlg X (BitVec m) Z P.q where
@@ -3783,6 +3832,7 @@ private def QProg.toQAlg {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
   step := P.step
   step_unitary := P.step_unitary
 
+/-- Executing `P.toQAlg` matches `P.run H init`. -/
 private theorem QProg.runQAlgBitVec_eq_run {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (P : QProg X m Z) (init : QState (X × BitVec m × Z)) (hinit : ‖init‖ = 1)
     (H : X → BitVec m) :
@@ -3805,20 +3855,23 @@ private def QProg.ofList {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z] :
   | [] => QProg.unitary LinearMap.id IsUnitary.id
   | p :: ps => p.seq (QProg.ofList ps)
 
+/-- Query count of `QProg.ofList L` is the sum of the fragments' query counts. -/
 private theorem QProg.ofList_q {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (L : List (QProg X m Z)) : (QProg.ofList L).q = (L.map (·.q)).sum := by
   induction L with
   | nil => rfl
   | cons p ps ih => simp [QProg.ofList, QProg.seq, ih]
 
+/-- Running `QProg.ofList (p :: ps)` executes `p` before the tail list `ps`. -/
 private theorem QProg.run_ofList_cons {X Z : Type*} {m : ℕ} [Fintype X] [Fintype Z]
     (p : QProg X m Z) (ps : List (QProg X m Z)) (H : X → BitVec m)
     (ψ : QState (X × BitVec m × Z)) :
     (QProg.ofList (p :: ps)).run H ψ = (QProg.ofList ps).run H (p.run H ψ) :=
   QProg.run_seq p (QProg.ofList ps) H ψ
 
-/-- Dependent purification equivalence: measuring a `(z, D)` event on `decompAllLift m (runCompAlg A)`
-equals the uniform average over `H : X → BitVec m` of measuring `(z, some ∘ H)` on `runQAlgBitVec A H`. -/
+/-- Dependent purification equivalence: measuring a `(z, D)` event on
+`decompAllLift m (runCompAlg A)` equals the uniform average over `H : X → BitVec m` of measuring
+`(z, some ∘ H)` on `runQAlgBitVec A H`. -/
 private theorem compressed_oracle_equiv_uniform_dep {X Z : Type*} {m q : ℕ}
     [Fintype X] [DecidableEq X] [Fintype Z]
     (A : QAlg X (BitVec m) Z q) (Bad : Z → DB X m → Prop) [DecidableRel Bad] :
@@ -4106,6 +4159,7 @@ end QProgSection
 
 section Hop1cd
 
+/-- Every involutive permutation of a finite basis induces a unitary operator. -/
 private theorem involUnitary_isUnitary_ihq {α : Type*} [Fintype α] {f : α → α}
     (hf : ∀ x, f (f x) = x) : IsUnitary (involUnitary f) := fun ψ φ => by
   let he : α ≃ α := ⟨f, f, hf, hf⟩
@@ -4119,6 +4173,8 @@ private abbrev HctHostZ (T : XiphosTypes) (M m qD : ℕ) (W : Type) :=
   PurifiedReg (xiphosQDom T) (fun _ => m) W (DecapQuery T) qD ×
     (Fin (M + 1) → BitVec m)
 
+/-- Extended basis pairing `PurifiedReg` with a scratch `(x_q, y_q)` pair and `M + 1` ancilla
+registers for `.H_ct` compilation. -/
 private abbrev HctFullState (T : XiphosTypes) (M m qD : ℕ) (W : Type) :=
   T.Ct × BitVec m × HctHostZ T M m qD W
 
@@ -4138,6 +4194,7 @@ private def hctLiftState (ct0 : T.Ct)
 
 omit [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash]
   [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- `hctLiftState` preserves state norm. -/
 private theorem hctLiftState_norm (ct0 : T.Ct)
     (ψ : QState (PurifiedReg (xiphosQDom T) (fun _ => m) W (DecapQuery T) qD)) :
     ‖hctLiftState (M := M) ct0 ψ‖ = ‖ψ‖ := by
@@ -4177,6 +4234,7 @@ private def hctLiftOp
 
 omit [DecidableEq T.Ct] [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash]
   [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- `hctLiftOp` lifts unitaries on `PurifiedReg` to unitaries on `HctFullState`. -/
 private theorem hctLiftOp_isUnitary
     {U : QState (PurifiedReg (xiphosQDom T) (fun _ => m) W (DecapQuery T) qD) →ₗ[ℂ]
       QState (PurifiedReg (xiphosQDom T) (fun _ => m) W (DecapQuery T) qD)}
@@ -4196,6 +4254,7 @@ private theorem hctLiftOp_isUnitary
 omit [Fintype T.Ct] [Fintype T.Div] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash]
   [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- `hctLiftOp U` commutes with `hctLiftState`. -/
 private theorem hctLiftOp_hctLiftState (ct0 : T.Ct)
     (U : QState (PurifiedReg (xiphosQDom T) (fun _ => m) W (DecapQuery T) qD) →ₗ[ℂ]
       QState (PurifiedReg (xiphosQDom T) (fun _ => m) W (DecapQuery T) qD))
@@ -4221,6 +4280,7 @@ private def hctSwapCtReg :
 
 omit [DecidableEq T.Ct] [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash]
   [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- `hctSwapCtReg` is unitary. -/
 private theorem hctSwapCtReg_isUnitary :
     IsUnitary (hctSwapCtReg (T := T) (M := M) (m := m) (qD := qD) (W := W)) :=
   involUnitary_isUnitary_ihq fun ⟨x, y, ⟨⟨reg, w⟩, rec⟩, anc⟩ => by
@@ -4236,13 +4296,15 @@ private def hctSwapSlot (ct0 : T.Ct) (pts : (T.Msg × T.CtHash) → Fin (M + 1) 
 
 omit [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash]
   [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- `hctSwapSlot` is unitary for every slot `k`. -/
 private theorem hctSwapSlot_isUnitary (ct0 : T.Ct)
     (pts : (T.Msg × T.CtHash) → Fin (M + 1) → T.Ct) (k : Fin (M + 1)) :
     IsUnitary (hctSwapSlot (T := T) (M := M) (m := m) (qD := qD) (W := W) ct0 pts k) :=
   involUnitary_isUnitary_ihq fun ⟨x, y, ⟨⟨reg, w⟩, rec⟩, anc⟩ => by
     simp only [Function.update_self, Function.update_idem, Function.update_eq_self, swapVal_involutive]
 
-/-- Single-slot query XORing `hCt (pts (reg .H_ss).1 k)` into `anc k` when `(x_q, y_q) = (ct0, 0#m)`. -/
+/-- Single-slot query XORing `hCt (pts (reg .H_ss).1 k)` into `anc k` when
+`(x_q, y_q) = (ct0, 0#m)`. -/
 private def hctQuerySlotProg (ct0 : T.Ct) (pts : (T.Msg × T.CtHash) → Fin (M + 1) → T.Ct)
     (k : Fin (M + 1)) : QProg T.Ct m (HctHostZ T M m qD W) :=
   let sw := QProg.unitary (hctSwapSlot ct0 pts k) (hctSwapSlot_isUnitary ct0 pts k)
@@ -4256,6 +4318,7 @@ private def hctXorHssOp (fVal : (T.Msg × T.CtHash) → (Fin (M + 1) → BitVec 
 
 omit [DecidableEq T.Ct] [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash]
   [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- `hctXorHssOp` is unitary. -/
 private theorem hctXorHssOp_isUnitary
     (fVal : (T.Msg × T.CtHash) → (Fin (M + 1) → BitVec m) → BitVec m) :
     IsUnitary (hctXorHssOp (T := T) (M := M) (m := m) (qD := qD) (W := W) fVal) :=
@@ -4282,6 +4345,8 @@ private def hctCompileOracle (ct0 : T.Ct) (tbl : LiveTables T m)
 
 omit [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash]
   [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- Query budget of `hctCompileOracle` is `1` on `.H_ct`, `2 * (M + 1)` on `.H_ss`, and `0`
+elsewhere. -/
 private theorem hctCompileOracle_q (ct0 : T.Ct) (tbl : LiveTables T m)
     (pts : (T.Msg × T.CtHash) → Fin (M + 1) → T.Ct)
     (fVal : (T.Msg × T.CtHash) → (Fin (M + 1) → BitVec m) → BitVec m)
@@ -4295,6 +4360,8 @@ private theorem hctCompileOracle_q (ct0 : T.Ct) (tbl : LiveTables T m)
 
 omit [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash]
   [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- `hctQuerySlotProg` XORs `hCt (pts (reg .H_ss).1 k)` into ancilla slot `k` while preserving all
+other registers. -/
 private theorem hctQuerySlotProg_run (ct0 : T.Ct)
     (pts : (T.Msg × T.CtHash) → Fin (M + 1) → T.Ct) (k : Fin (M + 1))
     (hCt : T.Ct → BitVec m) (ψ : QState (HctFullState T M m qD W))
@@ -4309,6 +4376,8 @@ private theorem hctQuerySlotProg_run (ct0 : T.Ct)
 
 omit [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash]
   [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- Folding `hctQuerySlotProg` over a duplicate-free slot list populates each listed ancilla slot
+with its `hCt` value. -/
 private theorem hctCompileAnc_run_aux (ct0 : T.Ct)
     (pts : (T.Msg × T.CtHash) → Fin (M + 1) → T.Ct)
     (ks : List (Fin (M + 1))) (hnodup : ks.Nodup)
@@ -4332,6 +4401,8 @@ private theorem hctCompileAnc_run_aux (ct0 : T.Ct)
 
 omit [Fintype T.Note] [DecidableEq W] [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash]
   [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- Running `hctCompileOracle` on a lifted state implements the original multi-oracle query step on
+`.H_ct`. -/
 private theorem hctCompileOracle_run_lift (ct0 : T.Ct) (tbl : LiveTables T m)
     (hCt : T.Ct → BitVec m) (pts : (T.Msg × T.CtHash) → Fin (M + 1) → T.Ct)
     (fVal : (T.Msg × T.CtHash) → (Fin (M + 1) → BitVec m) → BitVec m)
@@ -4412,6 +4483,7 @@ private def hctCompileBlockAux
         (hctLiftOp_isUnitary (ctrlBlockUnitary_isUnitary A O_dec r _)))
 
 omit [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- Running the compiled block fragment on a lifted state matches the original interactive block. -/
 private theorem hctCompileBlockAux_run
     (A : InteractiveQAlg XiphosOracleId (xiphosQDom T) (fun _ => m) W (DecapQuery T) (U12Outcome T.Note) qD)
     (ct0 : T.Ct) (tbl : LiveTables T m) (hCt : T.Ct → BitVec m)
@@ -4435,6 +4507,8 @@ private theorem hctCompileBlockAux_run
     rw [ih (Nat.le_of_succ_le hn), hctCompileOracle_run_lift, hctLiftOp_hctLiftState]
 
 omit [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- Query count of `hctCompileBlockAux` equals the sum of `hctCompileOracle` costs along the block
+schedule. -/
 private theorem hctCompileBlockAux_q
     (A : InteractiveQAlg XiphosOracleId (xiphosQDom T) (fun _ => m) W (DecapQuery T) (U12Outcome T.Note) qD)
     (ct0 : T.Ct) (tbl : LiveTables T m) (O_dec : Fin qD → DecapQuery T → U12Outcome T.Note)
@@ -4457,6 +4531,8 @@ private theorem hctCompileBlockAux_q
         simp only [List.count_singleton, beq_iff_eq]
         rw [ite_eq_right hct, ite_eq_right hss]; ring
 
+/-- Compiles the first `r` decryption rounds of an interactive adversary into one `.H_ct`-only
+`QProg`. -/
 private def hctCompileUpTo
     (A : InteractiveQAlg XiphosOracleId (xiphosQDom T) (fun _ => m) W (DecapQuery T) (U12Outcome T.Note) qD)
     (ct0 : T.Ct) (tbl : LiveTables T m) (O_dec : Fin qD → DecapQuery T → U12Outcome T.Note)
@@ -4471,6 +4547,8 @@ private def hctCompileUpTo
       (hctCompileBlockAux A ct0 tbl O_dec pts fVal ⟨r + 1, Nat.lt_succ_of_le hr⟩ _ (le_refl _))
 
 omit [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- Running `hctCompileUpTo` on a lifted initial state matches the original interactive state after
+round `r`. -/
 private theorem hctCompileUpTo_run
     (A : InteractiveQAlg XiphosOracleId (xiphosQDom T) (fun _ => m) W (DecapQuery T) (U12Outcome T.Note) qD)
     (ct0 : T.Ct) (tbl : LiveTables T m) (hCt : T.Ct → BitVec m)
@@ -4494,6 +4572,8 @@ private theorem hctCompileUpTo_run
     rfl
 
 omit [Fintype T.Msg] [Fintype T.CtHash] [Fintype T.PkHash] [Fintype T.SharedSecret] [Fintype T.Seed] in
+/-- Query count of `hctCompileUpTo` is bounded by the adversary's compiled `.H_ct` and `.H_ss`
+budgets. -/
 private theorem hctCompileUpTo_q
     (A : InteractiveQAlg XiphosOracleId (xiphosQDom T) (fun _ => m) W (DecapQuery T) (U12Outcome T.Note) qD)
     (ct0 : T.Ct) (tbl : LiveTables T m) (O_dec : Fin qD → DecapQuery T → U12Outcome T.Note)
@@ -5049,7 +5129,7 @@ end GamesM2
 
 end Milestone2
 
-/-! ## Milestone 3: Eliminating `s` via `implicitHqRecordedOracle`, OW-CPA, KDF, and INT-CTXT -/
+/-! ## Secret-free oracle, OW-CPA, KDF decoupling, and same-`epk` integrity -/
 
 section Milestone3
 
@@ -5962,12 +6042,15 @@ noncomputable def decompAtDBOpt (m : ℕ) (coord? : A → Option X) :
       exact Finset.sum_congr rfl fun _ _ => by ring
 
 omit [Fintype A] [Fintype X] in
+/-- `decompAtDBOpt` acts as the identity where `coord? a = none`. -/
 private theorem decompAtDBOpt_apply_none (m : ℕ) (coord? : A → Option X)
     (ψ : QState (A × DB X m)) {a : A} (h : coord? a = none) (D : DB X m) :
     decompAtDBOpt m coord? ψ (a, D) = ψ (a, D) := by
   change (match coord? a with | none => _ | some _ => _) = _; rw [h]
 
 omit [Fintype A] [Fintype X] in
+/-- Where `coord? a = some x`, `decompAtDBOpt` applies `stdDecompMat m` along database coordinate
+`x`. -/
 private theorem decompAtDBOpt_apply_some (m : ℕ) (coord? : A → Option X)
     (ψ : QState (A × DB X m)) {a : A} {x : X} (h : coord? a = some x) (D : DB X m) :
     decompAtDBOpt m coord? ψ (a, D) =
@@ -6034,6 +6117,8 @@ private noncomputable def dbHasBadProj {m : ℕ} (Bad : X → BitVec m → Prop)
     ext q; simp only [PiLp.smul_apply, smul_eq_mul, RingHom.id_apply]; split_ifs <;> simp
 
 omit [Fintype A] [DecidableEq X] in
+/-- Pointwise formula for `dbHasBadProj`: keeps amplitudes whose database has some entry satisfying
+`Bad`. -/
 private theorem dbHasBadProj_apply {m : ℕ} (Bad : X → BitVec m → Prop) [DecidableRel Bad]
     (ψ : QState (A × DB X m)) (q : A × DB X m) :
     dbHasBadProj Bad ψ q =
@@ -6169,6 +6254,7 @@ private noncomputable def decompAllExceptFinset (m : ℕ) (skip : A → Finset X
     exact Finset.sum_congr rfl fun _ _ => by ring
 
 omit [Fintype A] in
+/-- Pointwise tensor-product formula for `decompAllExceptFinset` outside `skip a`. -/
 private theorem decompAllExceptFinset_apply (m : ℕ) (skip : A → Finset X)
     (ψ : QState (A × DB X m)) (a : A) (D : DB X m) :
     decompAllExceptFinset m skip ψ (a, D) =
@@ -6177,6 +6263,7 @@ private theorem decompAllExceptFinset_apply (m : ℕ) (skip : A → Finset X)
           ψ (a, fun x => if hx : x ∉ skip a then r ⟨x, hx⟩ else D x) := rfl
 
 omit [Fintype A] in
+/-- Skipping the empty set reduces `decompAllExceptFinset` to `decompAllOnDB`. -/
 private theorem decompAllExceptFinset_empty (m : ℕ) (ψ : QState (A × DB X m)) :
     decompAllExceptFinset m (fun _ : A => (∅ : Finset X)) ψ = decompAllOnDB m ψ := by
   ext ⟨a, D⟩; rw [decompAllOnDB_apply, decompAllExceptFinset_apply]
@@ -6429,7 +6516,7 @@ private theorem decompAllExceptFinset_isUnitary (m : ℕ) (skip : A → Finset X
 
 end CompressedFoEngine
 
-/-! ### Milestone 3a: Compressed-`H_FO` live execution (`G1e → G1f_real → G1f_diag → G1g_recorded`) -/
+/-! ### Compressed-`H_FO` live execution (`G1e` to `G1g_recorded`) -/
 
 section Milestone3a
 
@@ -6463,7 +6550,9 @@ variable [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand]
   [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
 
+/-- State space `QState (ImplBasis T m qD W)` for the live compressed-`H_FO` execution. -/
 abbrev ISt := QState (ImplBasis T m qD W)
+/-- Linear operators on `ISt` used throughout the compressed-`H_FO` reduction. -/
 abbrev IOp := ISt (T := T) (m := m) (qD := qD) (W := W) →ₗ[ℂ]
   ISt (T := T) (m := m) (qD := qD) (W := W)
 
@@ -6479,6 +6568,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Pointwise action of `liftImplOp U` after reassociating `ImplBasis` to `ImplPref × DB`. -/
 private theorem liftImplOp_apply
     (U : QState (ImplPref T m qD W × DB (T.Msg × T.PkHash) m) →ₗ[ℂ]
       QState (ImplPref T m qD W × DB (T.Msg × T.PkHash) m))
@@ -6493,6 +6583,7 @@ private theorem liftImplOp_apply
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `liftImplOp` preserves unitarity. -/
 private theorem liftImplOp_isUnitary
     {U : QState (ImplPref T m qD W × DB (T.Msg × T.PkHash) m) →ₗ[ℂ]
       QState (ImplPref T m qD W × DB (T.Msg × T.PkHash) m)}
@@ -6505,6 +6596,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `liftImplOp` preserves operator composition. -/
 private theorem liftImplOp_comp
     (U V : QState (ImplPref T m qD W × DB (T.Msg × T.PkHash) m) →ₗ[ℂ]
       QState (ImplPref T m qD W × DB (T.Msg × T.PkHash) m)) :
@@ -6521,11 +6613,13 @@ private theorem liftImplOp_comp
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `liftImplOp (decompAllExceptFinset m skip)` is unitary. -/
 private theorem decompAllExceptFinset_isUnitary_impl
     (skip : ImplPref T m qD W → Finset (T.Msg × T.PkHash)) :
     IsUnitary (liftImplOp (decompAllExceptFinset m skip)) :=
   liftImplOp_isUnitary (decompAllExceptFinset_isUnitary m skip)
 
+/-- `decompAllExceptFinset m skip` is an involution. -/
 private theorem decompAllExceptFinset_apply_self_impl {A X : Type*} [Fintype X] [DecidableEq X]
     (m : ℕ) (skip : A → Finset X) (ψ : QState (A × DB X m)) :
     decompAllExceptFinset m skip (decompAllExceptFinset m skip ψ) = ψ := by
@@ -6635,6 +6729,8 @@ private noncomputable def badAtOptProj {A X : Type*} [Fintype A] [Fintype X] [De
       | none => simp [hd]
       | some v => by_cases hb : Bad x v <;> simp [hd, hb]
 
+/-- Pointwise formula for `badAtOptProj` checking whether coordinate `coord? a` holds a `Bad` entry.
+-/
 private theorem badAtOptProj_apply {A X : Type*} [Fintype A] [Fintype X] [DecidableEq X]
     {m : ℕ} (coord? : A → Option X) (Bad : X → BitVec m → Prop) [DecidableRel Bad]
     (ψ : QState (A × DB X m)) (a : A) (D : DB X m) :
@@ -6645,6 +6741,8 @@ private theorem badAtOptProj_apply {A X : Type*} [Fintype A] [Fintype X] [Decida
         | some v => if Bad x v then ψ (a, D) else 0
         | none => 0 := rfl
 
+/-- Any state accepted by `badAtOptProj` is accepted by `dbHasBadProj`, so its norm is bounded
+accordingly. -/
 private theorem norm_badAtOptProj_le_dbHasBadProj {A X : Type*} [Fintype A] [Fintype X]
     [DecidableEq X] {m : ℕ} (coord? : A → Option X) (Bad : X → BitVec m → Prop) [DecidableRel Bad]
     (ψ : QState (A × DB X m)) :
@@ -6778,7 +6876,8 @@ private theorem norm_comm_decompAtDBOpt_badAtOptProj_le {A X : Type*} [Fintype A
 
 /-- Key single-coordinate bound linking `badAtOptProj` in the decompressed basis to
 `dbHasBadProj` in the compressed basis:
-`‖badAtOptProj coord? Bad (decompAllExceptFinset skip ψ)‖ ≤ ‖dbHasBadProj Bad ψ‖ + √(2 * δ) * ‖ψ‖`. -/
+`‖badAtOptProj coord? Bad (decompAllExceptFinset skip ψ)‖ ≤
+‖dbHasBadProj Bad ψ‖ + √(2 * δ) * ‖ψ‖`. -/
 private theorem norm_badAtOptProj_decompAllExcept_le {A X : Type*} [Fintype A] [Fintype X]
     [DecidableEq X] {m : ℕ} (skip : A → Finset X) (coord? : A → Option X)
     (hfresh : ∀ a x, coord? a = some x → x ∉ skip a)
@@ -6826,6 +6925,8 @@ private noncomputable def subsetOptProj {A X : Type*} [Fintype A] [Fintype X] [D
     | none => simp
     | some x => by_cases hi : inSubsetOpt (Tset a) (D x) <;> simp [hi]
 
+/-- Pointwise formula for `subsetOptProj` testing membership of coordinate `coord? a` in `Tset a`.
+-/
 private theorem subsetOptProj_apply {A X : Type*} [Fintype A] [Fintype X] [DecidableEq X]
     {m : ℕ} (coord? : A → Option X) (Tset : A → Finset (BitVec m))
     (ψ : QState (A × DB X m)) (a : A) (D : DB X m) :
@@ -6834,6 +6935,8 @@ private theorem subsetOptProj_apply {A X : Type*} [Fintype A] [Fintype X] [Decid
       | none => 0
       | some x => if inSubsetOpt (Tset a) (D x) then ψ (a, D) else 0 := rfl
 
+/-- Commutator norm between `decompAtDBOpt` and `subsetOptProj` is bounded in terms of the maximum
+density `p` of `Tset`. -/
 private theorem norm_comm_decompAtDBOpt_subsetOptProj_le {A X : Type*} [Fintype A] [Fintype X]
     [DecidableEq X] {m : ℕ} (coord? : A → Option X) (Tset : A → Finset (BitVec m))
     {p : ℝ} (hp_nn : 0 ≤ p) (hp : ∀ a : A, ((Tset a).card : ℝ) / (2 ^ m : ℝ) ≤ p)
@@ -6993,11 +7096,13 @@ noncomputable def decompOptList {A X : Type*} [Fintype A] [Fintype X] [Decidable
   | [] => LinearMap.id
   | c :: cs => (decompAtDBOpt m c).comp (decompOptList m cs)
 
+/-- `decompOptList` is unitary for any list of optional coordinates. -/
 private theorem decompOptList_isUnitary {A X : Type*} [Fintype A] [Fintype X] [DecidableEq X]
     (m : ℕ) : ∀ cs : List (A → Option X), IsUnitary (decompOptList m cs)
   | [] => IsUnitary.id
   | c :: cs => (decompAtDBOpt_isUnitary m c).comp (decompOptList_isUnitary m cs)
 
+/-- `decompOptList` is an involution when consecutive coordinate decompressions commute. -/
 private theorem decompOptList_apply_self {A X : Type*} [Fintype A] [Fintype X] [DecidableEq X]
     (m : ℕ) (cs : List (A → Option X))
     (hcomm : ∀ c₁ ∈ cs, ∀ c₂ ∈ cs, ∀ φ,
@@ -7020,6 +7125,7 @@ private theorem decompOptList_apply_self {A X : Type*} [Fintype A] [Fintype X] [
       decompAtDBOpt_apply_self]
     exact ih (fun c₁ h₁ c₂ h₂ => hcomm c₁ (List.mem_cons_of_mem _ h₁) c₂ (List.mem_cons_of_mem _ h₂)) ψ
 
+/-- Each coordinate in `decompOptList` adds at most `√(2 * δ) * ‖ψ‖` to `‖dbHasBadProj Bad ·‖`. -/
 private theorem norm_dbHasBadProj_decompOptList_le {A X : Type*} [Fintype A] [Fintype X]
     [DecidableEq X] {m : ℕ} (Bad : X → BitVec m → Prop) [DecidableRel Bad]
     {δ : ℝ} (hδ_nn : 0 ≤ δ)
@@ -7149,6 +7255,7 @@ def mixedOracleStep2 (xStar : T.Msg × T.PkHash)
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Routing operator lifting the `.H_FO` register swap onto `ISt` is unitary. -/
 private theorem routeFo_isUnitary (xStar : T.Msg × T.PkHash) :
     IsUnitary (liftAdvOp (m := m)
       (routeTargetMixed (dom := xiphosQDom T) (outBits := fun _ => m) (W := W)
@@ -7159,6 +7266,7 @@ private theorem routeFo_isUnitary (xStar : T.Msg × T.PkHash) :
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `mixedOracleStep2` is unitary when `foOp` and `hssOp` are unitary. -/
 private theorem mixedOracleStep2_isUnitary (xStar : T.Msg × T.PkHash)
     (H_rest : OtherTables XiphosOracleId (xiphosQDom T) (fun _ => m) .H_FO)
     {foOp hssOp : IOp (T := T) (m := m) (qD := qD) (W := W)}
@@ -7187,6 +7295,7 @@ def mixedBlockOpAux2 (pv : PublicView T M) (xStar : T.Msg × T.PkHash)
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `mixedBlockOpAux2` is unitary when `foOp` and `hssOp` are unitary. -/
 private theorem mixedBlockOpAux2_isUnitary (pv : PublicView T M) (xStar : T.Msg × T.PkHash)
     (H_rest : OtherTables XiphosOracleId (xiphosQDom T) (fun _ => m) .H_FO)
     {foOp hssOp : IOp (T := T) (m := m) (qD := qD) (W := W)}
@@ -7232,7 +7341,7 @@ theorem mixedStateAtAux2_norm (pv : PublicView T M) (xStar : T.Msg × T.PkHash)
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- **Exact telescoping bound for `mixedStateAtAux2`**: swaps `hssOp` and `recOp` simultaneously
+/-- Exact telescoping bound for `mixedStateAtAux2`: swaps `hssOp` and `recOp` simultaneously
 (keeping `foOp` fixed), bounding the final state distance by the sum of per-step operator
 differences on the intermediate states of the first execution. -/
 private theorem mixedStateAtAux2_diff_norm_le (pv : PublicView T M) (xStar : T.Msg × T.PkHash)
@@ -7356,7 +7465,7 @@ private theorem mixedStateAtAux2_diff_norm_le (pv : PublicView T M) (xStar : T.M
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- **Exact factor-1 guarded-oracle bound on `MixedLiveBasis`:** if `rec₁` and `rec₂` record the
+/-- Exact factor-1 guarded-oracle bound on `MixedLiveBasis`: if `rec₁` and `rec₂` record the
 same query `q` and agree whenever `¬ Bad q`, and `rec₂` is unitary, then the difference in final
 output probability is at most `‖hitProj Bad ψ₂‖ ^ 2`. -/
 private theorem abs_measProb_mixed_sub_guarded_le_hitProb (pv : PublicView T M)
@@ -8142,6 +8251,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `tableOfOpt (some xStar) rStar D` equals `progTableOfDB xStar rStar D`. -/
 private theorem tableOfOpt_some (xStar : T.Msg × T.PkHash) (rStar : BitVec m)
     (D : DB (T.Msg × T.PkHash) m) :
     tableOfOpt (some xStar) rStar D = progTableOfDB xStar rStar D := by
@@ -8170,6 +8280,7 @@ noncomputable def decompPubOp (cfg : HonestQromConfig T M m) (pubKeys : Fin M �
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `decompPubOp` is unitary. -/
 private theorem decompPubOp_isUnitary (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash)) :
     IsUnitary (decompPubOp (T := T) (qD := qD) (W := W) cfg pubKeys hPk skipStar?) :=
@@ -8187,6 +8298,7 @@ def stdHssXorOp (ssFn : LiveFoTbl T m → LiveSsTbl T m)
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `stdHssXorOp` is unitary. -/
 private theorem stdHssXorOp_isUnitary (ssFn : LiveFoTbl T m → LiveSsTbl T m)
     (skipStar? : Option (T.Msg × T.PkHash)) (rStar : BitVec m) :
     IsUnitary (stdHssXorOp (T := T) (qD := qD) (W := W) ssFn skipStar? rStar) :=
@@ -8205,6 +8317,7 @@ noncomputable def implCompHssStep (cfg : HonestQromConfig T M m) (pubKeys : Fin 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `implCompHssStep` is unitary. -/
 private theorem implCompHssStep_isUnitary (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash)) (rStar : BitVec m)
     (ssFn : LiveFoTbl T m → LiveSsTbl T m) :
@@ -8216,6 +8329,7 @@ private theorem implCompHssStep_isUnitary (cfg : HonestQromConfig T M m) (pubKey
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `implCompHssStep` commutes with projectors depending only on the classical decap record. -/
 private theorem implCompHssStep_rec_comm (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash)) (rStar : BitVec m)
     (ssFn : LiveFoTbl T m → LiveSsTbl T m)
@@ -8269,6 +8383,8 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Msg] [Fintype T.PkHash]
   [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Under `pkHashNoColl`, the coordinate maps in `pubCoordList` are pairwise distinct wherever both
+are `some`. -/
 private theorem pubCoordList_disjoint (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (hPk : T.Pk → BitVec m) (hnc : pkHashNoColl cfg smp hPk)
     (skipStar? : Option (T.Msg × T.PkHash)) :
@@ -8559,7 +8675,8 @@ private def decapCoordOpt (cfg : HonestQromConfig T M m) (smp : HonestSample T m
       cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg j).2))
     if foKey = smp.challengeFoKey cfg hPk then none else some foKey
 
-/-- Good randomness set for `decapCoordOpt` (density `≤ εSpread` under `PublishedKeySpreadBound`). -/
+/-- Good randomness set for `decapCoordOpt` (density `≤ εSpread` under
+`PublishedKeySpreadBound`). -/
 private def decapGoodSet (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (qStar : DecapQuery T) (hQ : T.Ct → BitVec m) (hKdf : LiveKdfTbl T m)
     (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
@@ -8660,6 +8777,7 @@ private noncomputable def implDecapRealOp (cfg : HonestQromConfig T M m) (smp : 
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implDecapRealOp` is unitary. -/
 private theorem implDecapRealOp_isUnitary (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (qStar : DecapQuery T) (ctStarDecap : DecapQuery T → U12Outcome T.Note)
     (hQ : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hKdf : LiveKdfTbl T m)
@@ -8703,7 +8821,8 @@ private theorem dbEmptyAt_implDecapRealOp (cfg : HonestQromConfig T M m) (smp : 
 
 omit [Fintype T.Seed] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- Real-vs-diag decap norm bound: `‖implDecapRealOp ψ - implRecUnitary decapRespDiag ψ‖ ≤ 2√(2ε) ‖ψ‖`. -/
+/-- Real-vs-diag decap norm bound:
+`‖implDecapRealOp ψ - implRecUnitary decapRespDiag ψ‖ ≤ 2√(2ε) ‖ψ‖`. -/
 private theorem norm_implDecapRealOp_sub_diag_le (cfg : HonestQromConfig T M m)
     (smp : HonestSample T m) (qStar : DecapQuery T) (ctStarDecap : DecapQuery T → U12Outcome T.Note)
     (hQ : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hKdf : LiveKdfTbl T m)
@@ -9129,7 +9248,7 @@ private theorem norm_implDecapDiag_sub_rec_le (cfg : HonestQromConfig T M m)
 
 end ConcreteMixed
 
-/-! ### `DB`-native compressed-`H_FO` `.H_ss` step and Milestone 3a closing hops (`G1e' = G1f_real → G1f_diag → G1g_recorded`) -/
+/-! ### `DB`-native compressed `.H_ss` step and closing hops (`G1e'` to `G1g_recorded`) -/
 
 section ConcreteMixedOpt
 
@@ -9223,6 +9342,7 @@ def stdHssXorOpOpt (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m) :
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `stdHssXorOpOpt` is unitary. -/
 private theorem stdHssXorOpOpt_isUnitary (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m) :
     IsUnitary (stdHssXorOpOpt (T := T) (qD := qD) (W := W) ssFn) :=
   involUnitary_isUnitary_ihq fun ⟨_, _, ⟨⟨_, _⟩, _⟩, _⟩ => by
@@ -9250,6 +9370,7 @@ theorem implCompHssStepOpt_isUnitary (cfg : HonestQromConfig T M m) (pubKeys : F
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `implCompHssStepOpt` commutes with projectors on the classical decap record. -/
 private theorem implCompHssStepOpt_rec_comm (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
     (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
@@ -9302,6 +9423,7 @@ private theorem implCompHssStepOpt_rec_comm (cfg : HonestQromConfig T M m) (pubK
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `decompPubOp` with `some xStar` preserves states vanishing when `D xStar ≠ none`. -/
 private theorem dbEmptyAt_decompPubOp (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (xStar : T.Msg × T.PkHash)
     {ψ : ISt (T := T) (m := m) (qD := qD) (W := W)} (hψ : dbEmptyAt xStar ψ) :
@@ -9336,6 +9458,7 @@ private theorem dbEmptyAt_decompPubOp (cfg : HonestQromConfig T M m) (pubKeys : 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `implCompHssStepOpt` with `some xStar` preserves states vanishing when `D xStar ≠ none`. -/
 private theorem dbEmptyAt_implCompHssStepOpt (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (xStar : T.Msg × T.PkHash)
     (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
@@ -9347,7 +9470,8 @@ private theorem dbEmptyAt_implCompHssStepOpt (cfg : HonestQromConfig T M m) (pub
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
-/-- Exact intertwining of `implCompHssStepOpt` with `stdHssXorOpOpt` under `decompExceptLift m xStar`. -/
+/-- Exact intertwining of `implCompHssStepOpt` with `stdHssXorOpOpt` under
+`decompExceptLift m xStar`. -/
 private theorem decompExceptLift_implCompHssStepOpt (cfg : HonestQromConfig T M m)
     (smp : HonestSample T m) (hPk : T.Pk → BitVec m) (hnc : pkHashNoColl cfg smp hPk)
     (xStar : T.Msg × T.PkHash) (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
@@ -9501,6 +9625,8 @@ private theorem decompExceptLift_implCompHssStepOpt (cfg : HonestQromConfig T M 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Applying `implCompHssStepOpt` increases `‖dbHasBadProj Bad ·‖` by at most the bad-entry error
+across the `M` published coordinates. -/
 private theorem norm_dbHasBadProj_implCompHssStepOpt_le (cfg : HonestQromConfig T M m)
     (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
     (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
@@ -9756,7 +9882,7 @@ private theorem decompExceptLift_implDecapRealOp (cfg : HonestQromConfig T M m)
   exact (hdeq (fun a x => by dsimp only [sk1]; cases c a with | none => exact Iff.rfl | some y => simp only [Finset.mem_insert])
     (decompAtDBOpt m c χ)).trans (decompAllExceptFinset_comp_decompAtDBOpt m sk0 c hnot χ).symm
 
-/-- Other 5 oracle tables (`H_div, H_ct, H_fb, H_pk, H_KDF`) dropping `H_FO` (and ignoring `H_ss`). -/
+/-- Other 5 oracle tables (`H_div, H_ct, H_fb, H_pk, H_KDF`) dropping `H_FO` (ignoring `H_ss`). -/
 def implOtherTables (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m) :
     OtherTables XiphosOracleId (xiphosQDom T) (fun _ => m) .H_FO :=
@@ -9799,7 +9925,8 @@ private noncomputable def implCompDiagState (cfg : HonestQromConfig T M m)
     (implRecUnitary A pv (decapRespDiag cfg smp qStar ctStarD hQ hPk (smp.programHKdf cfg)))
     (mixedInitState (A.toInteractiveQAlg pv) .H_FO xStar) qD (le_refl qD)
 
-/-- Final state of compressed Game 1g_recorded (secret-free `ssFnRecOpt` + `implicitHqRecordedOracle`). -/
+/-- Final state of compressed Game 1g_recorded (secret-free `ssFnRecOpt` and
+`implicitHqRecordedOracle`). -/
 private noncomputable def implCompRecState (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) (smp : HonestSample T m)
     (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m) :
@@ -9858,7 +9985,8 @@ private noncomputable def probImplCompRecorded (cfg : HonestQromConfig T M m)
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- Fiber equivalence helper: running `mixedStateAtAux2` with `(stdOProg, stdHssXorOpOpt, implRecUnitary)`
+/-- Fiber equivalence helper: running `mixedStateAtAux2` with
+`(stdOProg, stdHssXorOpOpt, implRecUnitary)`
 matches the uniform average of `interactiveProb` over all `hFO : LiveFoTbl T m`. -/
 private theorem mixed2_std_equiv_uniform (A : InteractiveXiphosQAdv T M m qD W)
     (pv : PublicView T M) (xStar : T.Msg × T.PkHash) (rStar : BitVec m)
@@ -11399,7 +11527,7 @@ end ConcreteMixedOpt
 
 end Milestone3a
 
-/-! ## Milestone 3b: Secret-free two-oracle `O2H`, `H_KDF` decoupling, and same-`epk` integrity -/
+/-! ## Two-oracle O2H, `H_KDF` decoupling, and same-`epk` integrity -/
 
 section Milestone3b
 
@@ -11414,7 +11542,8 @@ variable [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand]
   [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
 
-/-- Diagonal projector onto states satisfying a predicate `P` on the classical decap record `rec`. -/
+/-- Diagonal projector onto states satisfying a predicate `P` on the classical decap record
+`rec`. -/
 def recPredOp (P : (Fin qD → Option (DecapQuery T × U12Outcome T.Note)) → Prop)
     [DecidablePred P] : IOp (T := T) (m := m) (qD := qD) (W := W) where
   toFun ψ := WithLp.toLp 2 fun t => if P t.2.2.1.2 then ψ t else 0
@@ -11428,6 +11557,7 @@ def recHitProj (Bad : DecapQuery T → Prop) [DecidablePred Bad] :
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `recPredOp P` is an orthogonal projector. -/
 private theorem recPredOp_isProj (P : (Fin qD → Option (DecapQuery T × U12Outcome T.Note)) → Prop)
     [DecidablePred P] : IsProj (recPredOp (T := T) (m := m) (qD := qD) (W := W) P) := by
   refine ⟨?_, ?_⟩
@@ -11445,6 +11575,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Msg] [DecidableEq T.PkHash]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `recHitProj Bad` commutes with `recPredOp P`. -/
 private theorem recHitProj_comm_recPredOp (Bad : DecapQuery T → Prop) [DecidablePred Bad]
     (P : (Fin qD → Option (DecapQuery T × U12Outcome T.Note)) → Prop) [DecidablePred P]
     (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
@@ -11456,6 +11587,7 @@ private theorem recHitProj_comm_recPredOp (Bad : DecapQuery T → Prop) [Decidab
 omit [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand]
   [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg] [DecidableEq T.PkHash]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implCompOutProj` commutes with `recPredOp P`. -/
 private theorem implCompOutProj_comm_recPredOp (A : InteractiveXiphosQAdv T M m qD W)
     (pv : PublicView T M)
     (P : (Fin qD → Option (DecapQuery T × U12Outcome T.Note)) → Prop) [DecidablePred P]
@@ -11475,7 +11607,7 @@ private theorem implCompOutProj_comm_recPredOp (A : InteractiveXiphosQAdv T M m 
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- **Generalized factor-1 guarded-oracle bound on `MixedLiveBasis`**: works for any projector
+/-- Generalized factor-1 guarded-oracle bound on `MixedLiveBasis`: works for any projector
 `M_out` commuting with `recPredOp` (in particular both `implCompOutProj` and `recHitProj`). -/
 private theorem abs_measProb_mixed_sub_guarded_le_hitProb_gen
     (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
@@ -11723,6 +11855,7 @@ private theorem abs_measProb_mixed_sub_guarded_le_hitProb_gen
 def matchingPosAux (sch : List XiphosOracleId) (p : XiphosOracleId → Bool) : List ℕ :=
   (List.range sch.length).filter fun n => if h : n < sch.length then p sch[n] else false
 
+/-- Length of `matchingPosAux sch p` equals `sch.countP p`. -/
 private theorem matchingPosAux_length (sch : List XiphosOracleId) (p : XiphosOracleId → Bool) :
     (matchingPosAux sch p).length = sch.countP p := by
   unfold matchingPosAux
@@ -11834,7 +11967,7 @@ theorem mixedStateBeforePos_norm (A : InteractiveXiphosQAdv T M m qD W)
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- **Unified O2H telescoping bound on `MixedLiveBasis`**: given two oracle executions sharing
+/-- Unified O2H telescoping bound on `MixedLiveBasis`: given two oracle executions sharing
 `recOp` and `init` whose step operators agree outside projector `Q_step` at every position matching
 `p`, the final state distance is at most `2 * ∑ pos ∈ schedMatchingPos, ‖Q_step (ψ₂_pos)‖`. -/
 private theorem mixedStateAtAux2_o2h_norm_le (A : InteractiveXiphosQAdv T M m qD W)
@@ -12024,7 +12157,7 @@ private def kdfSsQueryProj (ss : T.SharedSecret) :
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- **Hidden-`ss` `.H_KDF` fiber bound directly on `MixedLiveBasis`**: works for any family of
+/-- Hidden-`ss` `.H_KDF` fiber bound directly on `MixedLiveBasis`: works for any family of
 projectors `P ss`, yielding `≤ 2 * q_KDF / √|T.SharedSecret|` when only `.H_KDF` at `t.2.2 = ss`
 differs between `G ss` and `H`. -/
 private theorem mixed_kdf_hidden_fiber_le (A : InteractiveXiphosQAdv T M m qD W)
@@ -12163,7 +12296,7 @@ def foSsMsgProj (mStar : T.Msg) (j : XiphosOracleId) :
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [Fintype T.Msg] [Fintype T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- **Ancilla-independence of unprogrammed `compO m` on `MixedLiveBasis`**: replacing the dummy
+/-- Ancilla-independence of unprogrammed `compO m` on `MixedLiveBasis`: replacing the dummy
 routing anchor `xStar` with any `a0 : T.Msg × T.PkHash` conjugates every state along the single-slot
 ancilla replacement `xStar ↦ a0`, preserving `measProb` of every `a`-independent projector. -/
 private theorem mixedStateAtAux2_compO_swap_ancilla (A : InteractiveXiphosQAdv T M m qD W)
@@ -12485,6 +12618,7 @@ private def foSsMsgOrAncProj (anc : T.Msg × T.PkHash) (j : XiphosOracleId) :
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implCompHssStepOpt` commutes with `recPredOp P`. -/
 private theorem implCompHssStepOpt_recPred_comm (cfg : HonestQromConfig T M m)
     (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
     (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
@@ -12498,6 +12632,8 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
   [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [Fintype T.Msg] [Fintype T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `decompAtDBOpt` preserves agreement between two states on distinct ancilla slots when `c`
+ignores the ancilla. -/
 private theorem decompAtDBOpt_anc_eq (c : ImplPref T m qD W → Option (T.Msg × T.PkHash))
     (hc : ∀ a₁ a₂ b z, c (a₁, b, z) = c (a₂, b, z))
     (anc₁ anc₂ : T.Msg × T.PkHash) (ψ₁ ψ₂ : ISt (T := T) (m := m) (qD := qD) (W := W))
@@ -12516,6 +12652,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
   [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [Fintype T.Msg] [Fintype T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `decompAtDBOpt` preserves support restricted to a fixed ancilla slot `anc`. -/
 private theorem decompAtDBOpt_anc_sup (c : ImplPref T m qD W → Option (T.Msg × T.PkHash))
     (anc : T.Msg × T.PkHash) (ψ : ISt (T := T) (m := m) (qD := qD) (W := W))
     (hsup : ∀ a b z D, a ≠ anc → ψ (a, b, z, D) = 0)
@@ -12530,6 +12667,7 @@ private theorem decompAtDBOpt_anc_sup (c : ImplPref T m qD W → Option (T.Msg �
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `decompPubOp` preserves agreement between two states across distinct ancilla slots. -/
 private theorem decompPubOp_anc_eq (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
     (anc₁ anc₂ : T.Msg × T.PkHash) (ψ₁ ψ₂ : ISt (T := T) (m := m) (qD := qD) (W := W))
@@ -12551,6 +12689,7 @@ private theorem decompPubOp_anc_eq (cfg : HonestQromConfig T M m) (pubKeys : Fin
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `decompPubOp` preserves support restricted to a fixed ancilla slot. -/
 private theorem decompPubOp_anc_sup (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
     (anc : T.Msg × T.PkHash) (ψ : ISt (T := T) (m := m) (qD := qD) (W := W))
@@ -12571,6 +12710,7 @@ private theorem decompPubOp_anc_sup (cfg : HonestQromConfig T M m) (pubKeys : Fi
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implCompHssStepOpt` preserves agreement between two states across distinct ancilla slots. -/
 private theorem implCompHssStepOpt_anc_eq (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
     (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
@@ -12584,6 +12724,7 @@ private theorem implCompHssStepOpt_anc_eq (cfg : HonestQromConfig T M m) (pubKey
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implCompHssStepOpt` preserves support restricted to a fixed ancilla slot. -/
 private theorem implCompHssStepOpt_anc_sup (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
     (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
@@ -12598,6 +12739,7 @@ private theorem implCompHssStepOpt_anc_sup (cfg : HonestQromConfig T M m) (pubKe
 omit [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand]
   [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg] [DecidableEq T.PkHash]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implRecUnitary` preserves agreement between two states across distinct ancilla slots. -/
 private theorem implRecUnitary_anc_eq (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
     (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) (r : Fin qD)
     (anc₁ anc₂ : T.Msg × T.PkHash) (ψ₁ ψ₂ : ISt (T := T) (m := m) (qD := qD) (W := W))
@@ -12609,6 +12751,7 @@ private theorem implRecUnitary_anc_eq (A : InteractiveXiphosQAdv T M m qD W) (pv
 omit [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand]
   [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg] [DecidableEq T.PkHash]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implRecUnitary` preserves support restricted to a fixed ancilla slot. -/
 private theorem implRecUnitary_anc_sup (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
     (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) (r : Fin qD)
     (anc : T.Msg × T.PkHash) (ψ : ISt (T := T) (m := m) (qD := qD) (W := W))
@@ -12726,6 +12869,8 @@ noncomputable def measureFoSsMsgPMF (j : XiphosOracleId)
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Unfolds the real mass of `measureFoSsMsgPMF` as the squared norm of the matching message
+projection. -/
 private theorem measureFoSsMsgPMF_eq_toReal (j : XiphosOracleId)
     (φ : ISt (T := T) (m := m) (qD := qD) (W := W)) (hφ : ‖φ‖ = 1) (mStar : T.Msg) :
     ((measureFoSsMsgPMF j φ hφ).map (fun m' => decide (mStar = m')) true).toReal =
@@ -12755,7 +12900,7 @@ theorem schedMatchingPos_foSs_length (A : InteractiveXiphosQAdv T M m qD W)
     rw [List.countP_cons, List.count_cons, List.count_cons]
     cases j <;> simp [isFoOrSs] at ih ⊢ <;> omega
 
-/-- **Explicit secret-free, `mStar`-free, `rStar`-free, `msgEnum`-free `MKeyOwCpaAdversary`**
+/-- Explicit secret-free, `mStar`-free, `rStar`-free, `msgEnum`-free `MKeyOwCpaAdversary`
 measuring a uniformly random `.H_FO` or `.H_ss` query in compressed Game 2b. -/
 noncomputable def implOwCpaAdversary {Sample CtU CtTag : Type}
     (cfg : HonestQromConfig T M m)
@@ -12790,8 +12935,8 @@ noncomputable def implOwCpaAdversary {Sample CtU CtTag : Type}
                 norm_mixedInitState_ihq]
             measureFoSsMsgPMF j φ hφ }
 
-/-- Raw `M`-key OW-CPA sampling distribution (8 auxiliary tables, no `hFO` table since `D_FO` is
-compressed). -/
+/-- Raw `M`-key OW-CPA sampling distribution (7 auxiliary tables via `implBind7Tables`, no `hFO`
+table since `D_FO` is compressed). -/
 private noncomputable def implOwDist {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     (cfg : HonestQromConfig T M m)
     (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
@@ -12841,7 +12986,8 @@ private theorem mixedStateAtAux2_congr_Hss (A : InteractiveXiphosQAdv T M m qD W
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- Skipping `xStar` in `decompPubOp` agrees with `none` on states vanishing when `(reg .H_ss).1.1 = xStar.1`. -/
+/-- Skipping `xStar` in `decompPubOp` agrees with `none` on states vanishing when
+`(reg .H_ss).1.1 = xStar.1`. -/
 private theorem decompPubOp_some_eq_none_of_ss_zero (cfg : HonestQromConfig T M m)
     (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m) (xStar : T.Msg × T.PkHash)
     (ψ : ISt (T := T) (m := m) (qD := qD) (W := W))
@@ -12922,6 +13068,8 @@ private theorem decompPubOp_preserves_ss_zero (cfg : HonestQromConfig T M m)
           by rw [ih (a, b', z, Function.update D x d') ht', mul_zero]
   exact fun t ht => hgo (List.finRange M) t ht
 
+/-- Restricting a uniform function `α → β` along an injection `idx : ι → α` yields a uniform
+function `ι → β`. -/
 private theorem uniform_map_restrict_equiv_ihq {ι α β : Type*} [Fintype ι] [Fintype α] [Fintype β]
     [DecidableEq ι] [DecidableEq α] [DecidableEq β] [Nonempty β]
     {idx : ι → α} (hidx : Function.Injective idx) :
@@ -12952,10 +13100,10 @@ private theorem uniform_map_restrict_equiv_ihq {ι α β : Type*} [Fintype ι] [
             ENNReal.mul_inv_cancel hne0 hnetop, one_mul]
     _ = (uniform (ι → β)) h := (uniform_apply h).symm
 
-/-- **Hop G1g_recorded → G2b (two-oracle O2H + `jensen_sqrt_pmf_le`):**
-unprograms `progCompO`, `challengeFoKey`, and `challengeSsKey` simultaneously with zero
-`D xStar = none` invariant and zero `msgEnum`, reducing to `implOwCpaAdversary` when
-`0 < A.qRO .H_FO + A.qRO .H_ss` (and exact `0` otherwise). -/
+/-- Hop G1g_recorded to G2b: unprograms `progCompO`, `challengeFoKey`, and `challengeSsKey` via
+two-oracle O2H and `jensen_sqrt_pmf_le`, reducing to `implOwCpaAdversary` when
+`0 < A.qRO .H_FO + A.qRO .H_ss` and giving exact `0` otherwise, with no `D xStar = none` invariant
+or `msgEnum`. -/
 private theorem impl_compRecorded_to_game2b_ow_le {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Sample]
     (cfg : HonestQromConfig T M m)
@@ -13834,6 +13982,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `compO` commutes with `recPredOp P`. -/
 private theorem compO_recPred_comm
     (P : (Fin qD → Option (DecapQuery T × U12Outcome T.Note)) → Prop) [DecidablePred P]
     (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
@@ -13859,6 +14008,7 @@ def pkHashNoCollPub (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
   Function.Injective fun j : Fin M =>
     cfg.codec.toPkHashEquiv (hPk (pubKeys j))
 
+/-- Decidability of `pkHashNoCollPub` via `T.decEqPkHash`. -/
 instance instDecidablePkHashNoCollPub (cfg : HonestQromConfig T M m)
     (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m) :
     Decidable (pkHashNoCollPub cfg pubKeys hPk) :=
@@ -13870,6 +14020,8 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `pkHashNoColl cfg smp hPk` is equivalent to `pkHashNoCollPub` on `smp`'s published public keys.
+-/
 private theorem pkHashNoColl_iff_pub (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (hPk : T.Pk → BitVec m) :
     pkHashNoColl cfg smp hPk ↔ pkHashNoCollPub cfg (fun j => (smp.pubKeys cfg j).2) hPk :=
@@ -13878,6 +14030,7 @@ private theorem pkHashNoColl_iff_pub (cfg : HonestQromConfig T M m) (smp : Hones
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `recHitProj Bad` is an orthogonal projector. -/
 private theorem recHitProj_isProj (Bad : DecapQuery T → Prop) [DecidablePred Bad] :
     IsProj (recHitProj (T := T) (m := m) (qD := qD) (W := W) Bad) :=
   recPredOp_isProj (fun rc => ∃ r : Fin qD, ∃ p, rc r = some p ∧ Bad p.1)
@@ -13894,6 +14047,7 @@ theorem implCompOutProj_isProj (A : InteractiveXiphosQAdv T M m qD W)
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand]
   [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Union bound on `recHitProj`: `measProb (B₁ ∨ B₂) ≤ measProb B₁ + measProb B₂`. -/
 private theorem recHitProj_or_le (B₁ B₂ : DecapQuery T → Prop) [DecidablePred B₁] [DecidablePred B₂]
     (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
     measProb (recHitProj (fun q => B₁ q ∨ B₂ q)) ψ ≤
@@ -13917,6 +14071,8 @@ private theorem recHitProj_or_le (B₁ B₂ : DecapQuery T → Prop) [DecidableP
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Uniform-`ss*` average probability that any recorded non-challenge query collides with `ss*` via
+`hQ`. -/
 private theorem recHitProj_avg_ss_le (qStar : DecapQuery T) (hQ : T.Ct → BitVec m)
     (χ : ISt (T := T) (m := m) (qD := qD) (W := W)) (hχ : ‖χ‖ = 1) :
     (∑ ssB : BitVec m,
@@ -13974,6 +14130,8 @@ private theorem recHitProj_avg_ss_le (qStar : DecapQuery T) (hQ : T.Ct → BitVe
 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.CtHash] in
+/-- Average probability over a fresh random `H_KDF` key that a recorded query produces an accepting
+AEAD ciphertext is bounded by `εFresh`. -/
 private theorem recHitProj_avg_hOn_le (cfg : HonestQromConfig T M m) (qStar : DecapQuery T)
     {εFresh : ℝ} (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh)
     (hε_nn : 0 ≤ εFresh) (χ : ISt (T := T) (m := m) (qD := qD) (W := W)) (hχ : ‖χ‖ = 1) :
@@ -14841,6 +14999,8 @@ noncomputable def measureRecForgeriesPMF (qStar : DecapQuery T)
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand]
   [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Unfolds the win probability of `measureRecForgeriesPMF` into the corresponding `recHitProj`
+mass. -/
 private theorem measureRecForgeriesPMF_win_toReal (cfg : HonestQromConfig T M m)
     (qStar : DecapQuery T) (kStar : T.AeadKey)
     (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) (hψ : ‖ψ‖ = 1) :
@@ -15082,8 +15242,8 @@ private theorem impl_game2d_to_game3_dist_eq {β : Type} (cfg : HonestQromConfig
       hreorder_tbl (winBody s rhoOf mStar rBits kBits)
 
 omit [Fintype T.FoRand] in
-/-- **Hop G2d_clean → G3:** guards same-`epk` challenge forgeries, eliminating `kStar` completely
-and reducing directly to `aeadIntCtxtAdvantage` of `implIntCtxtAdversary` (zero `LiveHop12Witness`). -/
+/-- **Hop G2d_clean → G3:** guards same-`epk` challenge forgeries, dropping `kStar` completely
+and reducing directly to `aeadIntCtxtAdvantage` of `implIntCtxtAdversary`. -/
 private theorem impl_game2d_to_game3_intCtxt_le (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) :
     |probImplG2dClean cfg A b - probImplG3 cfg A b| ≤
@@ -15402,7 +15562,7 @@ private theorem impl_game2d_to_game3_intCtxt_le (cfg : HonestQromConfig T M m)
     exact congrArg (· true) (hlhs.trans (hd.trans hrhs))
   exact hle.trans_eq heq_hit
 
-/-! ## Section 4: Milestone 4 — MLWR, AEAD IND-CPA, and Public Capstone -/
+/-! ## MLWR reduction, AEAD IND-CPA, and public capstones -/
 
 section Milestone4
 
@@ -15847,7 +16007,7 @@ theorem impl_hop34_mlwr_prob_le (cfg : HonestQromConfig T M m)
   linarith [abs_sub_le (probImplG3Mlwr cfg pke genMat encodePk encodeCt A b)
     (μMid' true).toReal (probImplG4Mlwr cfg A encodePk encodeCt b)]
 
-/-- **Explicit Game 4 AEAD IND-CPA adversary (`implAeadIndCpaAdv`).** -/
+/-- Explicit Game 4 AEAD IND-CPA adversary (`implAeadIndCpaAdv`). -/
 noncomputable def implAeadIndCpaAdv (cfg : HonestQromConfig T M m)
     (encodePk : T.Seed → Sample → T.Pk) (encodeCt : CtU × CtTag → T.Ct)
     (A : InteractiveXiphosQAdv T M m qD W) :
@@ -15917,8 +16077,8 @@ theorem impl_game4_aead_indCpa_prob_eq (cfg : HonestQromConfig T M m)
   · simp only [implBind7Tables, PMF.bind_bind, PMF.pure_bind]; rfl
   · exact (bind_implBind7Tables_comm cfg (uniform T.AeadKey) _).symm
 
-/-- Explicit per-bit error term for `honest_implicit_hq_ind_cca2_u12_prob_le` (zero
-`LiveHop12Witness`, zero `hMatchCap`, zero `εTable13`, zero `εTable32`, zero `hMsgComplete`). -/
+/-- Explicit per-bit error term for `honest_implicit_hq_ind_cca2_u12_prob_le`, universal over
+`A`. -/
 noncomputable def implicitHqPerBitBound (cfg : HonestQromConfig T M m)
     (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
       (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
@@ -15957,17 +16117,12 @@ noncomputable def implicitHqPerBitBound (cfg : HonestQromConfig T M m)
 
 omit [Fintype Matrix] [Nonempty Matrix] in
 /-- **Implicit-`H_q(ct)` Multi-Key Xiphos IND-CCA2 + Berik U-12 Capstone.**
-Universally over any `A : InteractiveXiphosQAdv T M m qD W`,
-bounds `|probHonestGame0 cfg A false - probHonestGame0 cfg A true|` by explicit per-bit terms
-plus `aeadIndCpaAdvantage` of `implAeadIndCpaAdv`, chaining `G0 → G1a → G1b → G1c → G1d → G1e →
-G1e' = G1f_real → G1f_diag → G1g_recorded → G2b → G2dClean → G3 = G3Gen → G3Mlwr → G4Mlwr` and
-Game 4 AEAD IND-CPA. Eliminates `liveSimOracleFull`, `hMsgComplete`, `hMatchCap`, `εTable13`,
-`εTable32`, and `LiveHop12Witness` completely.
-
-Named assumptions: `hspreadUnpub` (`SeedAvgUnpubSpreadBound cfg εSpreadUnpub`), `hspread`
-(`PublishedKeySpreadBound cfg admissiblePk εSpread`), `hbadKey` (`badPublishedKeyProb cfg
-admissiblePk ≤ εBadKey`), `hdfr` (key-averaged `PublishedKeyDfrBound cfg εDfr`), and `hfresh`
-(uniform upper bound `εFresh` on `aeadFreshAcceptProb`). -/
+Bounds `|probHonestGame0 cfg A false - probHonestGame0 cfg A true|` for any
+`A : InteractiveXiphosQAdv T M m qD W` by `implicitHqPerBitBound` (both bits) plus
+`aeadIndCpaAdvantage` of `implAeadIndCpaAdv`, using the `√(2 * εDfr)` compressed-`H_FO` hop.
+Named assumptions: `hspreadUnpub` (`SeedAvgUnpubSpreadBound`, on `s ∈ secretDist.support`),
+`hspread` (`PublishedKeySpreadBound`, on `s ∈ secretDist.support` and `admissiblePk`), `hbadKey`
+(`badPublishedKeyProb ≤ εBadKey`), key-averaged `hdfr` (`PublishedKeyDfrBound`), and `hfresh`. -/
 theorem honest_implicit_hq_ind_cca2_u12_prob_le
     (cfg : HonestQromConfig T M m)
     (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
@@ -16040,14 +16195,14 @@ theorem honest_implicit_hq_ind_cca2_u12_prob_le
       (probImplG4Mlwr cfg A br.encodePk br.encodeCt false)
       (probImplG4Mlwr cfg A br.encodePk br.encodeCt true)]
 
-/-! ### Linear-in-`δ` good-coins hybrid (`G1f_diag → G1g_recorded`)
+/-! ### Linear-in-`δ` good-coins hybrid (`G1f_diag` to `G1g_recorded`)
 
-Replaces the `√(2 * εDfr)` bad-entry norm bound in `impl_compDiag_to_compRecorded_prob_le` with a
-per-key polynomial-method interpolation via `poly_step_bound_of_bounded`. For each published key
-`j : Fin M`, scaling bad-entry probability by `t ∈ [0, 1 / εDfr]` conjugates the decompression
-involution into a degree-`1` polynomial matrix in both the primed (`s_t⁻¹ · ψ`) and co-primed
-(`s_t · ψ`) bases, giving degree `≤ 4 * (q_FO + q_ss)` for the acceptance probability and a total
-error of `48 * M * (q_FO + q_ss) ^ 2 * εDfr` across both sides of the exact `all-good` midpoint. -/
+Bounds the `G1f_diag` to `G1g_recorded` transition linearly in `εDfr` via
+`poly_step_bound_of_bounded`. For each published key `j : Fin M`, scaling bad-entry probability by
+`t ∈ [0, 1 / εDfr]` conjugates the decompression involution into a degree-`1` polynomial matrix in
+both the primed (`s_t⁻¹ · ψ`) and co-primed (`s_t · ψ`) bases, giving degree `≤ 4 * (q_FO + q_ss)`
+for the acceptance probability and error `48 * M * (q_FO + q_ss) ^ 2 * εDfr` across both sides of
+the exact all-good midpoint. -/
 
 section GoodCoinsHybrid
 
@@ -16055,16 +16210,20 @@ section GoodCoinsHybrid
 private def HasPolyDeg (d : ℕ) (f : ℝ → ℂ) : Prop :=
   ∃ p : Polynomial ℂ, p.natDegree ≤ d ∧ ∀ t : ℝ, f t = p.eval (t : ℂ)
 
+/-- The constant zero function has `HasPolyDeg d` for every `d`. -/
 private theorem HasPolyDeg.zero {d : ℕ} : HasPolyDeg d (fun _ => 0) :=
   ⟨0, by simp, fun _ => by simp⟩
 
+/-- Every constant function `ℝ → ℂ` has `HasPolyDeg d` for every `d`. -/
 private theorem HasPolyDeg.const (c : ℂ) {d : ℕ} : HasPolyDeg d (fun _ => c) :=
   ⟨Polynomial.C c, by simp, fun _ => by simp⟩
 
+/-- Weakens the degree bound in `HasPolyDeg d₁ f` to any `d₂ ≥ d₁`. -/
 private theorem HasPolyDeg.mono {d₁ d₂ : ℕ} {f : ℝ → ℂ} (h : HasPolyDeg d₁ f) (hle : d₁ ≤ d₂) :
     HasPolyDeg d₂ f :=
   let ⟨p, hp, hev⟩ := h; ⟨p, hp.trans hle, hev⟩
 
+/-- Every real affine function `t ↦ a * t + b` embedded in `ℂ` has `HasPolyDeg 1`. -/
 private theorem HasPolyDeg.ofReal_linear (a b : ℝ) :
     HasPolyDeg 1 (fun t => ((a * t + b : ℝ) : ℂ)) :=
   ⟨Polynomial.C (a : ℂ) * Polynomial.X + Polynomial.C (b : ℂ),
@@ -16072,6 +16231,7 @@ private theorem HasPolyDeg.ofReal_linear (a b : ℝ) :
       ((Polynomial.natDegree_C_mul_le _ _).trans (by simp)) (by simp)),
     fun t => by push_cast; simp⟩
 
+/-- Pointwise sum preserves `HasPolyDeg` with degree `max d₁ d₂`. -/
 private theorem HasPolyDeg.add {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
     (hf : HasPolyDeg d₁ f) (hg : HasPolyDeg d₂ g) :
     HasPolyDeg (max d₁ d₂) (fun t => f t + g t) :=
@@ -16079,6 +16239,7 @@ private theorem HasPolyDeg.add {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
   ⟨pf + pg, (Polynomial.natDegree_add_le _ _).trans (max_le_max hpf hpg),
     fun t => by simp [hevf t, hevg t]⟩
 
+/-- Pointwise difference preserves `HasPolyDeg` with degree `max d₁ d₂`. -/
 private theorem HasPolyDeg.sub {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
     (hf : HasPolyDeg d₁ f) (hg : HasPolyDeg d₂ g) :
     HasPolyDeg (max d₁ d₂) (fun t => f t - g t) :=
@@ -16086,6 +16247,7 @@ private theorem HasPolyDeg.sub {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
   ⟨pf - pg, (Polynomial.natDegree_sub_le _ _).trans (max_le_max hpf hpg),
     fun t => by simp [hevf t, hevg t]⟩
 
+/-- Pointwise product preserves `HasPolyDeg` with degree `d₁ + d₂`. -/
 private theorem HasPolyDeg.mul {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
     (hf : HasPolyDeg d₁ f) (hg : HasPolyDeg d₂ g) :
     HasPolyDeg (d₁ + d₂) (fun t => f t * g t) :=
@@ -16093,10 +16255,12 @@ private theorem HasPolyDeg.mul {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
   ⟨pf * pg, Polynomial.natDegree_mul_le.trans (Nat.add_le_add hpf hpg),
     fun t => by simp [hevf t, hevg t]⟩
 
+/-- Left multiplication by a constant scalar preserves `HasPolyDeg d`. -/
 private theorem HasPolyDeg.const_mul {d : ℕ} (c : ℂ) {f : ℝ → ℂ} (hf : HasPolyDeg d f) :
     HasPolyDeg d (fun t => c * f t) :=
   by simpa only [zero_add] using (HasPolyDeg.const (d := 0) c).mul hf
 
+/-- Finite sums of functions with `HasPolyDeg d` have `HasPolyDeg d`. -/
 private theorem HasPolyDeg.sum {ι : Type*} (s : Finset ι) {d : ℕ} {f : ι → ℝ → ℂ}
     (hf : ∀ i ∈ s, HasPolyDeg d (f i)) :
     HasPolyDeg d (fun t => ∑ i ∈ s, f i t) := by
@@ -16110,6 +16274,7 @@ private theorem HasPolyDeg.sum {ι : Type*} (s : Finset ι) {d : ℕ} {f : ι �
     rw [max_self] at h3
     convert h3 using 1; ext t; exact Finset.sum_insert ha
 
+/-- Complex conjugation preserves `HasPolyDeg d`. -/
 private theorem HasPolyDeg.conj {d : ℕ} {f : ℝ → ℂ} (hf : HasPolyDeg d f) :
     HasPolyDeg d (fun t => star (f t)) :=
   let ⟨p, hp, hev⟩ := hf
@@ -16117,10 +16282,12 @@ private theorem HasPolyDeg.conj {d : ℕ} {f : ℝ → ℂ} (hf : HasPolyDeg d f
     change starRingEnd ℂ (f t) = (p.map (starRingEnd ℂ)).eval (t : ℂ)
     rw [hev t, ← Polynomial.eval_map_apply (starRingEnd ℂ) (t : ℂ), Complex.conj_ofReal]⟩
 
+/-- `HasPolyDeg d` is preserved under pointwise equality. -/
 private theorem HasPolyDeg.congr {d : ℕ} {f g : ℝ → ℂ} (h : HasPolyDeg d f)
     (heq : ∀ t, f t = g t) : HasPolyDeg d g :=
   let ⟨p, hp, hev⟩ := h; ⟨p, hp, fun t => (heq t).symm.trans (hev t)⟩
 
+/-- Expands a finite-dimensional state vector in the computational basis. -/
 private theorem qstate_expand {ι : Type*} [Fintype ι] (ψ : QState ι) :
     letI : DecidableEq ι := Classical.decEq ι
     ψ = ∑ s' : ι, ψ s' • QState.basis s' := by
@@ -16134,6 +16301,7 @@ private theorem qstate_expand {ι : Type*} [Fintype ι] (ψ : QState ι) :
   · intro s' _ hne; simp [QState.basis, hne.symm]
   · simp
 
+/-- Matrix-vector expansion of `U ψ` at coordinate `s`. -/
 private theorem linearMap_apply_eq_sum {ι : Type*} [Fintype ι]
     (U : QState ι →ₗ[ℂ] QState ι) (ψ : QState ι) (s : ι) :
     letI : DecidableEq ι := Classical.decEq ι
@@ -16146,6 +16314,7 @@ private theorem linearMap_apply_eq_sum {ι : Type*} [Fintype ι]
   refine Finset.sum_congr rfl fun s' _ => ?_
   rw [map_smul]; exact mul_comm _ _
 
+/-- Fixed linear maps preserve coordinatewise `HasPolyDeg d`. -/
 private theorem HasPolyDeg.linearMap {ι : Type*} [Fintype ι]
     (U : QState ι →ₗ[ℂ] QState ι) {d : ℕ} {ψ : ℝ → QState ι}
     (hψ : ∀ s, HasPolyDeg d (fun t => ψ t s)) (s : ι) :
@@ -16154,6 +16323,7 @@ private theorem HasPolyDeg.linearMap {ι : Type*} [Fintype ι]
   (HasPolyDeg.sum Finset.univ fun s' _ => (hψ s').const_mul (U (QState.basis s') s)).congr
     fun t => (linearMap_apply_eq_sum U (ψ t) s).symm
 
+/-- Fixed linear maps preserve coordinatewise continuity in `t`. -/
 private theorem continuous_linearMap_apply {ι : Type*} [Fintype ι]
     (U : QState ι →ₗ[ℂ] QState ι) {ψ : ℝ → QState ι}
     (hψ : ∀ s, Continuous fun t => ψ t s) (s : ι) :
@@ -16164,6 +16334,7 @@ private theorem continuous_linearMap_apply {ι : Type*} [Fintype ι]
   rw [heq]
   exact continuous_finsetSum _ fun s' _ => continuous_const.mul (hψ s')
 
+/-- The real part of a `HasPolyDeg d` function equals a real polynomial of degree at most `d`. -/
 private theorem HasPolyDeg.realPart_exists_poly {d : ℕ} {f : ℝ → ℂ} (hf : HasPolyDeg d f) :
     ∃ p : Polynomial ℝ, p.natDegree ≤ d ∧ ∀ t : ℝ, p.eval t = (f t).re := by
   rcases hf with ⟨q, hq, hev⟩
@@ -16197,6 +16368,7 @@ private noncomputable def decompMatParam (B : Finset (BitVec m)) (q : ℝ) :
     | some y₁, some y₂ => (if y₁ = y₂ then (1 : ℂ) else 0) - ((v y₁ * v y₂ : ℝ) : ℂ)
   else stdDecompMat m
 
+/-- `decompMatParam B q` is symmetric. -/
 private theorem decompMatParam_symm (B : Finset (BitVec m)) (q : ℝ)
     (d₁ d₂ : Option (BitVec m)) :
     decompMatParam B q d₁ d₂ = decompMatParam B q d₂ d₁ := by
@@ -16205,6 +16377,7 @@ private theorem decompMatParam_symm (B : Finset (BitVec m)) (q : ℝ)
   · cases d₁ <;> cases d₂ <;> simp [eq_comm, mul_comm]
   · exact stdDecompMat_symm m d₁ d₂
 
+/-- Every entry of `decompMatParam B q` is real (fixed by complex conjugation). -/
 private theorem star_decompMatParam (B : Finset (BitVec m)) (q : ℝ)
     (d₁ d₂ : Option (BitVec m)) :
     starRingEnd ℂ (decompMatParam B q d₁ d₂) = decompMatParam B q d₁ d₂ := by
@@ -16214,6 +16387,7 @@ private theorem star_decompMatParam (B : Finset (BitVec m)) (q : ℝ)
     · split_ifs <;> simp
   · exact star_stdDecompMat m d₁ d₂
 
+/-- For `q ∈ [0, 1]`, `decompMatParam B q` is involutive (squares to the identity). -/
 private theorem decompMatParam_mul_self (B : Finset (BitVec m)) {q : ℝ}
     (hq0 : 0 ≤ q) (hq1 : q ≤ 1) (d₁ d₂ : Option (BitVec m)) :
     ∑ d : Option (BitVec m), decompMatParam B q d₁ d * decompMatParam B q d d₂ =
@@ -16286,6 +16460,7 @@ private theorem decompMatParam_mul_self (B : Finset (BitVec m)) {q : ℝ}
       ring
   · simp_rw [ite_eq_right hBG]; exact stdDecompMat_mul_self m d₁ d₂
 
+/-- Setting `q = |B| / 2 ^ m` recovers `stdDecompMat m`. -/
 private theorem decompMatParam_eq_std_of_eq_div (B : Finset (BitVec m)) :
     decompMatParam B ((B.card : ℝ) / (2 ^ m : ℝ)) = stdDecompMat m := by
   unfold decompMatParam; dsimp only
@@ -16317,10 +16492,13 @@ private theorem decompMatParam_eq_std_of_eq_div (B : Finset (BitVec m)) :
       rw [div_mul_div_comm, one_mul, Real.mul_self_sqrt h2pos.le]
   · rfl
 
+/-- When `B = ∅`, `decompMatParam ∅ q = stdDecompMat m` for every `q`. -/
 private theorem decompMatParam_eq_std_of_empty (q : ℝ) :
     decompMatParam (∅ : Finset (BitVec m)) q = stdDecompMat m := by
   unfold decompMatParam; simp
 
+/-- At `q = 0` with at least one good value, `decompMatParam B 0` maps bad entries to `0` on `none`
+and all good entries. -/
 private theorem decompMatParam_zero_vanish_bad (B : Finset (BitVec m))
     (hG : (Finset.univ \ B).Nonempty) {y : BitVec m} (hy : y ∈ B) :
     decompMatParam B 0 (some y) none = 0 ∧
@@ -16332,6 +16510,7 @@ private theorem decompMatParam_zero_vanish_bad (B : Finset (BitVec m))
   have hne : y ≠ y' := fun e => hy' (e ▸ hy)
   simp [hy, hne]
 
+/-- Entrywise continuity of `decompMatParam B (q t)` when `q` is continuous. -/
 private theorem decompMatParam_continuous (B : Finset (BitVec m)) {q : ℝ → ℝ}
     (hq : Continuous q) (d₁ d₂ : Option (BitVec m)) :
     Continuous fun t => decompMatParam B (q t) d₁ d₂ := by
@@ -16359,6 +16538,7 @@ private noncomputable def scaleFactorCoord (B : Finset (BitVec m)) (q : ℝ)
     | some y => if y ∈ B then Real.sqrt q else Real.sqrt (1 - q)
   else 1
 
+/-- For `q ∈ (0, 1)`, every `scaleFactorCoord B q d` is strictly positive. -/
 private theorem scaleFactorCoord_pos (B : Finset (BitVec m)) {q : ℝ}
     (hq0 : 0 < q) (hq1 : q < 1) (d : Option (BitVec m)) :
     0 < scaleFactorCoord B q d := by
@@ -16391,6 +16571,7 @@ private noncomputable def decompMatCoprimed (B : Finset (BitVec m)) (q : ℝ)
     (d₁ d₂ : Option (BitVec m)) : ℂ :=
   decompMatPrimed B q d₂ d₁
 
+/-- Diagonal similarity identity `s⁻¹ · decompMatParam · s = decompMatPrimed` for `q ∈ (0, 1)`. -/
 private theorem decompMatPrimed_sim (B : Finset (BitVec m)) {q : ℝ}
     (hq0 : 0 < q) (hq1 : q < 1) (d₁ d₂ : Option (BitVec m)) :
     ((scaleFactorCoord B q d₁ : ℂ)⁻¹) * decompMatParam B q d₁ d₂ *
@@ -16472,6 +16653,7 @@ private theorem decompMatPrimed_sim (B : Finset (BitVec m)) {q : ℝ}
     rw [hsc.1, hsc.2, hP, hR]
     simp only [Complex.ofReal_one, inv_one, one_mul, mul_one]
 
+/-- Dual similarity identity `s · decompMatParam · s⁻¹ = decompMatCoprimed` for `q ∈ (0, 1)`. -/
 private theorem decompMatCoprimed_sim (B : Finset (BitVec m)) {q : ℝ}
     (hq0 : 0 < q) (hq1 : q < 1) (d₁ d₂ : Option (BitVec m)) :
     (scaleFactorCoord B q d₁ : ℂ) * decompMatParam B q d₁ d₂ *
@@ -16480,6 +16662,7 @@ private theorem decompMatCoprimed_sim (B : Finset (BitVec m)) {q : ℝ}
   rw [← decompMatPrimed_sim B hq0 hq1 d₂ d₁, decompMatParam_symm B q d₁ d₂]
   ring
 
+/-- Every entry of `decompMatPrimed B (a * t + b)` has `HasPolyDeg 1`. -/
 private theorem decompMatPrimed_hasPolyDeg_linear (B : Finset (BitVec m)) (a b : ℝ)
     (d₁ d₂ : Option (BitVec m)) :
     HasPolyDeg 1 (fun t => decompMatPrimed B (a * t + b) d₁ d₂) := by
@@ -16509,13 +16692,13 @@ private theorem decompMatPrimed_hasPolyDeg_linear (B : Finset (BitVec m)) (a b :
       convert hs using 1; ext t; push_cast; ring
   · exact HasPolyDeg.const _
 
+/-- Every entry of `decompMatCoprimed B (a * t + b)` has `HasPolyDeg 1`. -/
 private theorem decompMatCoprimed_hasPolyDeg_linear (B : Finset (BitVec m)) (a b : ℝ)
     (d₁ d₂ : Option (BitVec m)) :
     HasPolyDeg 1 (fun t => decompMatCoprimed B (a * t + b) d₁ d₂) :=
   decompMatPrimed_hasPolyDeg_linear B a b d₂ d₁
 
-/-- Diagonal scaling operator on `ISt` multiplying basis state `(a, b, ws, D)` by
-`∏ x, sc x (D x)`. -/
+/-- Product of per-coordinate scaling factors `∏ x, sc x (D x)` for database `D`. -/
 private noncomputable def dbScale (sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
     (D : DB (T.Msg × T.PkHash) m) : ℝ :=
   ∏ x : T.Msg × T.PkHash, sc x (D x)
@@ -16524,6 +16707,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `dbScale sc D` is nonzero whenever `sc` is everywhere nonzero. -/
 private theorem dbScale_ne_zero {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
     (hsc : ∀ x d, sc x d ≠ 0) (D : DB (T.Msg × T.PkHash) m) : dbScale sc D ≠ 0 :=
   Finset.prod_ne_zero_iff.mpr fun x _ => hsc x (D x)
@@ -16532,6 +16716,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Ratio of `dbScale` across a single-coordinate update depends only on that coordinate. -/
 private theorem dbScale_update_mul_inv {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
     (hsc : ∀ x d, sc x d ≠ 0) (D : DB (T.Msg × T.PkHash) m)
     (x : T.Msg × T.PkHash) (d' : Option (BitVec m)) :
@@ -16549,6 +16734,7 @@ private theorem dbScale_update_mul_inv {sc : (T.Msg × T.PkHash) → Option (Bit
     Finset.prod_ne_zero_iff.mpr fun y _ => hsc y (D y)
   rw [h1, h2]; field_simp [hsc x (D x), hrest]
 
+/-- Diagonal scaling operator on `ISt` multiplying basis state `(a, b, ws, D)` by `dbScale sc D`. -/
 private noncomputable def dbScaleOp (sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ) :
     IOp (T := T) (m := m) (qD := qD) (W := W) where
   toFun ψ := WithLp.toLp 2 fun t => (dbScale sc t.2.2.2 : ℂ) * ψ t
@@ -16560,6 +16746,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
   [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Pointwise action of `dbScaleOp sc`. -/
 private theorem dbScaleOp_apply (sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
     (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) (t : ImplBasis T m qD W) :
     dbScaleOp sc ψ t = (dbScale sc t.2.2.2 : ℂ) * ψ t := rfl
@@ -16569,6 +16756,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
   [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `dbScaleOp sc⁻¹` is a left inverse to `dbScaleOp sc` for nonzero `sc`. -/
 private theorem dbScaleOp_inv_comp {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
     (hsc : ∀ x d, sc x d ≠ 0) (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
     dbScaleOp (fun x d => (sc x d)⁻¹) (dbScaleOp sc ψ) = ψ := by
@@ -16579,7 +16767,8 @@ private theorem dbScaleOp_inv_comp {sc : (T.Msg × T.PkHash) → Option (BitVec 
   have hne : (dbScale sc t.2.2.2 : ℂ) ≠ 0 := by exact_mod_cast dbScale_ne_zero hsc t.2.2.2
   rw [Complex.ofReal_inv, inv_mul_cancel₀ hne, one_mul]
 
-/-- Local pair decompression parameterized by a matrix `M : Option (BitVec m) → Option (BitVec m) → ℂ`. -/
+/-- Local pair decompression parameterized by a matrix
+`M : Option (BitVec m) → Option (BitVec m) → ℂ`. -/
 private noncomputable def decompLocalPairMat (Mmat : Option (BitVec m) → Option (BitVec m) → ℂ) :
     QState (BitVec m × Option (BitVec m)) →ₗ[ℂ] QState (BitVec m × Option (BitVec m)) where
   toFun ψ := WithLp.toLp 2 fun p => ∑ d' : Option (BitVec m), Mmat p.2 d' * ψ (p.1, d')
@@ -16588,10 +16777,12 @@ private noncomputable def decompLocalPairMat (Mmat : Option (BitVec m) → Optio
     ext ⟨_, _⟩; simp only [PiLp.smul_apply, smul_eq_mul, RingHom.id_apply, Finset.mul_sum]
     exact Finset.sum_congr rfl fun _ _ => by ring
 
+/-- Specializing `decompLocalPairMat` to `stdDecompMat m` recovers `decompLocalPair m`. -/
 private theorem decompLocalPairMat_eq_std :
     decompLocalPairMat (stdDecompMat m) = decompLocalPair m := by
   ext ψ ⟨y, d⟩; rfl
 
+/-- Symmetric real involutive matrices induce unitary `decompLocalPairMat` operators. -/
 private theorem decompLocalPairMat_isUnitary {Mmat : Option (BitVec m) → Option (BitVec m) → ℂ}
     (hsym : ∀ d₁ d₂, Mmat d₁ d₂ = Mmat d₂ d₁)
     (hstar : ∀ d₁ d₂, starRingEnd ℂ (Mmat d₁ d₂) = Mmat d₁ d₂)
@@ -16663,6 +16854,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Specializing `progCompOMat` to `stdDecompMat m` recovers `progCompO`. -/
 private theorem progCompOMat_eq_std (xStar : T.Msg × T.PkHash) (rStar : BitVec m) :
     progCompOMat (T := T) (m := m) (qD := qD) (W := W) (fun _ => stdDecompMat m) xStar rStar =
       progCompO m xStar rStar := by
@@ -16675,6 +16867,7 @@ private theorem progCompOMat_eq_std (xStar : T.Msg × T.PkHash) (rStar : BitVec 
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `progCompOMat` is unitary when each coordinate matrix is symmetric, real, and involutive. -/
 private theorem progCompOMat_isUnitary
     {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
@@ -16739,6 +16932,8 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Seed]
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Conjugating `progCompOMat mat₁` by `dbScaleOp sc` yields `progCompOMat mat₂` under the entrywise
+similarity relation. -/
 private theorem progCompOMat_dbScale_conj
     {mat₁ mat₂ : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
@@ -16816,6 +17011,7 @@ private theorem progCompOMat_dbScale_conj
     rw [hinv_D, hc, map_smul, PiLp.smul_apply, smul_eq_mul, hcomp_eq]
     push_cast; field_simp [hDne, hsne]
 
+/-- Pointwise formula for `decompLocalPairMat`. -/
 private theorem decompLocalPairMat_apply (Mmat : Option (BitVec m) → Option (BitVec m) → ℂ)
     (ψ : QState (BitVec m × Option (BitVec m))) (u : BitVec m) (d₁ : Option (BitVec m)) :
     decompLocalPairMat Mmat ψ (u, d₁) = ∑ d₂ : Option (BitVec m), Mmat d₁ d₂ * ψ (u, d₂) := rfl
@@ -16825,6 +17021,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `progCompOMat` raises coordinatewise polynomial degree by at most `2 * dMax`. -/
 private theorem progCompOMat_hasPolyDeg
     {mat : ℝ → (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     {degAt : (T.Msg × T.PkHash) → ℕ} {dMax : ℕ}
@@ -16878,6 +17075,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `decompAtDBOptMat` acts as the identity when `coord? a = none`. -/
 private theorem decompAtDBOptMat_apply_none {A : Type*} [Fintype A]
     (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
     (coord? : A → Option (T.Msg × T.PkHash)) (ψ : QState (A × DB (T.Msg × T.PkHash) m))
@@ -16889,6 +17087,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Pointwise formula for `decompAtDBOptMat` when `coord? a = some x`. -/
 private theorem decompAtDBOptMat_apply_some {A : Type*} [Fintype A]
     (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
     (coord? : A → Option (T.Msg × T.PkHash)) (ψ : QState (A × DB (T.Msg × T.PkHash) m))
@@ -16901,6 +17100,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Specializing `decompAtDBOptMat` to `stdDecompMat m` recovers `decompAtDBOpt`. -/
 private theorem decompAtDBOptMat_eq_std {A : Type*} [Fintype A]
     (coord? : A → Option (T.Msg × T.PkHash)) :
     decompAtDBOptMat (fun _ => stdDecompMat m) coord? = decompAtDBOpt m coord? := by
@@ -16913,6 +17113,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `decompAtDBOptMat` is unitary when each coordinate matrix is symmetric, real, and involutive. -/
 private theorem decompAtDBOptMat_isUnitary {A : Type*} [Fintype A]
     {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
@@ -16958,6 +17159,7 @@ private theorem decompAtDBOptMat_isUnitary {A : Type*} [Fintype A]
       simp
   intro ψ φ; rw [hsa, hinv]
 
+/-- Folds `decompAtDBOptMat mat` over a list of optional coordinate maps. -/
 private noncomputable def decompOptListMat {A : Type*} [Fintype A]
     (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ) :
     List (A → Option (T.Msg × T.PkHash)) →
@@ -16969,6 +17171,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Specializing `decompOptListMat` to `stdDecompMat m` recovers `decompOptList`. -/
 private theorem decompOptListMat_eq_std {A : Type*} [Fintype A] :
     ∀ cs : List (A → Option (T.Msg × T.PkHash)),
       decompOptListMat (fun _ => stdDecompMat m) cs = decompOptList m cs
@@ -16981,6 +17184,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `decompOptListMat` is unitary when each coordinate matrix is symmetric, real, and involutive. -/
 private theorem decompOptListMat_isUnitary {A : Type*} [Fintype A]
     {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
@@ -16991,6 +17195,7 @@ private theorem decompOptListMat_isUnitary {A : Type*} [Fintype A]
   | c :: cs => (decompAtDBOptMat_isUnitary hsym hstar hmul c).comp
       (decompOptListMat_isUnitary hsym hstar hmul cs)
 
+/-- Matrix-parameterized version of `decompPubOp` acting on `pubCoordList`. -/
 private noncomputable def decompPubOpMat
     (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
     (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m)
@@ -17000,6 +17205,7 @@ private noncomputable def decompPubOpMat
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
   [DecidableEq W] in
+/-- Specializing `decompPubOpMat` to `stdDecompMat m` recovers `decompPubOp`. -/
 private theorem decompPubOpMat_eq_std (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash)) :
     decompPubOpMat (T := T) (qD := qD) (W := W) (fun _ => stdDecompMat m)
@@ -17009,6 +17215,7 @@ private theorem decompPubOpMat_eq_std (cfg : HonestQromConfig T M m) (pubKeys : 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
   [DecidableEq W] in
+/-- `decompPubOpMat` is unitary when each coordinate matrix is symmetric, real, and involutive. -/
 private theorem decompPubOpMat_isUnitary
     {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
@@ -17022,6 +17229,7 @@ private theorem decompPubOpMat_isUnitary
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
   [DecidableEq W] in
+/-- Conjugating `decompOptListMat mat₁` by `dbScaleOp sc` yields `decompOptListMat mat₂`. -/
 private theorem decompOptListMat_dbScale_conj
     {mat₁ mat₂ : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
@@ -17117,6 +17325,8 @@ private theorem decompOptListMat_dbScale_conj
 omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `decompOptListMat` raises coordinatewise polynomial degree by at most the sum of `degFn` along
+the list. -/
 private theorem decompOptListMat_hasPolyDeg
     {mat : ℝ → (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     {degFn : (T.Msg × T.PkHash) → ℕ}
@@ -17180,6 +17390,7 @@ private noncomputable def implCompHssStepOptMat
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
   [DecidableEq W] in
+/-- Specializing `implCompHssStepOptMat` to `stdDecompMat m` recovers `implCompHssStepOpt`. -/
 private theorem implCompHssStepOptMat_eq_std (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
     (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m) :
@@ -17191,6 +17402,8 @@ private theorem implCompHssStepOptMat_eq_std (cfg : HonestQromConfig T M m) (pub
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
   [DecidableEq W] in
+/-- `implCompHssStepOptMat` is unitary when each coordinate matrix is symmetric, real, and
+involutive. -/
 private theorem implCompHssStepOptMat_isUnitary
     {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
@@ -17224,6 +17437,8 @@ private noncomputable def implCompStateMat
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Specializing `implCompStateMat` to `stdDecompMat m` recovers the standard compressed-`H_FO`
+execution state. -/
 private theorem implCompStateMat_eq_std
     (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
     (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
@@ -17242,6 +17457,7 @@ private theorem implCompStateMat_eq_std
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implCompStateMat` has unit norm for symmetric real involutive coordinate matrices. -/
 private theorem implCompStateMat_norm
     {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
@@ -17263,6 +17479,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
   [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- `dbScaleOp sc` is a left inverse to `dbScaleOp sc⁻¹` for nonzero `sc`. -/
 private theorem dbScaleOp_comp_inv {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
     (hsc : ∀ x d, sc x d ≠ 0) (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
     dbScaleOp sc (dbScaleOp (fun x d => (sc x d)⁻¹) ψ) = ψ := by
@@ -17278,6 +17495,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
   [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Similarity conjugation by `dbScaleOp sc` respects operator composition. -/
 private theorem dbScaleOp_comp_conj
     {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ} (hsc : ∀ x d, sc x d ≠ 0)
     {U₁ U₂ V₁ V₂ : IOp (T := T) (m := m) (qD := qD) (W := W)}
@@ -17293,6 +17511,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
   [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Any operator commuting with `dbScaleOp sc` is invariant under `dbScaleOp` conjugation. -/
 private theorem dbScaleOp_comm_conj
     {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ} (hsc : ∀ x d, sc x d ≠ 0)
     {U : IOp (T := T) (m := m) (qD := qD) (W := W)}
@@ -17305,6 +17524,7 @@ private theorem dbScaleOp_comm_conj
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div]
   [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Adversary block control unitaries commute with `dbScaleOp`. -/
 private theorem dbScaleOp_comm_ctrl (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
     (r : Fin (qD + 1)) (k : Fin (((A.toInteractiveQAlg pv).sched r).length + 1))
     (sc' : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
@@ -17323,6 +17543,7 @@ private theorem dbScaleOp_comm_ctrl (A : InteractiveXiphosQAdv T M m qD W) (pv :
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div]
   [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implCompOutProj` commutes with `dbScaleOp`. -/
 private theorem dbScaleOp_comm_outProj (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
     (sc' : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
     (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
@@ -17336,6 +17557,8 @@ private theorem dbScaleOp_comm_outProj (A : InteractiveXiphosQAdv T M m qD W) (p
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Conjugating `implCompStateMat mat₁` by `dbScaleOp sc⁻¹` yields `implCompStateMat mat₂` when `sc
+x none = 1`. -/
 private theorem implCompStateMat_dbScale_conj
     {mat₁ mat₂ : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
@@ -17443,6 +17666,8 @@ private theorem implCompStateMat_dbScale_conj
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Coordinatewise polynomial degree of `implCompStateMat` is at most `2 * (q_FO + q_ss)` when each
+`.H_ss` step hits degree `≤ 1`. -/
 private theorem implCompStateMat_hasPolyDeg
     {mat : ℝ → (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     {degFn : (T.Msg × T.PkHash) → ℕ}
@@ -17547,6 +17772,8 @@ private theorem implCompStateMat_hasPolyDeg
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Coordinatewise continuity of `implCompStateMat` when the coordinate matrices vary continuously
+in `t`. -/
 private theorem implCompStateMat_continuous
     {mat : ℝ → (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (hcont : ∀ x d₁ d₂, Continuous fun t => mat t x d₁ d₂)
@@ -17638,6 +17865,7 @@ private def dbBadFree (Bad : (T.Msg × T.PkHash) → BitVec m → Prop)
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implCompStateMat` preserves emptiness at `xStar` (i.e. vanishes wherever `D xStar ≠ none`). -/
 private theorem dbEmptyAt_implCompStateMat
     (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
     (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
@@ -17722,6 +17950,7 @@ private theorem dbEmptyAt_implCompStateMat
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- `implCompStateMat` remains `Bad`-free whenever `mat` vanishes on transitions out of `Bad`. -/
 private theorem dbBadFree_implCompStateMat
     {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (Bad : (T.Msg × T.PkHash) → BitVec m → Prop)
@@ -17851,8 +18080,9 @@ private theorem dbBadFree_implCompStateMat
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] in
-/-- Exact equality of real and recorded states whenever `mat` vanishes on transitions out of `Bad`
-and challenge decryption succeeds. -/
+/-- Exact equality of diagonal (`decapRespDiagOpt`, `ssFnRealOpt`) and recorded
+(`implicitHqRecordedOracle`, `ssFnRecOpt`) states when `mat` vanishes on transitions out of
+`BadFoEntry` and challenge decryption succeeds. -/
 private theorem implCompStateMat_diag_eq_rec_of_vanish
     {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
     (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
@@ -18133,14 +18363,18 @@ private noncomputable def hybridQ (cfg : HonestQromConfig T M m) (pubKeys : Fin 
   | none => 0
   | some i => wt i * (((Finset.univ.filter (Bad x)).card : ℝ) / (2 ^ m : ℝ))
 
+/-- Weight vector assigning `0` to keys with index `< k` and `1` to keys with index `≥ k`. -/
 private def wtPrefix (k : ℕ) : Fin M → ℝ := fun i => if i.val < k then 0 else 1
 
+/-- Weight vector equal to `wtPrefix j.val` with key `j` set to parameter `t`. -/
 private def wtStep (j : Fin M) (t : ℝ) : Fin M → ℝ := Function.update (wtPrefix j.val) j t
 
 omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
   [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- At `wtPrefix 0` (all weights `1`), `decompMatParam` equals `stdDecompMat m` at every coordinate.
+-/
 private theorem hybridQ_wtPrefix_zero (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (Bad : (T.Msg × T.PkHash) → BitVec m → Prop) [DecidableRel Bad]
     (hbad_none : ∀ x, (∀ i : Fin M, cfg.codec.toPkHashEquiv (hPk (pubKeys i)) ≠ x.2) →
@@ -18168,6 +18402,7 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
   [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- At `wtPrefix M` (all weights `0`), `hybridQ` vanishes everywhere. -/
 private theorem hybridQ_wtPrefix_full (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
     (hPk : T.Pk → BitVec m) (Bad : (T.Msg × T.PkHash) → BitVec m → Prop) [DecidableRel Bad]
     (x : T.Msg × T.PkHash) :
@@ -18182,6 +18417,8 @@ omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fint
   [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
   [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
   [DecidableEq T.CtHash] in
+/-- Under `pkHashNoColl`, looking up key `j`'s public-key hash in `List.finRange M` returns `some
+j`. -/
 private theorem hybridQ_find_of_noColl (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (hPk : T.Pk → BitVec m) (hnc : pkHashNoColl cfg smp hPk) (j : Fin M)
     {x : T.Msg × T.PkHash} (hx : x.2 = cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg j).2)) :
@@ -18200,6 +18437,7 @@ private theorem hybridQ_find_of_noColl (cfg : HonestQromConfig T M m) (smp : Hon
     have hji : i = j := hnc (hi.trans hx)
     rw [hji]
 
+/-- Evaluating `wtStep j` at `t = 0` yields `wtPrefix (j.val + 1)`. -/
 private theorem hybridQ_wtStep_zero (j : Fin M) :
     wtStep (M := M) j 0 = wtPrefix (j.val + 1) := by
   funext i; unfold wtStep wtPrefix
@@ -18211,6 +18449,7 @@ private theorem hybridQ_wtStep_zero (j : Fin M) :
       omega
     simp [this]
 
+/-- Evaluating `wtStep j` at `t = 1` yields `wtPrefix j.val`. -/
 private theorem hybridQ_wtStep_one (j : Fin M) :
     wtStep (M := M) j 1 = wtPrefix j.val := by
   funext i; unfold wtStep wtPrefix
@@ -18887,14 +19126,10 @@ noncomputable def implicitHqGoodCoinsPerBitBound (cfg : HonestQromConfig T M m)
 
 omit [Fintype Matrix] [Nonempty Matrix] in
 /-- **Implicit-`H_q(ct)` Multi-Key Xiphos IND-CCA2 + Berik U-12 Capstone (linear in `δ`).**
-Same hypotheses and game chain as `honest_implicit_hq_ind_cca2_u12_prob_le`, except Hop
-`G1f_diag → G1g_recorded` uses `impl_compDiag_to_compRecorded_goodCoins_prob_le`, replacing the
-`√(2 * εDfr)` term with `48 * M * (q_FO + q_ss) ^ 2 * εDfr`.
-
-Named assumptions: `hspreadUnpub` (`SeedAvgUnpubSpreadBound cfg εSpreadUnpub`), `hspread`
-(`PublishedKeySpreadBound cfg admissiblePk εSpread`), `hbadKey` (`badPublishedKeyProb cfg
-admissiblePk ≤ εBadKey`), `hdfr` (key-averaged `PublishedKeyDfrBound cfg εDfr`), and `hfresh`
-(uniform upper bound `εFresh` on `aeadFreshAcceptProb`). -/
+Same game chain and hypotheses as `honest_implicit_hq_ind_cca2_u12_prob_le`, using
+`impl_compDiag_to_compRecorded_goodCoins_prob_le` for the `48 * M * (q_FO + q_ss) ^ 2 * εDfr` term.
+Named assumptions: `hspreadUnpub`, `hspread` (on `admissiblePk`), `hbadKey`, key-averaged `hdfr`,
+and `hfresh`. -/
 theorem honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le
     (cfg : HonestQromConfig T M m)
     (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
@@ -18973,7 +19208,7 @@ end ConcreteMilestone3b
 
 end Milestone3b
 
-/-! ## Section 5: Non-degenerate `qD = 1` multi-key instantiation -/
+/-! ## Structural `qD = 1` multi-key satisfiability witness -/
 
 section NonDegenerateSanity
 
@@ -19062,7 +19297,7 @@ noncomputable def nondegCfg : HonestQromConfig nondegTypes 2 1 where
   pt0 := (0#2, 0#1)
   pt1 := (0#2, 1#1)
 
-/-- Concrete `HonestMlwrBridge` matching `nondegCfg` by `rfl`. -/
+/-- Concrete `HonestMlwrBridge` matching `nondegCfg` definitionally. -/
 noncomputable def nondegBridge :
     HonestMlwrBridge (Secret := BitVec 1) (EncSecret := BitVec 1) (Matrix := BitVec 1)
       (Sample := BitVec 1) (CtU := BitVec 1 × BitVec 1) (CtMask := BitVec 1)
@@ -19088,8 +19323,8 @@ noncomputable def nondegBridge :
   derivePk_eq_encodePk _ _ := rfl
   encrypt_eq_pkeEncrypt _ _ _ _ := rfl
 
-/-- Active `qD = 1` adversary submitting one `.H_FO` query, one `.H_KDF` query, and one nontrivial
-decryption query (zero witness struct). -/
+/-- Concrete `qD = 1` adversary making one `.H_FO` and one `.H_KDF` query with constant zero
+decryption query (`LinearMap.id` blocks and output projector). -/
 noncomputable def nondegAdv : InteractiveXiphosQAdv nondegTypes 2 1 1 Unit where
   sched
     | ⟨0, _⟩ => [.H_FO, .H_KDF]
@@ -19111,12 +19346,11 @@ noncomputable def nondegAdv : InteractiveXiphosQAdv nondegTypes 2 1 1 Unit where
   outProjOf _ _ := LinearMap.id
   outProjOf_isProj _ _ := ⟨rfl, fun _ _ => rfl⟩
 
-/-- **Structural `qD = 1` satisfiability witness for `honest_implicit_hq_ind_cca2_u12_prob_le`:**
-instantiates all capstone hypotheses jointly with zero witness struct on `M = 2` keys, published
-and unpublished diversifiers, `qD = 1` decryption query, `q_FO = 1`, `q_KDF = 1`,
-`pkeChallengeDfr = 0`, `aeadFreshAcceptProb = 1 / 2`, and spreadness `1 / 2`. Because `nondegAdv`
-uses `LinearMap.id` for `blockUnitariesOf` and `outProjOf`, this yields `|LHS| = 0` and serves as
-a hypothesis-satisfiability witness rather than an active distinguishing test. -/
+/-- Structural `qD = 1` satisfiability witness for `honest_implicit_hq_ind_cca2_u12_prob_le`:
+instantiates all capstone hypotheses jointly on `M = 2` keys (`q_FO = 1`, `q_KDF = 1`, `εDfr = 0`,
+`admissiblePk = fun _ => True`, `εBadKey = 0`, `aeadFreshAcceptProb ≤ 1 / 2`, spreadness `1 / 2`).
+Because `nondegAdv` uses `LinearMap.id`, this yields `|LHS| = 0` rather than an active
+distinguisher. -/
 theorem honest_implicit_hq_qD1_hyps_sat :
     0 < nondegAdv.qRO .H_FO + nondegAdv.qRO .H_ss ∧
     0 < nondegAdv.qRO .H_KDF ∧

@@ -15,7 +15,8 @@ public import Xiphos.Oracle.Random
 
 Provides `ℝ≥0∞` and `ℝ` triangle inequalities that split a sum, series, or `PMF` expectation on a
 good predicate `p`: differences are retained only where `p` holds, and the complement `¬ p` is
-charged `max` (or `1` on `[0, 1]`-bounded integrands).
+charged `max` (or `1` on `[0, 1]`-bounded integrands). Uses the symmetric truncated difference
+`ennAbsDiff a b := max (a - b) (b - a)` on `ℝ≥0∞`.
 
 ## Main results
 
@@ -24,7 +25,7 @@ charged `max` (or `1` on `[0, 1]`-bounded integrands).
 * `pmf_absDiff_ite_triangle_le` and `pmf_absDiff_ite_mask_le` for `[0, 1]`-bounded `PMF`
   expectations, plus `pmf_bind_absDiff_ite_triangle_le` for `PMF Bool` outputs.
 * `abs_pmf_tsum_sub_le`, `abs_pmf_tsum_sub_ite_triangle_le`, and `abs_pmf_tsum_sub_ite_mask_le`
-  for real-valued `[0, 1]`-bounded `PMF` expectations, with `goodCoins`-ready wrappers
+  for real-valued `[0, 1]`-bounded `PMF` expectations, with good-coin wrappers
   `abs_pmf_tsum_sub_of_good_le`, `abs_pmf_tsum_sub_mask_of_good_le`, and
   `abs_pmf_tsum_sub_of_goodCoins_le`.
 * `abs_pmf_resample_coord_le` and `absDiff_resample_coord_le` for resampling one coordinate of a
@@ -147,7 +148,7 @@ theorem absDiff_tsum_ite_triangle_le {α : Type*} (p : α → Prop) [DecidablePr
   · simp [hx]
   · rw [ite_eq_right hx, ite_eq_left hx, zero_add]; exact ennAbsDiff_le_max (f x) (g x)
 
-/-- **Masked-target `ℝ≥0∞` triangle inequality (finite sums).** Comparing `∑ f` against
+/-- Masked-target `ℝ≥0∞` triangle inequality (finite sums). Comparing `∑ f` against
 `∑ if p then g else 0` keeps `ennAbsDiff (f x) (g x)` on `p x` and charges `f x` on `¬ p x`. -/
 theorem absDiff_sum_ite_mask_le {α : Type*} (s : Finset α) (p : α → Prop) [DecidablePred p]
     (f g : α → ℝ≥0∞) :
@@ -159,7 +160,7 @@ theorem absDiff_sum_ite_mask_le {α : Type*} (s : Finset α) (p : α → Prop) [
   refine Finset.sum_le_sum fun x _ => ?_
   by_cases hx : p x <;> simp [hx]
 
-/-- **Masked-target `ℝ≥0∞` triangle inequality (series).** Comparing `∑' f` against
+/-- Masked-target `ℝ≥0∞` triangle inequality (series). Comparing `∑' f` against
 `∑' if p then g else 0` keeps `ennAbsDiff (f x) (g x)` on `p x` and charges `f x` on `¬ p x`. -/
 theorem absDiff_tsum_ite_mask_le {α : Type*} (p : α → Prop) [DecidablePred p]
     (f g : α → ℝ≥0∞) :
@@ -192,7 +193,7 @@ theorem pmf_absDiff_ite_triangle_le {α : Type*} (μ : PMF α) (p : α → Prop)
     · simp only [hx, not_false_eq_true, ↓reduceIte, Set.mem_ofPred_eq, Set.indicator_of_mem]
       exact max_le (mul_le_of_le_one_right' (hF x)) (mul_le_of_le_one_right' (hG x))
 
-/-- **Masked-target `PMF` expectation bound (`ℝ≥0∞`).** Compares `𝔼[F]` with
+/-- Masked-target `PMF` expectation bound (`ℝ≥0∞`). Compares `𝔼[F]` with
 `𝔼[if p then G else 0]`, charging `1` only where `¬ p x`. -/
 theorem pmf_absDiff_ite_mask_le {α : Type*} (μ : PMF α) (p : α → Prop) [DecidablePred p]
     (F G : α → ℝ≥0∞) (hF : ∀ x, F x ≤ 1) :
@@ -213,7 +214,7 @@ theorem pmf_absDiff_ite_mask_le {α : Type*} (μ : PMF α) (p : α → Prop) [De
     · simp only [hx, not_false_eq_true, ↓reduceIte, Set.mem_ofPred_eq, Set.indicator_of_mem]
       exact mul_le_of_le_one_right' (hF x)
 
-/-- **`PMF Bool` subset-masked bind bound.** Applies `pmf_absDiff_ite_triangle_le` to the `true`
+/-- `PMF Bool` subset-masked bind bound. Applies `pmf_absDiff_ite_triangle_le` to the `true`
 mass of `μ.bind f` and `μ.bind g`. -/
 theorem pmf_bind_absDiff_ite_triangle_le {α : Type*} (μ : PMF α) (p : α → Prop) [DecidablePred p]
     (f g : α → PMF Bool) :
@@ -290,8 +291,8 @@ theorem abs_pmf_tsum_sub_ite_triangle_le {α : Type*} (μ : PMF α) (p : α → 
   · simp [hx]
   · simp [hx, hdiff_le x]
 
-/-- **Real-valued masked-target triangle inequality.** Compares `𝔼[F]` with
-`𝔼[if p then G else 0]`, suited directly to `pkHashNoColl` and `CoinGood` truncations. -/
+/-- Real-valued masked-target triangle inequality. Compares `𝔼[F]` with `𝔼[if p then G else 0]`,
+suited to collision-free or good-coin truncations such as `pkHashNoColl` in `LiveCapstone.lean`. -/
 theorem abs_pmf_tsum_sub_ite_mask_le {α : Type*} (μ : PMF α) (p : α → Prop) [DecidablePred p]
     (F G : α → ℝ) (hF : ∀ x, 0 ≤ F x ∧ F x ≤ 1) (hG : ∀ x, 0 ≤ G x ∧ G x ≤ 1) :
     |(∑' x, (μ x).toReal * F x) - (∑' x, (μ x).toReal * if p x then G x else 0)| ≤
@@ -302,8 +303,8 @@ theorem abs_pmf_tsum_sub_ite_mask_le {α : Type*} (μ : PMF α) (p : α → Prop
   refine (abs_pmf_tsum_sub_ite_triangle_le μ p F (fun x => if p x then G x else 0) hF hG').trans_eq ?_
   congr 1; exact tsum_congr fun x => by by_cases hx : p x <;> simp [hx]
 
-/-- **Uniform-good-subset specialization (`pkHashNoColl` / `CoinGood`).** If `|F x - G x| ≤ δ`
-whenever `good x` holds, then the expectation gap under `μ` is at most `δ + Pr_{μ}[¬ good]`. -/
+/-- Uniform-good-subset specialization. If `|F x - G x| ≤ δ` whenever `good x` holds, then the
+expectation gap under `μ` is at most `δ + Pr_{μ}[¬ good]`. -/
 theorem abs_pmf_tsum_sub_of_good_le {α : Type*} (μ : PMF α) (good : α → Prop) [DecidablePred good]
     (F G : α → ℝ) {δ : ℝ} (hδ : 0 ≤ δ)
     (hF : ∀ x, 0 ≤ F x ∧ F x ≤ 1) (hG : ∀ x, 0 ≤ G x ∧ G x ≤ 1)
@@ -329,7 +330,7 @@ theorem abs_pmf_tsum_sub_of_good_le {α : Type*} (μ : PMF α) (good : α → Pr
     _ = (∑' x, (μ x).toReal) * δ := tsum_mul_right
     _ = δ := by rw [hμ_one, one_mul]
 
-/-- **Masked-target uniform-good-subset specialization.** Compares `𝔼[F]` with
+/-- Masked-target uniform-good-subset specialization. Compares `𝔼[F]` with
 `𝔼[if good then G else 0]`, charging `δ` on `good` and `Pr_{μ}[¬ good]` on the complement. -/
 theorem abs_pmf_tsum_sub_mask_of_good_le {α : Type*} (μ : PMF α) (good : α → Prop)
     [DecidablePred good] (F G : α → ℝ) {δ : ℝ} (hδ : 0 ≤ δ)
@@ -448,7 +449,7 @@ theorem absDiff_resample_coord_le {ι β : Type*} [DecidableEq ι]
   · intro s
     exact (ENNReal.tsum_le_tsum fun y => mul_le_of_le_one_right' (hF _)).trans_eq draw₂.tsum_coe
 
-/-- **Subset-masked single-coordinate resampling (`ℝ`).** Real-valued counterpart of
+/-- Subset-masked single-coordinate resampling (`ℝ`). Real-valued counterpart of
 `absDiff_resample_coord_le` for `[0, 1]`-valued `F`. -/
 theorem abs_pmf_resample_coord_le {ι β : Type*} [DecidableEq ι]
     (base : PMF (ι → β)) (k : ι) (draw₁ draw₂ : PMF β)

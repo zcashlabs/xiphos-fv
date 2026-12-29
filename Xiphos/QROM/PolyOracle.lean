@@ -51,7 +51,7 @@ interpolation.
   `6 * q ^ 2 * δ` or `6 * (q + 1) ^ 2 * δ`, hence at most `8 * (q + 1) ^ 2 * δ`.
 
 All proofs are written from scratch using standard Lean axioms (`propext`, `Classical.choice`,
-`Quot.sound`) with no `native_decide`.
+`Quot.sound`).
 -/
 
 namespace Xiphos.QROM
@@ -569,7 +569,7 @@ noncomputable def bitVecPolyOraclePMF {X : Type*} {d m : ℕ} [Fintype (GaloisFi
     fun g x => galoisFieldToBitVec hmd (g x)
 
 /-- **`BitVec m` polynomial `k`-wise uniformity.** For any injective encoding into `GaloisField 2 d`
-and `m ≤ d`, `bitVecPolyOraclePMF hmd enc k` is `k`-wise uniform with zero `native_decide`. -/
+and `m ≤ d`, `bitVecPolyOraclePMF hmd enc k` is `k`-wise uniform. -/
 theorem bitVecPolyOraclePMF_kWiseUniform {X : Type*} [Fintype X] [DecidableEq X]
     {d m : ℕ} [Fintype (GaloisField 2 d)] [DecidableEq (GaloisField 2 d)]
     (hmd : m ≤ d) {enc : X → GaloisField 2 d} (henc : Function.Injective enc) (k : ℕ) :
@@ -1153,7 +1153,7 @@ theorem simPerfect_xiphos_multi_of_kWiseUniform {T : Xiphos.Security.XiphosTypes
         interactiveProb (A.toInteractiveQAlg pv) H O_dec :=
   simPerfect_multi_of_kWiseUniform (A.toInteractiveQAlg pv) O_dec μ hμ
 
-/-! ### Classical service sharing oracle `f` (for P2 `goodCoins` / `O_dec` lifts) -/
+/-! ### Classical service sharing oracle `f` (for `goodCoins` and `O_dec` lifts) -/
 
 /-- Adaptive single-oracle classical decision tree querying `f : X → Y` and returning `α`. -/
 inductive EvalTree (X Y α : Type*) where
@@ -1270,7 +1270,8 @@ private theorem isIndPoly_runBlockOpAux_single {ι : Type} [Fintype ι] [Decidab
       fun f => linearMap_apply_eq_sum_basis (U ⟨n + 1, Nat.lt_succ_of_le hn⟩) (φ f) s
     simpa only [hexp] using IsIndPoly.sum fun s' => IsIndPoly.smul _ (hφ s')
 
-/-- Coordinatewise indicator-polynomial bound for `branchStateAux` against a fixed classical oracle. -/
+/-- Coordinatewise indicator-polynomial bound for `branchStateAux` against a fixed classical
+oracle. -/
 private theorem isIndPoly_branchStateAux_single {ι : Type} [Fintype ι] [DecidableEq ι]
     {dom : ι → Type} [∀ j, Fintype (dom j)] [∀ j, DecidableEq (dom j)]
     {outBits : ι → ℕ} {W Q Resp : Type}
@@ -1469,7 +1470,7 @@ theorem simPerfect_with_classical_service_rounds_of_kWiseUniform
         (isIndPoly_evalTree_eq (hT a (qs a)) (resp a)).mul ih
   simpa only [hprod, Finset.card_univ, Fintype.card_fin] using hfin univ
 
-/-! ## Zhandry polynomial method, Riesz–Bernstein bound, and `goodCoins` reserve -/
+/-! ## Zhandry polynomial method, Riesz–Bernstein bound, and `goodCoins` bounds -/
 
 section PolyMethod
 
@@ -1775,7 +1776,7 @@ private theorem riesz_weight_sum {d : ℕ} (hd : 0 < d) :
   rw [Complex.ofReal_re, hre_rhs] at hI
   exact hI
 
-/-- **Bernstein's inequality via Riesz interpolation.** Any complex trigonometric polynomial
+/-- Bernstein's inequality via Riesz interpolation. Any complex trigonometric polynomial
 `h θ = ∑ m ∈ Icc (-d) d, a m * exp (I * m * θ)` bounded by `M` satisfies `‖h' θ‖ ≤ d * M`. -/
 private theorem trigPoly_deriv_norm_le {d : ℕ} (a : ℤ → ℂ) {M : ℝ} (_hM : 0 ≤ M)
     (hbound : ∀ θ : ℝ, ‖∑ m ∈ Icc (-(d : ℤ)) d, a m * Complex.exp (Complex.I * (m : ℂ) * (θ : ℂ))‖ ≤ M)
@@ -2225,13 +2226,15 @@ noncomputable def goodCoinsPMF {X Y : Type*} [Fintype X] [DecidableEq X] [Fintyp
           (ENNReal.natCast_ne_top _)]
 
 /-- Parameterized family of coordinate distributions interpolating between `goodCoinsPMF Bad`
-(`t = 0`) and `uniform (X → Y)` (`t = 1`). -/
+(`t = 0`) and `uniform (X → Y)` (`t = 1`). Well-normalized whenever every `x` has at least one good
+output (`hgood`). -/
 private noncomputable def scaledBadWeight {X Y : Type*} [Fintype Y]
     (Bad : X → Y → Prop) [DecidableRel Bad] (t : ℝ) (x : X) (y : Y) : ℝ :=
   if Bad x y then t / (Fintype.card Y : ℝ)
   else (1 - t * ((univ.filter (Bad x)).card : ℝ) / (Fintype.card Y : ℝ)) /
     ((univ.filter fun y' : Y => ¬ Bad x y').card : ℝ)
 
+/-- For every `t` and `x`, the coordinate weights `scaledBadWeight Bad t x` sum to `1`. -/
 private theorem scaledBadWeight_sum_one {X Y : Type*} [Fintype Y] [Nonempty Y]
     (Bad : X → Y → Prop) [DecidableRel Bad]
     (hgood : ∀ x : X, (univ.filter fun y : Y => ¬ Bad x y).Nonempty) (t : ℝ) (x : X) :
@@ -2538,10 +2541,11 @@ theorem goodCoins_distinguish_prob_le {X Y Z : Type*}
   calc _ ≤ (3 / 2 : ℝ) * ((2 * q : ℕ) : ℝ) ^ 2 * δ := h
     _ = 6 * (q : ℝ) ^ 2 * δ := by push_cast; ring
 
-/-- **`goodCoins` output-bad probability bound (`6 * (q + 1) ^ 2 * δ ≤ 8 * (q + 1) ^ 2 * δ`).**
-For any `q`-query algorithm `A` against a uniformly random oracle where `Pr_{y ← U}[Bad x y] ≤ δ`
-for every `x`, the expected probability that a final query-register measurement yields `(x, f x)`
-satisfying `Bad x (f x)` is at most `8 * (q + 1) ^ 2 * δ`. -/
+/-- **`goodCoins` output-bad probability bound.** For any `q`-query algorithm `A` against a
+uniformly random oracle where `Pr_{y ← U}[Bad x y] ≤ δ` for every `x`, the expected probability that
+a final query-register measurement yields `(x, f x)` satisfying `Bad x (f x)` is at most
+`8 * (q + 1) ^ 2 * δ` (`6 * (q + 1) ^ 2 * δ` when `δ < 1`, and `1 ≤ 8 * (q + 1) ^ 2 * δ` when
+`δ ≥ 1`). -/
 theorem goodCoins_poly_bound_prob_le {X Y Z : Type*}
     [Fintype X] [DecidableEq X] [Fintype Y] [DecidableEq Y] [Nonempty Y]
     [Fintype Z] [DecidableEq Z] {q : ℕ}
@@ -2626,8 +2630,8 @@ theorem goodCoins_poly_bound_prob_le {X Y Z : Type*}
             nlinarith
           nlinarith
 
-/-- **`BitVec m` specialization of `goodCoins_poly_bound_prob_le` under any `2 * (q + 1)`-wise
-uniform distribution `μ`.** -/
+/-- **`BitVec m` good-coins bound.** Specialization of `goodCoins_poly_bound_prob_le` under any
+`2 * (q + 1)`-wise uniform distribution `μ`. -/
 theorem goodCoins_bitVec_poly_bound_prob_le {X Z : Type*} {m q : ℕ}
     [Fintype X] [DecidableEq X] [Fintype (BitVec m)] [Fintype Z] [DecidableEq Z]
     (A : QAlg X (BitVec m) Z q)

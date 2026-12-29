@@ -972,10 +972,11 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
 
 /-- **Witness-free interactive-QROM zero-leakage transfer theorem.**
 Any leakage-augmented quantum adversary observing the live `(stage1U12CT ...).2` trace on Honest
-Game 0 achieves zero extra advantage over `honest_implicit_hq_ind_cca2_u12_prob_le`, eliminating
-`LiveHop12Witness`, `liveSimOracleFull`, `hMatchCap`, `εTable13`, `εTable32`, and `hMsgComplete`.
-Still conditional on `Stage1LeafCTContracts` (external per-leaf CT assumptions) and the explicit
-spread/DFR/AEAD hypotheses of `honest_implicit_hq_ind_cca2_u12_prob_le`. -/
+Game 0 achieves zero extra advantage over the stripped adversary `A'` in
+`honest_implicit_hq_ind_cca2_u12_prob_le`, with no external witness struct or message-completeness
+hypothesis. Still conditional on `Stage1LeafCTContracts` (external per-leaf CT assumptions) and the
+explicit spread, admissible-key, DFR, and AEAD hypotheses of
+`honest_implicit_hq_ind_cca2_u12_prob_le`. -/
 theorem leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
@@ -1007,10 +1008,10 @@ theorem leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
 
 /-- **Witness-free interactive-QROM zero-leakage transfer (linear-in-`δ` `goodCoins` bound).**
 Transfers `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le` directly to any leakage-augmented
-quantum adversary observing `(stage1U12CT ...).2`, eliminating `LiveHop12Witness`,
-`liveSimOracleFull`, `hMatchCap`, `εTable13`, `εTable32`, and `hMsgComplete`.
-Still conditional on `Stage1LeafCTContracts` (external per-leaf CT assumptions) and the explicit
-spread/DFR/AEAD hypotheses of `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le`. -/
+quantum adversary observing `(stage1U12CT ...).2` via the stripped adversary `A'`, with no external
+witness struct or message-completeness hypothesis. Still conditional on `Stage1LeafCTContracts`
+(external per-leaf CT assumptions) and the explicit spread, admissible-key, DFR, and AEAD
+hypotheses of `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le`. -/
 theorem leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]

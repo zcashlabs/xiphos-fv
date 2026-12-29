@@ -45,8 +45,7 @@ unconditional Kopis collision-weight bounds of `Xiphos.Kopis.CollWeight`.
   uniform `A` and unseeded `cbdSecretPMF`; they do not discharge fixed-key seeded spreadness
   (`AdmissibleKeySeededSpreadAssumptionA4`).
 
-All proofs use standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) with zero
-`native_decide`.
+All proofs use standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`).
 -/
 
 namespace Xiphos.QROM
@@ -164,7 +163,8 @@ theorem of_invol_eval_fin {n : ℕ} (step : S → (Fin n → Y) → S) (pts : S 
     · intro h; exact absurd (Finset.mem_univ _) h
   simpa only [hexp] using IsIndPoly.sum fun v => prod_indicator_mul (pts s) v (hψ (step s v))
 
-/-- An `involUnitary` whose transition reads `f` via a conditional single point (`none` skips `f`). -/
+/-- An `involUnitary` whose transition reads `f` via a conditional single point (`none` skips
+`f`). -/
 theorem of_invol_eval1_opt (step : S → Option Y → S) (pt? : S → Option α) :
     HasIndPolyStep (α := α) (Y := Y) 1
       (fun f => involUnitary fun s => step s ((pt? s).map f)) := by
@@ -313,7 +313,7 @@ private theorem isIndPoly_measProb_of_coord {α Y S : Type*}
   rw [show 2 * q = q + q by omega]
   simpa only [hme] using IsIndPoly.sum fun s => (hP s).conj.mul (hP s)
 
-/-- Helper rewriting `∑ b, ((sched b).map (fun j => if j = i then d else 0)).sum = d * totalQueryCount sched i`. -/
+/-- Rewrites the schedule indicator sum as `d * totalQueryCount sched i`. -/
 private theorem sum_map_ite_eq_mul_count (sched : Fin (qD + 1) → List XiphosOracleId)
     (i : XiphosOracleId) (d : ℕ) :
     (∑ b : Fin (qD + 1), ((sched b).map fun j => if j = i then d else 0).sum) =
@@ -524,7 +524,8 @@ theorem isIndPoly_g3_hSs (cfg : HonestQromConfig T M m)
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- Exact `IsIndPoly (2 * (A.qRO .H_KDF + qD))` degree of Game 3's acceptance probability in `hKdf`. -/
+/-- Exact `IsIndPoly (2 * (A.qRO .H_KDF + qD))` degree of Game 3's acceptance probability in
+`hKdf`. -/
 theorem isIndPoly_g3_hKdf (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W)
     (pubKeys : Fin M → T.Pk) (ctStar : T.Ct) (cStar : T.AeadCt)
@@ -1111,8 +1112,8 @@ theorem probImplG3_poly_eq (cfg : HonestQromConfig T M m)
           norm_mixedInitState_ihq])⟩
     · exact ⟨le_rfl, zero_le_one⟩)).symm
 
-/-- Exact Game 3 `probImplG3` equality after replacing the 6 auxiliary tables by `k`-wise uniform
-distributions (matches `probImplG3` directly with zero error). -/
+/-- **Game 3 `probImplG3` with `k`-wise uniform tables.** Exact equality after replacing the 6
+non-`H_pk`, non-`H_FO` tables with `KWiseUniform` distributions. -/
 theorem probImplG3_eq_poly_expect (cfg : HonestQromConfig T M m)
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Secret] [Nonempty Secret] [Fintype EncSecret] [Nonempty EncSecret]
@@ -1226,7 +1227,8 @@ noncomputable def implAeadIndCpaAdvPoly (cfg : HonestQromConfig T M m)
     bernoulliPMF p hp.1 hp.2
 
 omit [Fintype T.FoRand] in
-/-- Exact `mlwrAdvantage` equality between `implGame34KeysDistPoly` and `implGame34KeysDist`. -/
+/-- Exact distinguisher equality between `implGame34KeysDistPoly` and `implGame34KeysDist`
+(implying identical `mlwrAdvantage`). -/
 theorem implGame34KeysDistPoly_eq (cfg : HonestQromConfig T M m)
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype EncSecret] [Nonempty EncSecret] [Fintype Sample] [Nonempty Sample]
@@ -1252,7 +1254,8 @@ theorem implGame34KeysDistPoly_eq (cfg : HonestQromConfig T M m)
   exact congrArg MLWRDistinguisher.mk (funext hfun)
 
 omit [Fintype T.FoRand] in
-/-- Exact `mlwrAdvantage` equality between `implGame34CtDistPoly` and `implGame34CtDist`. -/
+/-- Exact distinguisher equality between `implGame34CtDistPoly` and `implGame34CtDist` (implying
+identical `mlwrAdvantage`). -/
 theorem implGame34CtDistPoly_eq (cfg : HonestQromConfig T M m)
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype EncSecret] [Nonempty EncSecret] [Fintype Sample] [Nonempty Sample]
@@ -1320,7 +1323,8 @@ theorem implAeadIndCpaAdvPoly_game_eq (cfg : HonestQromConfig T M m)
       implSampleRunPoly_eq cfg A b hDivU hCtU hSsU hFbU hKdfU hQU _ _ _)
 
 /-- Concrete finite-field `bitVecPolyOraclePMF` instantiation for all 6 non-`H_pk`, non-`H_FO`
-tables of Game 3 (`probImplG3`), taking explicit injective domain encodings into `GaloisField 2 d`. -/
+tables of Game 3 (`probImplG3`), taking explicit injective domain encodings into
+`GaloisField 2 d`. -/
 theorem probImplG3_bitVecPolyOracle_eq (cfg : HonestQromConfig T M m)
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Secret] [Nonempty Secret] [Fintype EncSecret] [Nonempty EncSecret]
@@ -1452,7 +1456,7 @@ theorem abs_pmf_tsum_sub_ite_mask_collWeight_le {Pk Sk Msg Nonce Ct : Type*}
     linarith
   exact (abs_pmf_tsum_sub_ite_mask_le keyGen (fun ks => admissiblePk ks.1) F G hF hG).trans hcw_le
 
-/-- Private shared helper lifting any finite `collWeight` bound into a masked `Resampling` bound. -/
+/-- Lifts any finite `collWeight` bound into a masked `Resampling` bound. -/
 private theorem resampling_collWeight_of_le {Pk Sk Msg Nonce Ct : Type*}
     [DecidableEq Ct] (keyGen : PMF (Pk × Sk)) (msgDist : PMF Msg) (nonceDist : PMF Nonce)
     (enc : Pk → Msg → Nonce → Ct) {B : ℝ≥0∞} (hB : B ≠ ∞)
