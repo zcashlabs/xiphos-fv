@@ -361,8 +361,9 @@ adversary against real `decapU12Game0Comp` with all 7 random oracles live. -/
 noncomputable abbrev unifiedGame0Dist := @Xiphos.Security.unifiedGame0Dist
 
 /-- Real classical-ROM Game 0 experimental U-12 decapsulation oracle computation (queries `H_fb`
-with `z` on failure, though fixed-table outcome is independent of `z` and never returns a fallback
-key). Linked for result equality only to `decapU12With` / `DeferredOrderDecap`. -/
+with `z` on every path and uses the answer only on failure, so fixed-table outcome is independent
+of `z` and never returns a fallback key). Linked for result equality only to `decapU12With` /
+`DeferredOrderDecap`. -/
 abbrev decapU12Game0Comp := @Xiphos.Security.decapU12Game0Comp
 
 /-- **Canonical Honest Live Interactive QROM Game 0 Acceptance Probability**:
