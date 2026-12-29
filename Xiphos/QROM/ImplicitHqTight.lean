@@ -35,14 +35,21 @@ in `implicitHqGoodCoinsPerBitBound`:
   `48 * q_FO^2 * εDfr`.
 * `honest_implicit_hq_tight_ind_cca2_u12_prob_le` — end-to-end IND-CCA2 and Berik U-12 capstone
   using `implicitHqTightPerBitBound` (pays `4 * εBadKey` instead of `3 * εBadKey`).
-* `xiphos{768,1024}_implicit_hq_{goodCoins_wave11,tight}_stat_arith` — power-of-two statistical
-  subtotal bounds at `q = 2^48`, `q = 2^64`, and maximum achievable `q`.
+* `xiphos{768,1024}_implicit_hq_{goodCoins_wave11,tight}_stat_arith`,
+  `xiphos{768,1024}_implicit_hq_tight_munion_stat_arith`, and
+  `xiphos{768,1024}_implicit_hq_tight_stat_arith_g242` — power-of-two statistical subtotal bounds
+  at `γ = 255` and `γ = 242`, across single-key, conditional, and `M`-union DFR values.
 
 ## Scope and caveats
-The concrete arithmetic theorems exclude `εBadKey`, `qD * εFresh`, and computational terms. They
-treat `PublishedKeyDfrBound` as a parameter `δ` (the single-key DFRs `2^-136`/`2^-165` require an
-unproved independence assumption across the `M` keys, whereas union-bounding per-key marginals
-only gives `2^-116`/`2^-145`, leaving Kopis-768 above `1` at `q = 2^64`).
+The concrete arithmetic theorems are formula evaluations of the statistical subtotal substituting
+`εSpreadUnpub := εSpread` and `pkeChallengeDfr ≤ δ`, excluding `8 * εBadKey` (two-bit;
+`6 * εBadKey` for Wave 11), `2 * qD * εBadSingle` (when `εSpreadUnpub` carries a bad-matrix tail),
+`2 * qD * εFresh`, and computational terms (`2 * (q_FO + q_ss) * √Adv_OW`, sampler, and MLWR terms).
+They treat `PublishedKeyDfrBound` as a parameter `δ`: even independence across the `M` keys still
+yields `𝔼[max_j X_j] ≈ 1 - (1 - δ)^M ≈ M * δ`. Closing the 20-bit gap between single-key DFRs
+(`2^-136`/`2^-165`) and `M`-key union-bound marginals (`2^-116`/`2^-145`) requires sub-exponential
+tail concentration of the per-key DFR over `(s, ρ_j)` (or pulling `⨆ j` outside `𝔼`). At
+`δ = 2^-116`, Kopis-768 exceeds `2^18 > 1` at `q = 2^64` (max `q = 2^54`).
 -/
 
 namespace Xiphos.QROM
@@ -838,7 +845,7 @@ private theorem stdDecompLocal_subset_decomp (S : Finset (BitVec m))
   have hrem_eq : frem = rP + rQ := by dsimp only [frem]; rw [sub_sub, hspan_eq, hf_split]; abel_nf
   have hrem_sub : frem - P frem = rQ := by
     rw [hrem_eq, map_add, hrP_P, hrQ_P, add_zero]; abel
-  refine ⟨by rw [hrem_sub, hK_f, ← ha]; conv_lhs => rw [hf_split, ← hspan_eq]; abel, ?_, ?_⟩
+  refine ⟨by rw [hrem_sub, hK_f, ← ha]; conv_lhs => rw [hf_split, ← hspan_eq]; abel_nf, ?_, ?_⟩
   · rw [hrem_sub, hketV_eq, inner_add_left, inner_smul_left, inner_smul_left, hrQ_U, hrQ_W]; simp
   · rw [hrem_sub]; dsimp only [ketW']
     rw [inner_sub_left, inner_smul_left, inner_smul_left, hrQ_U, hrQ_W]; simp
@@ -8307,9 +8314,10 @@ end TightCapstone
 
 section StatArith
 
-/-- Wave 11 per-bit statistical subtotal of `implicitHqGoodCoinsPerBitBound` (excluding
-`3 * εBadKey`, `qD * εFresh`, and computational terms), evaluated at `q_FO = q_ss = q_ct = q_pk =
-q_div = q_fb = q_KDF = q` and `pkeChallengeDfr ≤ δ`. -/
+/-- Wave 11 per-bit statistical subtotal formula of `implicitHqGoodCoinsPerBitBound`, substituting
+`εSpreadUnpub := εSpread` (`2^-γ`), `q_FO = q_ss = q_ct = q_pk = q_div = q_fb = q_KDF = q`, and
+`pkeChallengeDfr ≤ δ`. Excludes `6 * εBadKey` (two-bit), `2 * qD * εBadSingle` (when `εSpreadUnpub`
+carries a bad-matrix tail), `2 * qD * εFresh`, and computational terms. -/
 noncomputable def implicitHqGoodCoinsStatSubtotal (M m γ q qD : ℕ) (δ : ℝ) : ℝ :=
   let εSpread : ℝ := 1 / (2 ^ γ : ℝ)
   let Qct : ℕ := q + 2 * (M + 1) * q
@@ -8325,9 +8333,11 @@ noncomputable def implicitHqGoodCoinsStatSubtotal (M m γ q qD : ℕ) (δ : ℝ)
     (δ + 48 * (M : ℝ) * ((q + q : ℕ) : ℝ) ^ 2 * δ) +
     (2 * (qD : ℝ) / (2 ^ m : ℝ) + 10 * (q : ℝ) / Real.sqrt (2 ^ m : ℝ))
 
-/-- Tightened per-bit statistical subtotal of `implicitHqTightPerBitBound` (excluding
-`4 * εBadKey`, `qD * εFresh`, and computational terms), evaluated at `q_FO = q_ss = q_ct = q_pk =
-q_div = q_fb = q_KDF = q` and `pkeChallengeDfr ≤ δ`. -/
+/-- Tightened per-bit statistical subtotal formula of `implicitHqTightPerBitBound`, substituting
+`εSpreadUnpub := εSpread` (`2^-γ`), `q_FO = q_ss = q_ct = q_pk = q_div = q_fb = q_KDF = q`, and
+`pkeChallengeDfr ≤ δ`. Excludes `8 * εBadKey` (two-bit), `2 * qD * εBadSingle` (when `εSpreadUnpub`
+carries a bad-matrix tail), `2 * qD * εFresh`, and computational terms
+(`2 * (q_FO + q_ss) * √Adv_OW`, sampler, and MLWR terms). -/
 noncomputable def implicitHqTightStatSubtotal (M m γ q qD : ℕ) (δ : ℝ) : ℝ :=
   let εSpread : ℝ := 1 / (2 ^ γ : ℝ)
   (2 * ((q : ℝ) + (q : ℝ)) / Real.sqrt (2 ^ m : ℝ) +
@@ -8356,9 +8366,24 @@ private lemma sqrt_two_mul_inv_255 : Real.sqrt (2 * (1 / (2 ^ 255 : ℝ))) = 1 /
 private lemma sqrt_le_of_sq_le {a b : ℝ} (hb : 0 ≤ b) (h : a ≤ b ^ 2) : Real.sqrt a ≤ b :=
   (Real.sqrt_le_sqrt h).trans_eq (Real.sqrt_sq hb)
 
-/-- **Wave 11 Kopis-768 statistical subtotal arithmetic.** At `M = 10^6, m = 256, γ = 255,
-δ = 2^-136`, the two-bit Wave 11 subtotal is `< 2^-11` at `(q = 2^48, qD = 2^32)` and `> 2^20 > 1`
-at `(q = 2^64, qD = 2^40)`. -/
+private lemma sqrt_two_mul_inv_242_le : Real.sqrt (2 * (1 / (2 ^ 242 : ℝ))) ≤ 1 / (2 ^ 120 : ℝ) :=
+  sqrt_le_of_sq_le (by norm_num) (by norm_num)
+
+private lemma sqrt_two_mul_M1_256_le :
+    Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) ≤ 1 / (2 ^ 117 : ℝ) :=
+  sqrt_le_of_sq_le (by norm_num) (by norm_num)
+
+private lemma sqrt_two_mul_M_inv_255_le :
+    Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 255 : ℝ))) ≤ 1 / (2 ^ 117 : ℝ) :=
+  sqrt_le_of_sq_le (by norm_num) (by norm_num)
+
+private lemma sqrt_two_mul_M_inv_242_le :
+    Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 242 : ℝ))) ≤ 1 / (2 ^ 110 : ℝ) :=
+  sqrt_le_of_sq_le (by norm_num) (by norm_num)
+
+/-- **Wave 11 Kopis-768 statistical subtotal arithmetic.** Formula evaluation of
+`implicitHqGoodCoinsStatSubtotal` (see its docstring for excluded terms) at `M = 10^6, m = 256,
+γ = 255, δ = 2^-136`: `< 2^-11` at `(2^48, 2^32)` and `> 2^20 > 1` at `(2^64, 2^40)`. -/
 theorem xiphos768_implicit_hq_goodCoins_wave11_stat_arith :
     2 * implicitHqGoodCoinsStatSubtotal (10 ^ 6) 256 255 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 136 : ℝ)) <
       1 / (2 ^ 11 : ℝ) ∧
@@ -8368,9 +8393,9 @@ theorem xiphos768_implicit_hq_goodCoins_wave11_stat_arith :
   simp only [sqrt_two_pow_256, sqrt_two_mul_inv_255]
   constructor <;> norm_num
 
-/-- **Wave 11 Kopis-1024 statistical subtotal arithmetic.** At `M = 10^6, m = 256, γ = 255,
-δ = 2^-165`, the two-bit Wave 11 subtotal is `< 2^-40` at `(q = 2^48, qD = 2^32)` and `> 2^3 > 1`
-at `(q = 2^64, qD = 2^40)`. -/
+/-- **Wave 11 Kopis-1024 statistical subtotal arithmetic.** Formula evaluation of
+`implicitHqGoodCoinsStatSubtotal` (see its docstring for excluded terms) at `M = 10^6, m = 256,
+γ = 255, δ = 2^-165`: `< 2^-40` at `(2^48, 2^32)` and `> 2^3 > 1` at `(2^64, 2^40)`. -/
 theorem xiphos1024_implicit_hq_goodCoins_wave11_stat_arith :
     2 * implicitHqGoodCoinsStatSubtotal (10 ^ 6) 256 255 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 165 : ℝ)) <
       1 / (2 ^ 40 : ℝ) ∧
@@ -8380,10 +8405,11 @@ theorem xiphos1024_implicit_hq_goodCoins_wave11_stat_arith :
   simp only [sqrt_two_pow_256, sqrt_two_mul_inv_255]
   constructor <;> norm_num
 
-/-- **Tightened Kopis-768 statistical subtotal arithmetic.** At `M = 10^6, m = 256, γ = 255`:
-at `δ = 2^-136`, the two-bit subtotal is `< 2^-33` at `(2^48, 2^32)`, `< 2^-1` (`< 1`) at
-`(2^64, 2^40)`, and `> 1` at `(2^65, 2^40)`. At conditional single-key `δ = 2^-131`, the two-bit
-subtotal is `< 1` at `(2^62, 2^40)` and `> 1` at `(2^63, 2^40)` and `(2^64, 2^40)`. -/
+/-- **Tightened Kopis-768 statistical subtotal arithmetic.** Formula evaluation of
+`implicitHqTightStatSubtotal` (see its docstring for excluded terms) at `M = 10^6, m = 256,
+γ = 255`: at `δ = 2^-136`, `< 2^-33` at `(2^48, 2^32)`, `< 2^-1` (`< 1`) at `(2^64, 2^40)`, and
+`> 1` at `(2^65, 2^40)`; at conditional single-key `δ = 2^-131`, `< 1` at `(2^62, 2^40)` and `> 1`
+at `(2^63, 2^40)` and `(2^64, 2^40)`. -/
 theorem xiphos768_implicit_hq_tight_stat_arith :
     2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 136 : ℝ)) <
       1 / (2 ^ 33 : ℝ) ∧
@@ -8477,11 +8503,11 @@ theorem xiphos768_implicit_hq_tight_stat_arith :
         16 * Real.sqrt 2 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
     norm_num at hnn ⊢; linarith
 
-/-- **Tightened Kopis-1024 statistical subtotal arithmetic.** At `M = 10^6, m = 256, γ = 255`:
-at `δ = 2^-165`, the two-bit subtotal is `< 2^-44` at `(2^48, 2^32)`, `< 2^-20` (`< 1`) at
-`(2^64, 2^40)`, `< 1` at `(2^79, 2^40)`, and `> 1` at `(2^80, 2^40)`. At conditional single-key
-`δ = 2^-159`, the two-bit subtotal is `< 2^-20` at `(2^64, 2^40)`, `< 1` at `(2^76, 2^40)`, and
-`> 1` at `(2^77, 2^40)`. -/
+/-- **Tightened Kopis-1024 statistical subtotal arithmetic.** Formula evaluation of
+`implicitHqTightStatSubtotal` (see its docstring for excluded terms) at `M = 10^6, m = 256,
+γ = 255`: at `δ = 2^-165`, `< 2^-44` at `(2^48, 2^32)`, `< 2^-20` at `(2^64, 2^40)`, `< 1` at
+`(2^79, 2^40)`, and `> 1` at `(2^80, 2^40)`; at conditional single-key `δ = 2^-159`, `< 2^-20` at
+`(2^64, 2^40)`, `< 1` at `(2^76, 2^40)`, and `> 1` at `(2^77, 2^40)`. -/
 theorem xiphos1024_implicit_hq_tight_stat_arith :
     2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 165 : ℝ)) <
       1 / (2 ^ 44 : ℝ) ∧
@@ -8606,6 +8632,491 @@ theorem xiphos1024_implicit_hq_tight_stat_arith :
   · have hnn : 0 ≤ 16 * (2 ^ 77 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
         16 * (2 ^ 77 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
         16 * Real.sqrt 2 * (2 ^ 77 : ℝ) * Real.sqrt ((2 ^ 77 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+
+/-- **Tightened Kopis-768 `M`-union statistical subtotal arithmetic.** Formula evaluation of
+`implicitHqTightStatSubtotal` (see its docstring for excluded terms) at `M = 10^6, m = 256,
+γ = 255, δ = 2^-116`: `< 2^-13` at `(2^48, 2^32)`, `< 2^-1` (`< 1`) at `(2^54, 2^32)` and
+`(2^54, 2^40)`, `> 1` at `(2^55, 2^32)` and `(2^55, 2^40)`, and `> 2^18 > 1` at `(2^64, 2^40)`. -/
+theorem xiphos768_implicit_hq_tight_munion_stat_arith :
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 116 : ℝ)) <
+      1 / (2 ^ 13 : ℝ) ∧
+    (2 ^ 18 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 64) (2 ^ 40) (1 / (2 ^ 116 : ℝ)) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 54) (2 ^ 32) (1 / (2 ^ 116 : ℝ)) <
+      1 / (2 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 54) (2 ^ 40) (1 / (2 ^ 116 : ℝ)) <
+      1 / (2 : ℝ) ∧
+    (1 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 55) (2 ^ 32) (1 / (2 ^ 116 : ℝ)) ∧
+    (1 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 55) (2 ^ 40) (1 / (2 ^ 116 : ℝ)) := by
+  have hs_2 : Real.sqrt 2 ≤ 2 := sqrt_le_of_sq_le (by norm_num) (by norm_num)
+  have hs_q48 : Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 104 : ℝ) := by
+    rw [show (2 ^ 48 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 104 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have hs_q54 : Real.sqrt ((2 ^ 54 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 101 : ℝ) := by
+    rw [show (2 ^ 54 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 101 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have h_err : ∀ (q : ℝ), 0 ≤ q →
+      16 * q * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * q * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 255 : ℝ))) ≤
+      32 * q / (2 ^ 117 : ℝ) := fun q hq => by
+    have h1 := mul_le_mul_of_nonneg_left sqrt_two_mul_M1_256_le (by linarith : 0 ≤ 16 * q)
+    have h2 := mul_le_mul_of_nonneg_left sqrt_two_mul_M_inv_255_le (by linarith : 0 ≤ 16 * q)
+    linarith
+  unfold implicitHqTightStatSubtotal
+  simp only [sqrt_two_pow_256, sqrt_two_mul_inv_255, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_add,
+    Nat.cast_one, Nat.cast_mul]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · have he := h_err (2 ^ 48) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ) := by rw [hs_q48]; nlinarith
+    linarith [he, hq, (by norm_num : 2 * (2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 32 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 255 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 32 * (2 ^ 48 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 32 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 48 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 255 : ℝ)) + (2 ^ 32 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      ((2 ^ 32 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      (2 * (2 ^ 32 : ℝ) * (1 / (2 ^ 127 : ℝ))) +
+      (1 / (2 ^ 116 : ℝ) + 48 * (2 ^ 48 : ℝ) ^ 2 * (1 / (2 ^ 116 : ℝ)) + 32 * (2 ^ 48 : ℝ) / (2 ^ 117 : ℝ) +
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ)) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 48 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 13 : ℝ))]
+  · have hnn : 0 ≤ 16 * (2 ^ 64 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 64 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+  · have he := h_err (2 ^ 54) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 54 : ℝ) * Real.sqrt ((2 ^ 54 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 54 : ℝ) / (2 ^ 101 : ℝ) := by rw [hs_q54]; nlinarith
+    linarith [he, hq, (by norm_num : 2 * (2 * ((2 ^ 54 : ℝ) + (2 ^ 54 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 32 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 54 : ℝ) + (2 ^ 54 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 255 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 32 * (2 ^ 54 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 32 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 54 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 255 : ℝ)) + (2 ^ 32 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      ((2 ^ 32 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      (2 * (2 ^ 32 : ℝ) * (1 / (2 ^ 127 : ℝ))) +
+      (1 / (2 ^ 116 : ℝ) + 48 * (2 ^ 54 : ℝ) ^ 2 * (1 / (2 ^ 116 : ℝ)) + 32 * (2 ^ 54 : ℝ) / (2 ^ 117 : ℝ) +
+        32 * (2 ^ 54 : ℝ) / (2 ^ 101 : ℝ)) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 54 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 : ℝ))]
+  · have he := h_err (2 ^ 54) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 54 : ℝ) * Real.sqrt ((2 ^ 54 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 54 : ℝ) / (2 ^ 101 : ℝ) := by rw [hs_q54]; nlinarith
+    linarith [he, hq, (by norm_num : 2 * (2 * ((2 ^ 54 : ℝ) + (2 ^ 54 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 54 : ℝ) + (2 ^ 54 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 255 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 32 * (2 ^ 54 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 54 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 255 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) * (1 / (2 ^ 127 : ℝ))) +
+      (1 / (2 ^ 116 : ℝ) + 48 * (2 ^ 54 : ℝ) ^ 2 * (1 / (2 ^ 116 : ℝ)) + 32 * (2 ^ 54 : ℝ) / (2 ^ 117 : ℝ) +
+        32 * (2 ^ 54 : ℝ) / (2 ^ 101 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 54 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 : ℝ))]
+  · have hnn : 0 ≤ 16 * (2 ^ 55 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 55 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 55 : ℝ) * Real.sqrt ((2 ^ 55 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+  · have hnn : 0 ≤ 16 * (2 ^ 55 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 55 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 55 : ℝ) * Real.sqrt ((2 ^ 55 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+
+/-- **Tightened Kopis-1024 `M`-union statistical subtotal arithmetic.** Formula evaluation of
+`implicitHqTightStatSubtotal` (see its docstring for excluded terms) at `M = 10^6, m = 256,
+γ = 255, δ = 2^-145`: `< 2^-42` at `(2^48, 2^32)`, `< 2^-10` at `(2^64, 2^40)`, `< 1` at
+`(2^69, 2^40)`, and `> 1` at `(2^70, 2^40)`. -/
+theorem xiphos1024_implicit_hq_tight_munion_stat_arith :
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 145 : ℝ)) <
+      1 / (2 ^ 42 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 64) (2 ^ 40) (1 / (2 ^ 145 : ℝ)) <
+      1 / (2 ^ 10 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 69) (2 ^ 40) (1 / (2 ^ 145 : ℝ)) <
+      (1 : ℝ) ∧
+    (1 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 255 (2 ^ 70) (2 ^ 40) (1 / (2 ^ 145 : ℝ)) := by
+  have hs_2 : Real.sqrt 2 ≤ 2 := sqrt_le_of_sq_le (by norm_num) (by norm_num)
+  have hs_q48 : Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 104 : ℝ) := by
+    rw [show (2 ^ 48 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 104 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have hs_q64 : Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 96 : ℝ) := by
+    rw [show (2 ^ 64 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 96 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have hq69 : Real.sqrt 2 * Real.sqrt ((2 ^ 69 : ℝ) / (2 ^ 256 : ℝ)) ≤ 1 / (2 ^ 92 : ℝ) := by
+    have hsq : (Real.sqrt 2 * Real.sqrt ((2 ^ 69 : ℝ) / (2 ^ 256 : ℝ))) ^ 2 ≤
+        (1 / (2 ^ 92 : ℝ)) ^ 2 := by
+      rw [mul_pow, Real.sq_sqrt (by norm_num), Real.sq_sqrt (by norm_num)]; norm_num
+    nlinarith [mul_nonneg (Real.sqrt_nonneg 2) (Real.sqrt_nonneg ((2 ^ 69 : ℝ) / (2 ^ 256 : ℝ)))]
+  have h_err : ∀ (q : ℝ), 0 ≤ q →
+      16 * q * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * q * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 255 : ℝ))) ≤
+      32 * q / (2 ^ 117 : ℝ) := fun q hq => by
+    have h1 := mul_le_mul_of_nonneg_left sqrt_two_mul_M1_256_le (by linarith : 0 ≤ 16 * q)
+    have h2 := mul_le_mul_of_nonneg_left sqrt_two_mul_M_inv_255_le (by linarith : 0 ≤ 16 * q)
+    linarith
+  unfold implicitHqTightStatSubtotal
+  simp only [sqrt_two_pow_256, sqrt_two_mul_inv_255, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_add,
+    Nat.cast_one, Nat.cast_mul]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · have he := h_err (2 ^ 48) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ) := by rw [hs_q48]; nlinarith
+    linarith [he, hq, (by norm_num : 2 * (2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 32 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 255 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 32 * (2 ^ 48 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 32 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 48 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 255 : ℝ)) + (2 ^ 32 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      ((2 ^ 32 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      (2 * (2 ^ 32 : ℝ) * (1 / (2 ^ 127 : ℝ))) +
+      (1 / (2 ^ 145 : ℝ) + 48 * (2 ^ 48 : ℝ) ^ 2 * (1 / (2 ^ 145 : ℝ)) + 32 * (2 ^ 48 : ℝ) / (2 ^ 117 : ℝ) +
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ)) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 48 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 42 : ℝ))]
+  · have he := h_err (2 ^ 64) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 64 : ℝ) / (2 ^ 96 : ℝ) := by rw [hs_q64]; nlinarith
+    linarith [he, hq, (by norm_num : 2 * (2 * ((2 ^ 64 : ℝ) + (2 ^ 64 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 64 : ℝ) + (2 ^ 64 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 255 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 32 * (2 ^ 64 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 64 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 255 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) * (1 / (2 ^ 127 : ℝ))) +
+      (1 / (2 ^ 145 : ℝ) + 48 * (2 ^ 64 : ℝ) ^ 2 * (1 / (2 ^ 145 : ℝ)) + 32 * (2 ^ 64 : ℝ) / (2 ^ 117 : ℝ) +
+        32 * (2 ^ 64 : ℝ) / (2 ^ 96 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 64 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 10 : ℝ))]
+  · have he := h_err (2 ^ 69) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 69 : ℝ) * Real.sqrt ((2 ^ 69 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        16 * (2 ^ 69 : ℝ) / (2 ^ 92 : ℝ) := by
+      have := mul_le_mul_of_nonneg_left hq69 (by norm_num : (0 : ℝ) ≤ 16 * (2 ^ 69 : ℝ))
+      linarith
+    linarith [he, hq, (by norm_num : 2 * (2 * ((2 ^ 69 : ℝ) + (2 ^ 69 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 69 : ℝ) + (2 ^ 69 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 255 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 32 * (2 ^ 69 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 69 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 255 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) * (1 / (2 ^ 127 : ℝ))) +
+      (1 / (2 ^ 145 : ℝ) + 48 * (2 ^ 69 : ℝ) ^ 2 * (1 / (2 ^ 145 : ℝ)) + 32 * (2 ^ 69 : ℝ) / (2 ^ 117 : ℝ) +
+        16 * (2 ^ 69 : ℝ) / (2 ^ 92 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 69 : ℝ) / (2 ^ 128 : ℝ))) < (1 : ℝ))]
+  · have hnn : 0 ≤ 16 * (2 ^ 70 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 70 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 255 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 70 : ℝ) * Real.sqrt ((2 ^ 70 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+
+/-- **Tightened Kopis-768 statistical subtotal arithmetic at `γ = 242`.** Formula evaluation of
+`implicitHqTightStatSubtotal` (see its docstring for excluded terms) at `M = 10^6, m = 256,
+γ = 242` (matching `εSam ≤ 2^-243`): single-key `δ = 2^-136` clears `< 2^-33` at `(2^48, 2^32)`,
+`< 2^-1` (`< 1`) at `(2^64, 2^40)`, and exceeds `1` at `(2^65, 2^40)`; `M`-union `δ = 2^-116`
+clears `< 2^-13` at `(2^48, 2^32)`, `< 2^-1` at `(2^54, 2^32)` and `(2^54, 2^40)`, and exceeds `1`
+at `(2^55, 2^40)` and `2^18` at `(2^64, 2^40)`. -/
+theorem xiphos768_implicit_hq_tight_stat_arith_g242 :
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 136 : ℝ)) <
+      1 / (2 ^ 33 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 64) (2 ^ 40) (1 / (2 ^ 136 : ℝ)) <
+      1 / (2 : ℝ) ∧
+    (1 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 65) (2 ^ 40) (1 / (2 ^ 136 : ℝ)) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 116 : ℝ)) <
+      1 / (2 ^ 13 : ℝ) ∧
+    (2 ^ 18 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 64) (2 ^ 40) (1 / (2 ^ 116 : ℝ)) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 54) (2 ^ 32) (1 / (2 ^ 116 : ℝ)) <
+      1 / (2 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 54) (2 ^ 40) (1 / (2 ^ 116 : ℝ)) <
+      1 / (2 : ℝ) ∧
+    (1 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 55) (2 ^ 40) (1 / (2 ^ 116 : ℝ)) := by
+  have hs_2 : Real.sqrt 2 ≤ 2 := sqrt_le_of_sq_le (by norm_num) (by norm_num)
+  have hs_q48 : Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 104 : ℝ) := by
+    rw [show (2 ^ 48 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 104 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have hs_q54 : Real.sqrt ((2 ^ 54 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 101 : ℝ) := by
+    rw [show (2 ^ 54 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 101 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have hs_q64 : Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 96 : ℝ) := by
+    rw [show (2 ^ 64 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 96 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have h_err : ∀ (q : ℝ), 0 ≤ q →
+      16 * q * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * q * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 242 : ℝ))) ≤
+      16 * q / (2 ^ 117 : ℝ) + 16 * q / (2 ^ 110 : ℝ) := fun q hq => by
+    have h1 := mul_le_mul_of_nonneg_left sqrt_two_mul_M1_256_le (by linarith : 0 ≤ 16 * q)
+    have h2 := mul_le_mul_of_nonneg_left sqrt_two_mul_M_inv_242_le (by linarith : 0 ≤ 16 * q)
+    linarith
+  have h_d242 : ∀ (qD : ℝ), 0 ≤ qD →
+      2 * qD * Real.sqrt (2 * (1 / (2 ^ 242 : ℝ))) ≤ 2 * qD / (2 ^ 120 : ℝ) := fun qD hqD => by
+    have h1 := mul_le_mul_of_nonneg_left sqrt_two_mul_inv_242_le (by linarith : 0 ≤ 2 * qD)
+    linarith
+  unfold implicitHqTightStatSubtotal
+  simp only [sqrt_two_pow_256, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_add, Nat.cast_one,
+    Nat.cast_mul]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · have he := h_err (2 ^ 48) (by norm_num)
+    have hd := h_d242 (2 ^ 32) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ) := by rw [hs_q48]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 32 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 136 : ℝ) + 32 * (2 ^ 48 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 32 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 48 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 136 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 136 : ℝ) + 48 * (2 ^ 48 : ℝ) ^ 2 * (1 / (2 ^ 136 : ℝ)) +
+        16 * (2 ^ 48 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 48 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ)) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 48 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 33 : ℝ))]
+  · have he := h_err (2 ^ 64) (by norm_num)
+    have hd := h_d242 (2 ^ 40) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 64 : ℝ) / (2 ^ 96 : ℝ) := by rw [hs_q64]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 64 : ℝ) + (2 ^ 64 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 64 : ℝ) + (2 ^ 64 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 136 : ℝ) + 32 * (2 ^ 64 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 64 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 136 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 136 : ℝ) + 48 * (2 ^ 64 : ℝ) ^ 2 * (1 / (2 ^ 136 : ℝ)) +
+        16 * (2 ^ 64 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 64 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 64 : ℝ) / (2 ^ 96 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 64 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 : ℝ))]
+  · have hnn : 0 ≤ 2 * (2 ^ 40 : ℝ) * Real.sqrt (2 * (1 / (2 ^ 242 : ℝ))) +
+        16 * (2 ^ 65 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 65 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 65 : ℝ) * Real.sqrt ((2 ^ 65 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+  · have he := h_err (2 ^ 48) (by norm_num)
+    have hd := h_d242 (2 ^ 32) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ) := by rw [hs_q48]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 32 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 32 * (2 ^ 48 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 32 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 48 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 48 * (2 ^ 48 : ℝ) ^ 2 * (1 / (2 ^ 116 : ℝ)) +
+        16 * (2 ^ 48 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 48 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ)) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 48 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 13 : ℝ))]
+  · have hnn : 0 ≤ 2 * (2 ^ 40 : ℝ) * Real.sqrt (2 * (1 / (2 ^ 242 : ℝ))) +
+        16 * (2 ^ 64 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 64 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+  · have he := h_err (2 ^ 54) (by norm_num)
+    have hd := h_d242 (2 ^ 32) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 54 : ℝ) * Real.sqrt ((2 ^ 54 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 54 : ℝ) / (2 ^ 101 : ℝ) := by rw [hs_q54]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 54 : ℝ) + (2 ^ 54 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 32 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 54 : ℝ) + (2 ^ 54 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 32 * (2 ^ 54 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 32 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 54 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 48 * (2 ^ 54 : ℝ) ^ 2 * (1 / (2 ^ 116 : ℝ)) +
+        16 * (2 ^ 54 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 54 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 54 : ℝ) / (2 ^ 101 : ℝ)) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 54 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 : ℝ))]
+  · have he := h_err (2 ^ 54) (by norm_num)
+    have hd := h_d242 (2 ^ 40) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 54 : ℝ) * Real.sqrt ((2 ^ 54 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 54 : ℝ) / (2 ^ 101 : ℝ) := by rw [hs_q54]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 54 : ℝ) + (2 ^ 54 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 54 : ℝ) + (2 ^ 54 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 32 * (2 ^ 54 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 54 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 116 : ℝ) + 48 * (2 ^ 54 : ℝ) ^ 2 * (1 / (2 ^ 116 : ℝ)) +
+        16 * (2 ^ 54 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 54 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 54 : ℝ) / (2 ^ 101 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 54 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 : ℝ))]
+  · have hnn : 0 ≤ 2 * (2 ^ 40 : ℝ) * Real.sqrt (2 * (1 / (2 ^ 242 : ℝ))) +
+        16 * (2 ^ 55 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 55 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 55 : ℝ) * Real.sqrt ((2 ^ 55 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+
+/-- **Tightened Kopis-1024 statistical subtotal arithmetic at `γ = 242`.** Formula evaluation of
+`implicitHqTightStatSubtotal` (see its docstring for excluded terms) at `M = 10^6, m = 256,
+γ = 242` (matching `εSam ≤ 2^-243`): single-key `δ = 2^-165` clears `< 2^-44` at `(2^48, 2^32)`,
+`< 2^-20` at `(2^64, 2^40)`, `< 1` at `(2^79, 2^40)`, and exceeds `1` at `(2^80, 2^40)`; `M`-union
+`δ = 2^-145` clears `< 2^-42` at `(2^48, 2^32)`, `< 2^-10` at `(2^64, 2^40)`, `< 1` at
+`(2^69, 2^40)`, and exceeds `1` at `(2^70, 2^40)`. -/
+theorem xiphos1024_implicit_hq_tight_stat_arith_g242 :
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 165 : ℝ)) <
+      1 / (2 ^ 44 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 64) (2 ^ 40) (1 / (2 ^ 165 : ℝ)) <
+      1 / (2 ^ 20 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 79) (2 ^ 40) (1 / (2 ^ 165 : ℝ)) <
+      (1 : ℝ) ∧
+    (1 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 80) (2 ^ 40) (1 / (2 ^ 165 : ℝ)) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 48) (2 ^ 32) (1 / (2 ^ 145 : ℝ)) <
+      1 / (2 ^ 42 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 64) (2 ^ 40) (1 / (2 ^ 145 : ℝ)) <
+      1 / (2 ^ 10 : ℝ) ∧
+    2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 69) (2 ^ 40) (1 / (2 ^ 145 : ℝ)) <
+      (1 : ℝ) ∧
+    (1 : ℝ) <
+      2 * implicitHqTightStatSubtotal (10 ^ 6) 256 242 (2 ^ 70) (2 ^ 40) (1 / (2 ^ 145 : ℝ)) := by
+  have hs_2 : Real.sqrt 2 ≤ 2 := sqrt_le_of_sq_le (by norm_num) (by norm_num)
+  have hs_q48 : Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 104 : ℝ) := by
+    rw [show (2 ^ 48 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 104 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have hs_q64 : Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) = 1 / (2 ^ 96 : ℝ) := by
+    rw [show (2 ^ 64 : ℝ) / (2 ^ 256 : ℝ) = (1 / (2 ^ 96 : ℝ)) ^ 2 by norm_num,
+      Real.sqrt_sq (by norm_num)]
+  have hq69 : Real.sqrt 2 * Real.sqrt ((2 ^ 69 : ℝ) / (2 ^ 256 : ℝ)) ≤ 1 / (2 ^ 92 : ℝ) := by
+    have hsq : (Real.sqrt 2 * Real.sqrt ((2 ^ 69 : ℝ) / (2 ^ 256 : ℝ))) ^ 2 ≤
+        (1 / (2 ^ 92 : ℝ)) ^ 2 := by
+      rw [mul_pow, Real.sq_sqrt (by norm_num), Real.sq_sqrt (by norm_num)]; norm_num
+    nlinarith [mul_nonneg (Real.sqrt_nonneg 2) (Real.sqrt_nonneg ((2 ^ 69 : ℝ) / (2 ^ 256 : ℝ)))]
+  have hq79 : Real.sqrt 2 * Real.sqrt ((2 ^ 79 : ℝ) / (2 ^ 256 : ℝ)) ≤ 1 / (2 ^ 87 : ℝ) := by
+    have hsq : (Real.sqrt 2 * Real.sqrt ((2 ^ 79 : ℝ) / (2 ^ 256 : ℝ))) ^ 2 ≤
+        (1 / (2 ^ 87 : ℝ)) ^ 2 := by
+      rw [mul_pow, Real.sq_sqrt (by norm_num), Real.sq_sqrt (by norm_num)]; norm_num
+    nlinarith [mul_nonneg (Real.sqrt_nonneg 2) (Real.sqrt_nonneg ((2 ^ 79 : ℝ) / (2 ^ 256 : ℝ)))]
+  have h_err : ∀ (q : ℝ), 0 ≤ q →
+      16 * q * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * q * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 242 : ℝ))) ≤
+      16 * q / (2 ^ 117 : ℝ) + 16 * q / (2 ^ 110 : ℝ) := fun q hq => by
+    have h1 := mul_le_mul_of_nonneg_left sqrt_two_mul_M1_256_le (by linarith : 0 ≤ 16 * q)
+    have h2 := mul_le_mul_of_nonneg_left sqrt_two_mul_M_inv_242_le (by linarith : 0 ≤ 16 * q)
+    linarith
+  have h_d242 : ∀ (qD : ℝ), 0 ≤ qD →
+      2 * qD * Real.sqrt (2 * (1 / (2 ^ 242 : ℝ))) ≤ 2 * qD / (2 ^ 120 : ℝ) := fun qD hqD => by
+    have h1 := mul_le_mul_of_nonneg_left sqrt_two_mul_inv_242_le (by linarith : 0 ≤ 2 * qD)
+    linarith
+  unfold implicitHqTightStatSubtotal
+  simp only [sqrt_two_pow_256, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_add, Nat.cast_one,
+    Nat.cast_mul]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · have he := h_err (2 ^ 48) (by norm_num)
+    have hd := h_d242 (2 ^ 32) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ) := by rw [hs_q48]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 32 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + 32 * (2 ^ 48 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 32 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 48 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + 48 * (2 ^ 48 : ℝ) ^ 2 * (1 / (2 ^ 165 : ℝ)) +
+        16 * (2 ^ 48 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 48 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ)) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 48 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 44 : ℝ))]
+  · have he := h_err (2 ^ 64) (by norm_num)
+    have hd := h_d242 (2 ^ 40) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 64 : ℝ) / (2 ^ 96 : ℝ) := by rw [hs_q64]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 64 : ℝ) + (2 ^ 64 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 64 : ℝ) + (2 ^ 64 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + 32 * (2 ^ 64 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 64 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + 48 * (2 ^ 64 : ℝ) ^ 2 * (1 / (2 ^ 165 : ℝ)) +
+        16 * (2 ^ 64 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 64 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 64 : ℝ) / (2 ^ 96 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 64 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 20 : ℝ))]
+  · have he := h_err (2 ^ 79) (by norm_num)
+    have hd := h_d242 (2 ^ 40) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 79 : ℝ) * Real.sqrt ((2 ^ 79 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        16 * (2 ^ 79 : ℝ) / (2 ^ 87 : ℝ) := by
+      have := mul_le_mul_of_nonneg_left hq79 (by norm_num : (0 : ℝ) ≤ 16 * (2 ^ 79 : ℝ))
+      linarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 79 : ℝ) + (2 ^ 79 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 79 : ℝ) + (2 ^ 79 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + 32 * (2 ^ 79 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 79 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 165 : ℝ) + 48 * (2 ^ 79 : ℝ) ^ 2 * (1 / (2 ^ 165 : ℝ)) +
+        16 * (2 ^ 79 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 79 : ℝ) / (2 ^ 110 : ℝ) +
+        16 * (2 ^ 79 : ℝ) / (2 ^ 87 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 79 : ℝ) / (2 ^ 128 : ℝ))) < (1 : ℝ))]
+  · have hnn : 0 ≤ 2 * (2 ^ 40 : ℝ) * Real.sqrt (2 * (1 / (2 ^ 242 : ℝ))) +
+        16 * (2 ^ 80 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 80 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 80 : ℝ) * Real.sqrt ((2 ^ 80 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
+    norm_num at hnn ⊢; linarith
+  · have he := h_err (2 ^ 48) (by norm_num)
+    have hd := h_d242 (2 ^ 32) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 48 : ℝ) * Real.sqrt ((2 ^ 48 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ) := by rw [hs_q48]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 32 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 48 : ℝ) + (2 ^ 48 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 32 * (2 ^ 48 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 32 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 48 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 32 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 48 * (2 ^ 48 : ℝ) ^ 2 * (1 / (2 ^ 145 : ℝ)) +
+        16 * (2 ^ 48 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 48 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 48 : ℝ) / (2 ^ 104 : ℝ)) +
+      (2 * (2 ^ 32 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 48 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 42 : ℝ))]
+  · have he := h_err (2 ^ 64) (by norm_num)
+    have hd := h_d242 (2 ^ 40) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 64 : ℝ) * Real.sqrt ((2 ^ 64 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        32 * (2 ^ 64 : ℝ) / (2 ^ 96 : ℝ) := by rw [hs_q64]; nlinarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 64 : ℝ) + (2 ^ 64 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 64 : ℝ) + (2 ^ 64 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 32 * (2 ^ 64 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 64 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 48 * (2 ^ 64 : ℝ) ^ 2 * (1 / (2 ^ 145 : ℝ)) +
+        16 * (2 ^ 64 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 64 : ℝ) / (2 ^ 110 : ℝ) +
+        32 * (2 ^ 64 : ℝ) / (2 ^ 96 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 64 : ℝ) / (2 ^ 128 : ℝ))) < 1 / (2 ^ 10 : ℝ))]
+  · have he := h_err (2 ^ 69) (by norm_num)
+    have hd := h_d242 (2 ^ 40) (by norm_num)
+    have hq : 16 * Real.sqrt 2 * (2 ^ 69 : ℝ) * Real.sqrt ((2 ^ 69 : ℝ) / (2 ^ 256 : ℝ)) ≤
+        16 * (2 ^ 69 : ℝ) / (2 ^ 92 : ℝ) := by
+      have := mul_le_mul_of_nonneg_left hq69 (by norm_num : (0 : ℝ) ≤ 16 * (2 ^ 69 : ℝ))
+      linarith
+    linarith [he, hd, hq, (by norm_num : 2 * (2 * ((2 ^ 69 : ℝ) + (2 ^ 69 : ℝ)) / (2 ^ 128 : ℝ) +
+      (10 ^ 6 : ℝ) * ((10 ^ 6 : ℝ) - 1) / (2 ^ 256 : ℝ) +
+      (2 ^ 40 : ℝ) * (2 * (10 ^ 6 : ℝ) / (2 ^ 256 : ℝ) + 2 * ((2 ^ 69 : ℝ) + (2 ^ 69 : ℝ)) / (2 ^ 128 : ℝ) + 1 / (2 ^ 242 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 32 * (2 ^ 69 : ℝ) ^ 3 / (2 ^ 256 : ℝ) + 288 * ((2 ^ 40 : ℝ) * ((10 ^ 6 : ℝ) + 1)) / (2 ^ 256 : ℝ) +
+        64 * ((10 ^ 6 : ℝ) + 1) * (2 ^ 69 : ℝ) ^ 2 / (2 ^ 256 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + ((10 ^ 6 : ℝ) - 1) * (1 / (2 ^ 242 : ℝ)) + (2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      ((2 ^ 40 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 120 : ℝ)) +
+      (1 / (2 ^ 145 : ℝ) + 48 * (2 ^ 69 : ℝ) ^ 2 * (1 / (2 ^ 145 : ℝ)) +
+        16 * (2 ^ 69 : ℝ) / (2 ^ 117 : ℝ) + 16 * (2 ^ 69 : ℝ) / (2 ^ 110 : ℝ) +
+        16 * (2 ^ 69 : ℝ) / (2 ^ 92 : ℝ)) +
+      (2 * (2 ^ 40 : ℝ) / (2 ^ 256 : ℝ) + 10 * (2 ^ 69 : ℝ) / (2 ^ 128 : ℝ))) < (1 : ℝ))]
+  · have hnn : 0 ≤ 2 * (2 ^ 40 : ℝ) * Real.sqrt (2 * (1 / (2 ^ 242 : ℝ))) +
+        16 * (2 ^ 70 : ℝ) * Real.sqrt (2 * ((10 ^ 6 : ℝ) + 1) / (2 ^ 256 : ℝ)) +
+        16 * (2 ^ 70 : ℝ) * Real.sqrt (2 * (10 ^ 6 : ℝ) * (1 / (2 ^ 242 : ℝ))) +
+        16 * Real.sqrt 2 * (2 ^ 70 : ℝ) * Real.sqrt ((2 ^ 70 : ℝ) / (2 ^ 256 : ℝ)) := by positivity
     norm_num at hnn ⊢; linarith
 
 end StatArith
