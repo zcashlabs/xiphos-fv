@@ -8,6 +8,7 @@ public import Xiphos.QROM.FailureReduction
 public import Xiphos.QROM.FailingGracefully
 public import Xiphos.QROM.UnpublishedAndIntegrity
 public import Xiphos.QROM.LiveCapstone
+public import Xiphos.QROM.PolyOracle
 public import Mathlib.Algebra.Order.Chebyshev
 public import Mathlib.Tactic.FieldSimp
 public import Mathlib.Tactic.Linarith
@@ -15574,6 +15575,2917 @@ theorem honest_implicit_hq_ind_cca2_u12_prob_le
       (probImplG4Mlwr cfg A br.encodePk br.encodeCt false)
       (probImplG4Mlwr cfg A br.encodePk br.encodeCt true)]
 
+/-! ### Linear-in-`δ` good-coins hybrid (`G1f_diag → G1g_recorded`)
+
+Replaces the `√(2 * εDfr)` bad-entry norm bound in `impl_compDiag_to_compRecorded_prob_le` with a
+per-key polynomial-method interpolation via `poly_step_bound_of_bounded`. For each published key
+`j : Fin M`, scaling bad-entry probability by `t ∈ [0, 1 / εDfr]` conjugates the decompression
+involution into a degree-`1` polynomial matrix in both the primed (`s_t⁻¹ · ψ`) and co-primed
+(`s_t · ψ`) bases, giving degree `≤ 4 * (q_FO + q_ss)` for the acceptance probability and a total
+error of `48 * M * (q_FO + q_ss) ^ 2 * εDfr` across both sides of the exact `all-good` midpoint. -/
+
+section GoodCoinsHybrid
+
+/-- A function `f : ℝ → ℂ` agrees on all of `ℝ` with a complex polynomial of degree at most `d`. -/
+private def HasPolyDeg (d : ℕ) (f : ℝ → ℂ) : Prop :=
+  ∃ p : Polynomial ℂ, p.natDegree ≤ d ∧ ∀ t : ℝ, f t = p.eval (t : ℂ)
+
+private theorem HasPolyDeg.zero {d : ℕ} : HasPolyDeg d (fun _ => 0) :=
+  ⟨0, by simp, fun _ => by simp⟩
+
+private theorem HasPolyDeg.const (c : ℂ) {d : ℕ} : HasPolyDeg d (fun _ => c) :=
+  ⟨Polynomial.C c, by simp, fun _ => by simp⟩
+
+private theorem HasPolyDeg.mono {d₁ d₂ : ℕ} {f : ℝ → ℂ} (h : HasPolyDeg d₁ f) (hle : d₁ ≤ d₂) :
+    HasPolyDeg d₂ f :=
+  let ⟨p, hp, hev⟩ := h; ⟨p, hp.trans hle, hev⟩
+
+private theorem HasPolyDeg.ofReal_linear (a b : ℝ) :
+    HasPolyDeg 1 (fun t => ((a * t + b : ℝ) : ℂ)) :=
+  ⟨Polynomial.C (a : ℂ) * Polynomial.X + Polynomial.C (b : ℂ),
+    (Polynomial.natDegree_add_le _ _).trans (max_le
+      ((Polynomial.natDegree_C_mul_le _ _).trans (by simp)) (by simp)),
+    fun t => by push_cast; simp⟩
+
+private theorem HasPolyDeg.add {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
+    (hf : HasPolyDeg d₁ f) (hg : HasPolyDeg d₂ g) :
+    HasPolyDeg (max d₁ d₂) (fun t => f t + g t) :=
+  let ⟨pf, hpf, hevf⟩ := hf; let ⟨pg, hpg, hevg⟩ := hg
+  ⟨pf + pg, (Polynomial.natDegree_add_le _ _).trans (max_le_max hpf hpg),
+    fun t => by simp [hevf t, hevg t]⟩
+
+private theorem HasPolyDeg.sub {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
+    (hf : HasPolyDeg d₁ f) (hg : HasPolyDeg d₂ g) :
+    HasPolyDeg (max d₁ d₂) (fun t => f t - g t) :=
+  let ⟨pf, hpf, hevf⟩ := hf; let ⟨pg, hpg, hevg⟩ := hg
+  ⟨pf - pg, (Polynomial.natDegree_sub_le _ _).trans (max_le_max hpf hpg),
+    fun t => by simp [hevf t, hevg t]⟩
+
+private theorem HasPolyDeg.mul {d₁ d₂ : ℕ} {f g : ℝ → ℂ}
+    (hf : HasPolyDeg d₁ f) (hg : HasPolyDeg d₂ g) :
+    HasPolyDeg (d₁ + d₂) (fun t => f t * g t) :=
+  let ⟨pf, hpf, hevf⟩ := hf; let ⟨pg, hpg, hevg⟩ := hg
+  ⟨pf * pg, Polynomial.natDegree_mul_le.trans (Nat.add_le_add hpf hpg),
+    fun t => by simp [hevf t, hevg t]⟩
+
+private theorem HasPolyDeg.const_mul {d : ℕ} (c : ℂ) {f : ℝ → ℂ} (hf : HasPolyDeg d f) :
+    HasPolyDeg d (fun t => c * f t) :=
+  by simpa only [zero_add] using (HasPolyDeg.const (d := 0) c).mul hf
+
+private theorem HasPolyDeg.sum {ι : Type*} (s : Finset ι) {d : ℕ} {f : ι → ℝ → ℂ}
+    (hf : ∀ i ∈ s, HasPolyDeg d (f i)) :
+    HasPolyDeg d (fun t => ∑ i ∈ s, f i t) := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => simpa using HasPolyDeg.zero (d := d)
+  | insert a s ha ih =>
+    have h1 := hf a (Finset.mem_insert_self a s)
+    have h2 := ih fun i hi => hf i (Finset.mem_insert_of_mem hi)
+    have h3 := h1.add h2
+    rw [max_self] at h3
+    convert h3 using 1; ext t; exact Finset.sum_insert ha
+
+private theorem HasPolyDeg.conj {d : ℕ} {f : ℝ → ℂ} (hf : HasPolyDeg d f) :
+    HasPolyDeg d (fun t => star (f t)) :=
+  let ⟨p, hp, hev⟩ := hf
+  ⟨p.map (starRingEnd ℂ), Polynomial.natDegree_map_le.trans hp, fun t => by
+    change starRingEnd ℂ (f t) = (p.map (starRingEnd ℂ)).eval (t : ℂ)
+    rw [hev t, ← Polynomial.eval_map_apply (starRingEnd ℂ) (t : ℂ), Complex.conj_ofReal]⟩
+
+private theorem HasPolyDeg.congr {d : ℕ} {f g : ℝ → ℂ} (h : HasPolyDeg d f)
+    (heq : ∀ t, f t = g t) : HasPolyDeg d g :=
+  let ⟨p, hp, hev⟩ := h; ⟨p, hp, fun t => (heq t).symm.trans (hev t)⟩
+
+private theorem qstate_expand {ι : Type*} [Fintype ι] (ψ : QState ι) :
+    letI : DecidableEq ι := Classical.decEq ι
+    ψ = ∑ s' : ι, ψ s' • QState.basis s' := by
+  let : DecidableEq ι := Classical.decEq ι
+  ext s''
+  have hsum : (∑ s' : ι, ψ s' • QState.basis s') s'' = ∑ s' : ι, ψ s' * QState.basis s' s'' := by
+    change (WithLp.ofLp (∑ s' : ι, ψ s' • QState.basis s')) s'' = _
+    rw [WithLp.ofLp_sum, Finset.sum_apply]; rfl
+  rw [hsum, Finset.sum_eq_single s'']
+  · simp [QState.basis]
+  · intro s' _ hne; simp [QState.basis, hne.symm]
+  · simp
+
+private theorem linearMap_apply_eq_sum {ι : Type*} [Fintype ι]
+    (U : QState ι →ₗ[ℂ] QState ι) (ψ : QState ι) (s : ι) :
+    letI : DecidableEq ι := Classical.decEq ι
+    U ψ s = ∑ s' : ι, U (QState.basis s') s * ψ s' := by
+  let : DecidableEq ι := Classical.decEq ι
+  conv_lhs => rw [qstate_expand ψ]
+  rw [map_sum]
+  change (WithLp.ofLp (∑ s' : ι, U (ψ s' • QState.basis s'))) s = _
+  rw [WithLp.ofLp_sum, Finset.sum_apply]
+  refine Finset.sum_congr rfl fun s' _ => ?_
+  rw [map_smul]; exact mul_comm _ _
+
+private theorem HasPolyDeg.linearMap {ι : Type*} [Fintype ι]
+    (U : QState ι →ₗ[ℂ] QState ι) {d : ℕ} {ψ : ℝ → QState ι}
+    (hψ : ∀ s, HasPolyDeg d (fun t => ψ t s)) (s : ι) :
+    HasPolyDeg d (fun t => U (ψ t) s) :=
+  let : DecidableEq ι := Classical.decEq ι
+  (HasPolyDeg.sum Finset.univ fun s' _ => (hψ s').const_mul (U (QState.basis s') s)).congr
+    fun t => (linearMap_apply_eq_sum U (ψ t) s).symm
+
+private theorem continuous_linearMap_apply {ι : Type*} [Fintype ι]
+    (U : QState ι →ₗ[ℂ] QState ι) {ψ : ℝ → QState ι}
+    (hψ : ∀ s, Continuous fun t => ψ t s) (s : ι) :
+    Continuous fun t => U (ψ t) s := by
+  let : DecidableEq ι := Classical.decEq ι
+  have heq : (fun t => U (ψ t) s) = fun t => ∑ s' : ι, U (QState.basis s') s * ψ t s' :=
+    funext fun t => linearMap_apply_eq_sum U (ψ t) s
+  rw [heq]
+  exact continuous_finsetSum _ fun s' _ => continuous_const.mul (hψ s')
+
+private theorem HasPolyDeg.realPart_exists_poly {d : ℕ} {f : ℝ → ℂ} (hf : HasPolyDeg d f) :
+    ∃ p : Polynomial ℝ, p.natDegree ≤ d ∧ ∀ t : ℝ, p.eval t = (f t).re := by
+  rcases hf with ⟨q, hq, hev⟩
+  let p : Polynomial ℝ := ∑ i ∈ Finset.range (q.natDegree + 1),
+    Polynomial.C (q.coeff i).re * Polynomial.X ^ i
+  refine ⟨p, ?_, fun t => ?_⟩
+  · refine Polynomial.natDegree_sum_le_of_forall_le _ _ fun i hi => ?_
+    exact ((Polynomial.natDegree_C_mul_le _ _).trans (by simp)).trans
+      ((Nat.lt_succ_iff.mp (Finset.mem_range.mp hi)).trans hq)
+  · rw [hev t, Polynomial.eval_eq_sum_range (p := q), Complex.re_sum]
+    simp only [p, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
+      Polynomial.eval_pow, Polynomial.eval_X]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    have hpow : ((t : ℂ) ^ i) = ((t ^ i : ℝ) : ℂ) := by push_cast; rfl
+    rw [hpow, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, mul_zero, sub_zero]
+
+/-- Parameterized single-coordinate decompression involution interpolating between the good-only
+uniform superposition (`q = 0`) and `stdDecompMat m` (`q = |B| / 2^m`). Falls back to
+`stdDecompMat m` when `B` or `univ \ B` is empty. -/
+private noncomputable def decompMatParam (B : Finset (BitVec m)) (q : ℝ) :
+    Option (BitVec m) → Option (BitVec m) → ℂ :=
+  let G : Finset (BitVec m) := Finset.univ \ B
+  if B.Nonempty ∧ G.Nonempty then
+    let v : BitVec m → ℝ := fun y =>
+      if y ∈ B then Real.sqrt q / Real.sqrt (B.card : ℝ)
+      else Real.sqrt (1 - q) / Real.sqrt (G.card : ℝ)
+    fun d₁ d₂ => match d₁, d₂ with
+    | none, none => 0
+    | none, some y => (v y : ℂ)
+    | some y, none => (v y : ℂ)
+    | some y₁, some y₂ => (if y₁ = y₂ then (1 : ℂ) else 0) - ((v y₁ * v y₂ : ℝ) : ℂ)
+  else stdDecompMat m
+
+private theorem decompMatParam_symm (B : Finset (BitVec m)) (q : ℝ)
+    (d₁ d₂ : Option (BitVec m)) :
+    decompMatParam B q d₁ d₂ = decompMatParam B q d₂ d₁ := by
+  unfold decompMatParam; dsimp only
+  split_ifs with h
+  · cases d₁ <;> cases d₂ <;> simp [eq_comm, mul_comm]
+  · exact stdDecompMat_symm m d₁ d₂
+
+private theorem star_decompMatParam (B : Finset (BitVec m)) (q : ℝ)
+    (d₁ d₂ : Option (BitVec m)) :
+    starRingEnd ℂ (decompMatParam B q d₁ d₂) = decompMatParam B q d₁ d₂ := by
+  unfold decompMatParam; dsimp only
+  split_ifs with h
+  · cases d₁ <;> cases d₂ <;> simp only [Complex.conj_ofReal, map_zero, map_sub]
+    · split_ifs <;> simp
+  · exact star_stdDecompMat m d₁ d₂
+
+private theorem decompMatParam_mul_self (B : Finset (BitVec m)) {q : ℝ}
+    (hq0 : 0 ≤ q) (hq1 : q ≤ 1) (d₁ d₂ : Option (BitVec m)) :
+    ∑ d : Option (BitVec m), decompMatParam B q d₁ d * decompMatParam B q d d₂ =
+      if d₁ = d₂ then (1 : ℂ) else 0 := by
+  unfold decompMatParam; dsimp only
+  by_cases hBG : B.Nonempty ∧ (Finset.univ \ B).Nonempty
+  · simp_rw [ite_eq_left hBG]
+    set G : Finset (BitVec m) := Finset.univ \ B
+    set v : BitVec m → ℝ := fun y =>
+      if y ∈ B then Real.sqrt q / Real.sqrt (B.card : ℝ)
+      else Real.sqrt (1 - q) / Real.sqrt (G.card : ℝ)
+    have hBpos : (0 : ℝ) < (B.card : ℝ) := Nat.cast_pos.mpr hBG.1.card_pos
+    have hGpos : (0 : ℝ) < (G.card : ℝ) := Nat.cast_pos.mpr hBG.2.card_pos
+    have hsum_vsq : ∑ y : BitVec m, ((v y * v y : ℝ) : ℂ) = 1 := by
+      have hreal : ∑ y : BitVec m, v y * v y = 1 := by
+        rw [← Finset.sum_sdiff (Finset.subset_univ B)]
+        have hB : ∑ y ∈ B, v y * v y = q := by
+          have : ∀ y ∈ B, v y * v y = q / (B.card : ℝ) := fun y hy => by
+            simp only [v, hy, ↓reduceIte]
+            rw [div_mul_div_comm, Real.mul_self_sqrt hq0, Real.mul_self_sqrt hBpos.le]
+          rw [Finset.sum_congr rfl this, Finset.sum_const, nsmul_eq_mul,
+            mul_div_cancel₀ _ hBpos.ne']
+        have hG : ∑ y ∈ G, v y * v y = 1 - q := by
+          have : ∀ y ∈ G, v y * v y = (1 - q) / (G.card : ℝ) := fun y hy => by
+            have hnB : y ∉ B := (Finset.mem_sdiff.mp hy).2
+            simp only [v, hnB, ↓reduceIte]
+            rw [div_mul_div_comm, Real.mul_self_sqrt (sub_nonneg.mpr hq1),
+              Real.mul_self_sqrt hGpos.le]
+          rw [Finset.sum_congr rfl this, Finset.sum_const, nsmul_eq_mul,
+            mul_div_cancel₀ _ hGpos.ne']
+        change (∑ y ∈ G, v y * v y) + (∑ y ∈ B, v y * v y) = 1
+        linarith
+      exact_mod_cast hreal
+    rw [Fintype.sum_option]
+    cases d₁ <;> cases d₂ <;> simp only [mul_zero, zero_mul, zero_add, Option.some.injEq,
+      reduceCtorEq, ↓reduceIte]
+    · exact (Finset.sum_congr rfl fun y _ => by push_cast; rfl).trans hsum_vsq
+    · rename_i y₂
+      have : ∀ y : BitVec m,
+          (v y : ℂ) * ((if y = y₂ then (1 : ℂ) else 0) - ((v y * v y₂ : ℝ) : ℂ)) =
+          (if y = y₂ then (v y₂ : ℂ) else 0) - ((v y * v y : ℝ) : ℂ) * (v y₂ : ℂ) := fun y => by
+        by_cases h : y = y₂ <;> simp [h] <;> ring
+      rw [Finset.sum_congr rfl (fun y _ => this y), Finset.sum_sub_distrib, Finset.sum_ite_eq',
+        ite_eq_left (Finset.mem_univ _), ← Finset.sum_mul, hsum_vsq, one_mul, sub_self]
+    · rename_i y₁
+      have : ∀ y : BitVec m,
+          ((if y₁ = y then (1 : ℂ) else 0) - ((v y₁ * v y : ℝ) : ℂ)) * (v y : ℂ) =
+          (if y₁ = y then (v y₁ : ℂ) else 0) - (v y₁ : ℂ) * ((v y * v y : ℝ) : ℂ) := fun y => by
+        by_cases h : y₁ = y <;> simp [h] <;> ring
+      rw [Finset.sum_congr rfl (fun y _ => this y), Finset.sum_sub_distrib, Finset.sum_ite_eq,
+        ite_eq_left (Finset.mem_univ _), ← Finset.mul_sum, hsum_vsq, mul_one, sub_self]
+    · rename_i y₁ y₂
+      have : ∀ y : BitVec m,
+          ((if y₁ = y then (1 : ℂ) else 0) - ((v y₁ * v y : ℝ) : ℂ)) *
+            ((if y = y₂ then (1 : ℂ) else 0) - ((v y * v y₂ : ℝ) : ℂ)) =
+          (if y₁ = y then (if y = y₂ then (1 : ℂ) else 0) else 0) -
+            (if y₁ = y then ((v y₁ * v y₂ : ℝ) : ℂ) else 0) -
+            (if y = y₂ then ((v y₁ * v y₂ : ℝ) : ℂ) else 0) +
+            ((v y₁ * v y₂ : ℝ) : ℂ) * ((v y * v y : ℝ) : ℂ) := fun y => by
+        by_cases h1 : y₁ = y
+        · subst h1; by_cases h2 : y₁ = y₂ <;> simp [h2] <;> ring
+        · by_cases h2 : y = y₂
+          · subst h2; simp [h1]; ring
+          · simp [h1, h2]; ring
+      have hmid : (v y₁ : ℂ) * (v y₂ : ℂ) = ((v y₁ * v y₂ : ℝ) : ℂ) := by push_cast; ring
+      rw [Finset.sum_congr rfl (fun y _ => this y), Finset.sum_add_distrib, Finset.sum_sub_distrib,
+        Finset.sum_sub_distrib, Finset.sum_ite_eq, Finset.sum_ite_eq, Finset.sum_ite_eq',
+        ite_eq_left (Finset.mem_univ _), ite_eq_left (Finset.mem_univ _),
+        ite_eq_left (Finset.mem_univ _), ← Finset.mul_sum, hsum_vsq, mul_one, hmid]
+      ring
+  · simp_rw [ite_eq_right hBG]; exact stdDecompMat_mul_self m d₁ d₂
+
+private theorem decompMatParam_eq_std_of_eq_div (B : Finset (BitVec m)) :
+    decompMatParam B ((B.card : ℝ) / (2 ^ m : ℝ)) = stdDecompMat m := by
+  unfold decompMatParam; dsimp only
+  split_ifs with hBG
+  · set G : Finset (BitVec m) := Finset.univ \ B
+    have hBpos : (0 : ℝ) < (B.card : ℝ) := Nat.cast_pos.mpr hBG.1.card_pos
+    have hGpos : (0 : ℝ) < (G.card : ℝ) := Nat.cast_pos.mpr hBG.2.card_pos
+    have h2pos : (0 : ℝ) < (2 ^ m : ℝ) := by positivity
+    have hBG_sum : (G.card : ℝ) + (B.card : ℝ) = (2 ^ m : ℝ) := by
+      have : G.card + B.card = Fintype.card (BitVec m) :=
+        Finset.card_sdiff_add_card_eq_card (Finset.subset_univ B)
+      rw [card_bitVec] at this
+      exact_mod_cast this
+    have hv_eq : ∀ y : BitVec m,
+        (if y ∈ B then Real.sqrt ((B.card : ℝ) / (2 ^ m : ℝ)) / Real.sqrt (B.card : ℝ)
+         else Real.sqrt (1 - (B.card : ℝ) / (2 ^ m : ℝ)) / Real.sqrt (G.card : ℝ)) =
+        1 / Real.sqrt (2 ^ m : ℝ) := fun y => by
+      by_cases hy : y ∈ B
+      · rw [ite_eq_left hy, Real.sqrt_div hBpos.le, div_div, mul_comm (Real.sqrt (2 ^ m : ℝ)),
+          ← div_div, div_self (Real.sqrt_pos.mpr hBpos).ne']
+      · rw [ite_eq_right hy, show 1 - (B.card : ℝ) / (2 ^ m : ℝ) = (G.card : ℝ) / (2 ^ m : ℝ) by
+            field_simp [h2pos.ne']; linarith,
+          Real.sqrt_div hGpos.le, div_div, mul_comm (Real.sqrt (2 ^ m : ℝ)),
+          ← div_div, div_self (Real.sqrt_pos.mpr hGpos).ne']
+    ext d₁ d₂
+    cases d₁ <;> cases d₂ <;> simp only [stdDecompMat, hv_eq]
+    · rename_i y₁ y₂
+      congr 1; congr 1
+      rw [div_mul_div_comm, one_mul, Real.mul_self_sqrt h2pos.le]
+  · rfl
+
+private theorem decompMatParam_eq_std_of_empty (q : ℝ) :
+    decompMatParam (∅ : Finset (BitVec m)) q = stdDecompMat m := by
+  unfold decompMatParam; simp
+
+private theorem decompMatParam_zero_vanish_bad (B : Finset (BitVec m))
+    (hG : (Finset.univ \ B).Nonempty) {y : BitVec m} (hy : y ∈ B) :
+    decompMatParam B 0 (some y) none = 0 ∧
+      ∀ y' : BitVec m, y' ∉ B → decompMatParam B 0 (some y) (some y') = 0 := by
+  have hB : B.Nonempty := ⟨y, hy⟩
+  unfold decompMatParam; dsimp only
+  rw [ite_eq_left ⟨hB, hG⟩]
+  refine ⟨by simp [hy], fun y' hy' => ?_⟩
+  have hne : y ≠ y' := fun e => hy' (e ▸ hy)
+  simp [hy, hne]
+
+private theorem decompMatParam_continuous (B : Finset (BitVec m)) {q : ℝ → ℝ}
+    (hq : Continuous q) (d₁ d₂ : Option (BitVec m)) :
+    Continuous fun t => decompMatParam B (q t) d₁ d₂ := by
+  unfold decompMatParam; dsimp only
+  split_ifs with hBG
+  · have hv : ∀ y : BitVec m, Continuous fun t =>
+        if y ∈ B then Real.sqrt (q t) / Real.sqrt (B.card : ℝ)
+        else Real.sqrt (1 - q t) / Real.sqrt ((Finset.univ \ B).card : ℝ) := fun y => by
+      split_ifs
+      · exact (Real.continuous_sqrt.comp hq).div_const _
+      · exact (Real.continuous_sqrt.comp (continuous_const.sub hq)).div_const _
+    cases d₁ <;> cases d₂
+    · exact continuous_const
+    · exact Complex.continuous_ofReal.comp (hv _)
+    · exact Complex.continuous_ofReal.comp (hv _)
+    · exact continuous_const.sub (Complex.continuous_ofReal.comp ((hv _).mul (hv _)))
+  · exact continuous_const
+
+/-- Diagonal similarity factor per coordinate for the primed and co-primed polynomial bases. -/
+private noncomputable def scaleFactorCoord (B : Finset (BitVec m)) (q : ℝ)
+    (d : Option (BitVec m)) : ℝ :=
+  if B.Nonempty ∧ (Finset.univ \ B).Nonempty then
+    match d with
+    | none => 1
+    | some y => if y ∈ B then Real.sqrt q else Real.sqrt (1 - q)
+  else 1
+
+private theorem scaleFactorCoord_pos (B : Finset (BitVec m)) {q : ℝ}
+    (hq0 : 0 < q) (hq1 : q < 1) (d : Option (BitVec m)) :
+    0 < scaleFactorCoord B q d := by
+  unfold scaleFactorCoord
+  by_cases hBG : B.Nonempty ∧ (Finset.univ \ B).Nonempty
+  · rw [ite_eq_left hBG]
+    cases d with
+    | none => norm_num
+    | some y => dsimp only; split_ifs <;> exact Real.sqrt_pos.mpr (by linarith)
+  · rw [ite_eq_right hBG]; norm_num
+
+/-- Primed similarity transform `s⁻¹ · decompMatParam · s`, degree at most `1` in `q`. -/
+private noncomputable def decompMatPrimed (B : Finset (BitVec m)) (q : ℝ) :
+    Option (BitVec m) → Option (BitVec m) → ℂ :=
+  let G : Finset (BitVec m) := Finset.univ \ B
+  if B.Nonempty ∧ G.Nonempty then
+    let a : BitVec m → ℝ := fun y =>
+      if y ∈ B then 1 / Real.sqrt (B.card : ℝ) else 1 / Real.sqrt (G.card : ℝ)
+    let w : BitVec m → ℝ := fun y => if y ∈ B then q else 1 - q
+    fun d₁ d₂ => match d₁, d₂ with
+    | none, none => 0
+    | none, some y => ((w y * a y : ℝ) : ℂ)
+    | some y, none => (a y : ℂ)
+    | some y₁, some y₂ => (if y₁ = y₂ then (1 : ℂ) else 0) - ((a y₁ * (w y₂ * a y₂) : ℝ) : ℂ)
+  else stdDecompMat m
+
+/-- Co-primed similarity transform `s · decompMatParam · s⁻¹`, equal to the transpose of
+`decompMatPrimed`. -/
+private noncomputable def decompMatCoprimed (B : Finset (BitVec m)) (q : ℝ)
+    (d₁ d₂ : Option (BitVec m)) : ℂ :=
+  decompMatPrimed B q d₂ d₁
+
+private theorem decompMatPrimed_sim (B : Finset (BitVec m)) {q : ℝ}
+    (hq0 : 0 < q) (hq1 : q < 1) (d₁ d₂ : Option (BitVec m)) :
+    ((scaleFactorCoord B q d₁ : ℂ)⁻¹) * decompMatParam B q d₁ d₂ *
+        (scaleFactorCoord B q d₂ : ℂ) = decompMatPrimed B q d₁ d₂ := by
+  by_cases hBG : B.Nonempty ∧ (Finset.univ \ B).Nonempty
+  · have hsc : ∀ d, scaleFactorCoord B q d = match d with
+        | none => 1 | some y => if y ∈ B then Real.sqrt q else Real.sqrt (1 - q) := fun d => by
+      unfold scaleFactorCoord; rw [ite_eq_left hBG]
+    have hP : ∀ a b, decompMatParam B q a b =
+        let v := fun y => if y ∈ B then Real.sqrt q / Real.sqrt (B.card : ℝ)
+          else Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ)
+        match a, b with
+        | none, none => 0
+        | none, some y => (v y : ℂ)
+        | some y, none => (v y : ℂ)
+        | some y₁, some y₂ => (if y₁ = y₂ then (1 : ℂ) else 0) - ((v y₁ * v y₂ : ℝ) : ℂ) := fun a b => by
+      unfold decompMatParam; dsimp only; rw [ite_eq_left hBG]
+    have hR : ∀ a b, decompMatPrimed B q a b =
+        let aF := fun y => if y ∈ B then 1 / Real.sqrt (B.card : ℝ)
+          else 1 / Real.sqrt ((Finset.univ \ B).card : ℝ)
+        let wF := fun y => if y ∈ B then q else 1 - q
+        match a, b with
+        | none, none => 0
+        | none, some y => ((wF y * aF y : ℝ) : ℂ)
+        | some y, none => (aF y : ℂ)
+        | some y₁, some y₂ => (if y₁ = y₂ then (1 : ℂ) else 0) - ((aF y₁ * (wF y₂ * aF y₂) : ℝ) : ℂ) :=
+      fun a b => by unfold decompMatPrimed; dsimp only; rw [ite_eq_left hBG]
+    rw [hsc d₁, hsc d₂, hP d₁ d₂, hR d₁ d₂]
+    have hsq1 : Real.sqrt q * Real.sqrt q = q := Real.mul_self_sqrt hq0.le
+    have hsq2 : Real.sqrt (1 - q) * Real.sqrt (1 - q) = 1 - q :=
+      Real.mul_self_sqrt (sub_nonneg.mpr hq1.le)
+    have hne1 : Real.sqrt q ≠ 0 := (Real.sqrt_pos.mpr hq0).ne'
+    have hne2 : Real.sqrt (1 - q) ≠ 0 := (Real.sqrt_pos.mpr (sub_pos.mpr hq1)).ne'
+    cases d₁ <;> cases d₂
+    · simp
+    · rename_i y
+      by_cases hy : y ∈ B <;> simp only [hy, ↓reduceIte, Complex.ofReal_one, inv_one, one_mul]
+      · exact_mod_cast (by field_simp [hne1]; nlinarith [hsq1] :
+          Real.sqrt q / Real.sqrt (B.card : ℝ) * Real.sqrt q = q * (1 / Real.sqrt (B.card : ℝ)))
+      · exact_mod_cast (by field_simp [hne2]; nlinarith [hsq2] :
+          Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ) * Real.sqrt (1 - q) =
+            (1 - q) * (1 / Real.sqrt ((Finset.univ \ B).card : ℝ)))
+    · rename_i y
+      by_cases hy : y ∈ B <;> simp only [hy, ↓reduceIte, Complex.ofReal_one, mul_one]
+      · exact_mod_cast (by field_simp [hne1] :
+          (Real.sqrt q)⁻¹ * (Real.sqrt q / Real.sqrt (B.card : ℝ)) = 1 / Real.sqrt (B.card : ℝ))
+      · exact_mod_cast (by field_simp [hne2] :
+          (Real.sqrt (1 - q))⁻¹ * (Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ)) =
+            1 / Real.sqrt ((Finset.univ \ B).card : ℝ))
+    · rename_i y₁ y₂
+      by_cases h1 : y₁ ∈ B <;> by_cases h2 : y₂ ∈ B <;> by_cases he : y₁ = y₂ <;>
+        simp only [h1, h2, he, ↓reduceIte]
+      · exact_mod_cast (by field_simp [hne1]; nlinarith [hsq1] :
+          (Real.sqrt q)⁻¹ * (1 - Real.sqrt q / Real.sqrt (B.card : ℝ) * (Real.sqrt q / Real.sqrt (B.card : ℝ))) * Real.sqrt q =
+            1 - 1 / Real.sqrt (B.card : ℝ) * (q * (1 / Real.sqrt (B.card : ℝ))))
+      · exact_mod_cast (by field_simp [hne1]; nlinarith [hsq1] :
+          (Real.sqrt q)⁻¹ * (0 - Real.sqrt q / Real.sqrt (B.card : ℝ) * (Real.sqrt q / Real.sqrt (B.card : ℝ))) * Real.sqrt q =
+            0 - 1 / Real.sqrt (B.card : ℝ) * (q * (1 / Real.sqrt (B.card : ℝ))))
+      · exact absurd (he ▸ h1) h2
+      · exact_mod_cast (by field_simp [hne1, hne2]; linear_combination -Real.sqrt q * hsq2 :
+          (Real.sqrt q)⁻¹ * (0 - Real.sqrt q / Real.sqrt (B.card : ℝ) * (Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ))) * Real.sqrt (1 - q) =
+            0 - 1 / Real.sqrt (B.card : ℝ) * ((1 - q) * (1 / Real.sqrt ((Finset.univ \ B).card : ℝ))))
+      · exact absurd (he ▸ h2) h1
+      · exact_mod_cast (by field_simp [hne1, hne2]; linear_combination -Real.sqrt (1 - q) * hsq1 :
+          (Real.sqrt (1 - q))⁻¹ * (0 - Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ) * (Real.sqrt q / Real.sqrt (B.card : ℝ))) * Real.sqrt q =
+            0 - 1 / Real.sqrt ((Finset.univ \ B).card : ℝ) * (q * (1 / Real.sqrt (B.card : ℝ))))
+      · exact_mod_cast (by field_simp [hne2]; nlinarith [hsq2] :
+          (Real.sqrt (1 - q))⁻¹ * (1 - Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ) * (Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ))) * Real.sqrt (1 - q) =
+            1 - 1 / Real.sqrt ((Finset.univ \ B).card : ℝ) * ((1 - q) * (1 / Real.sqrt ((Finset.univ \ B).card : ℝ))))
+      · exact_mod_cast (by field_simp [hne2]; nlinarith [hsq2] :
+          (Real.sqrt (1 - q))⁻¹ * (0 - Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ) * (Real.sqrt (1 - q) / Real.sqrt ((Finset.univ \ B).card : ℝ))) * Real.sqrt (1 - q) =
+            0 - 1 / Real.sqrt ((Finset.univ \ B).card : ℝ) * ((1 - q) * (1 / Real.sqrt ((Finset.univ \ B).card : ℝ))))
+  · have hsc : scaleFactorCoord B q d₁ = 1 ∧ scaleFactorCoord B q d₂ = 1 := by
+      unfold scaleFactorCoord; exact ⟨ite_eq_right hBG, ite_eq_right hBG⟩
+    have hP : decompMatParam B q d₁ d₂ = stdDecompMat m d₁ d₂ := by
+      unfold decompMatParam; dsimp only; rw [ite_eq_right hBG]
+    have hR : decompMatPrimed B q d₁ d₂ = stdDecompMat m d₁ d₂ := by
+      unfold decompMatPrimed; dsimp only; rw [ite_eq_right hBG]
+    rw [hsc.1, hsc.2, hP, hR]
+    simp only [Complex.ofReal_one, inv_one, one_mul, mul_one]
+
+private theorem decompMatCoprimed_sim (B : Finset (BitVec m)) {q : ℝ}
+    (hq0 : 0 < q) (hq1 : q < 1) (d₁ d₂ : Option (BitVec m)) :
+    (scaleFactorCoord B q d₁ : ℂ) * decompMatParam B q d₁ d₂ *
+        ((scaleFactorCoord B q d₂ : ℂ)⁻¹) = decompMatCoprimed B q d₁ d₂ := by
+  unfold decompMatCoprimed
+  rw [← decompMatPrimed_sim B hq0 hq1 d₂ d₁, decompMatParam_symm B q d₁ d₂]
+  ring
+
+private theorem decompMatPrimed_hasPolyDeg_linear (B : Finset (BitVec m)) (a b : ℝ)
+    (d₁ d₂ : Option (BitVec m)) :
+    HasPolyDeg 1 (fun t => decompMatPrimed B (a * t + b) d₁ d₂) := by
+  unfold decompMatPrimed
+  split_ifs with hBG
+  · have hw : ∀ y : BitVec m, HasPolyDeg 1 (fun t =>
+        ((if y ∈ B then a * t + b else 1 - (a * t + b) : ℝ) : ℂ)) := fun y => by
+      by_cases hy : y ∈ B
+      · simpa [hy] using HasPolyDeg.ofReal_linear a b
+      · convert HasPolyDeg.ofReal_linear (-a) (1 - b) using 1; ext t; simp [hy]; ring
+    cases d₁ <;> cases d₂
+    · exact HasPolyDeg.zero
+    · rename_i y
+      convert HasPolyDeg.const_mul
+        ((if y ∈ B then 1 / Real.sqrt (B.card : ℝ)
+          else 1 / Real.sqrt ((Finset.univ \ B).card : ℝ) : ℝ) : ℂ) (hw y) using 1
+      ext t; push_cast; ring
+    · exact HasPolyDeg.const _
+    · rename_i y₁ y₂
+      have hterm := HasPolyDeg.const_mul
+        (((if y₁ ∈ B then 1 / Real.sqrt (B.card : ℝ)
+           else 1 / Real.sqrt ((Finset.univ \ B).card : ℝ)) *
+          (if y₂ ∈ B then 1 / Real.sqrt (B.card : ℝ)
+           else 1 / Real.sqrt ((Finset.univ \ B).card : ℝ)) : ℝ) : ℂ) (hw y₂)
+      have hs := (HasPolyDeg.const (d := 1) (if y₁ = y₂ then (1 : ℂ) else 0)).sub hterm
+      rw [max_self] at hs
+      convert hs using 1; ext t; push_cast; ring
+  · exact HasPolyDeg.const _
+
+private theorem decompMatCoprimed_hasPolyDeg_linear (B : Finset (BitVec m)) (a b : ℝ)
+    (d₁ d₂ : Option (BitVec m)) :
+    HasPolyDeg 1 (fun t => decompMatCoprimed B (a * t + b) d₁ d₂) :=
+  decompMatPrimed_hasPolyDeg_linear B a b d₂ d₁
+
+/-- Diagonal scaling operator on `ISt` multiplying basis state `(a, b, ws, D)` by
+`∏ x, sc x (D x)`. -/
+private noncomputable def dbScale (sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
+    (D : DB (T.Msg × T.PkHash) m) : ℝ :=
+  ∏ x : T.Msg × T.PkHash, sc x (D x)
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct]
+  [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem dbScale_ne_zero {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
+    (hsc : ∀ x d, sc x d ≠ 0) (D : DB (T.Msg × T.PkHash) m) : dbScale sc D ≠ 0 :=
+  Finset.prod_ne_zero_iff.mpr fun x _ => hsc x (D x)
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem dbScale_update_mul_inv {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
+    (hsc : ∀ x d, sc x d ≠ 0) (D : DB (T.Msg × T.PkHash) m)
+    (x : T.Msg × T.PkHash) (d' : Option (BitVec m)) :
+    (dbScale sc D)⁻¹ * dbScale sc (Function.update D x d') = (sc x (D x))⁻¹ * sc x d' := by
+  have h1 : dbScale sc D = sc x (D x) * ∏ y ∈ Finset.univ.erase x, sc y (D y) :=
+    (Finset.mul_prod_erase Finset.univ (fun y => sc y (D y)) (Finset.mem_univ x)).symm
+  have h2 : dbScale sc (Function.update D x d') =
+      sc x d' * ∏ y ∈ Finset.univ.erase x, sc y (D y) := by
+    unfold dbScale
+    rw [← Finset.mul_prod_erase Finset.univ _ (Finset.mem_univ x), Function.update_self]
+    congr 1
+    exact Finset.prod_congr rfl fun y hy => by
+      rw [Function.update_of_ne (Finset.ne_of_mem_erase hy)]
+  have hrest : ∏ y ∈ Finset.univ.erase x, sc y (D y) ≠ 0 :=
+    Finset.prod_ne_zero_iff.mpr fun y _ => hsc y (D y)
+  rw [h1, h2]; field_simp [hsc x (D x), hrest]
+
+private noncomputable def dbScaleOp (sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ) :
+    IOp (T := T) (m := m) (qD := qD) (W := W) where
+  toFun ψ := WithLp.toLp 2 fun t => (dbScale sc t.2.2.2 : ℂ) * ψ t
+  map_add' _ _ := by ext t; simp [mul_add]
+  map_smul' _ _ := by ext t; simp [mul_left_comm]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
+  [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem dbScaleOp_apply (sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
+    (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) (t : ImplBasis T m qD W) :
+    dbScaleOp sc ψ t = (dbScale sc t.2.2.2 : ℂ) * ψ t := rfl
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
+  [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem dbScaleOp_inv_comp {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
+    (hsc : ∀ x d, sc x d ≠ 0) (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
+    dbScaleOp (fun x d => (sc x d)⁻¹) (dbScaleOp sc ψ) = ψ := by
+  ext t
+  have hprod : dbScale (fun x d => (sc x d)⁻¹) t.2.2.2 = (dbScale sc t.2.2.2)⁻¹ := by
+    unfold dbScale; exact Finset.prod_inv_distrib _
+  simp only [dbScaleOp_apply, hprod, ← mul_assoc]
+  have hne : (dbScale sc t.2.2.2 : ℂ) ≠ 0 := by exact_mod_cast dbScale_ne_zero hsc t.2.2.2
+  rw [Complex.ofReal_inv, inv_mul_cancel₀ hne, one_mul]
+
+/-- Local pair decompression parameterized by a matrix `M : Option (BitVec m) → Option (BitVec m) → ℂ`. -/
+private noncomputable def decompLocalPairMat (Mmat : Option (BitVec m) → Option (BitVec m) → ℂ) :
+    QState (BitVec m × Option (BitVec m)) →ₗ[ℂ] QState (BitVec m × Option (BitVec m)) where
+  toFun ψ := WithLp.toLp 2 fun p => ∑ d' : Option (BitVec m), Mmat p.2 d' * ψ (p.1, d')
+  map_add' _ _ := by ext ⟨_, _⟩; simp [mul_add, Finset.sum_add_distrib]
+  map_smul' _ _ := by
+    ext ⟨_, _⟩; simp only [PiLp.smul_apply, smul_eq_mul, RingHom.id_apply, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+
+private theorem decompLocalPairMat_eq_std :
+    decompLocalPairMat (stdDecompMat m) = decompLocalPair m := by
+  ext ψ ⟨y, d⟩; rfl
+
+private theorem decompLocalPairMat_isUnitary {Mmat : Option (BitVec m) → Option (BitVec m) → ℂ}
+    (hsym : ∀ d₁ d₂, Mmat d₁ d₂ = Mmat d₂ d₁)
+    (hstar : ∀ d₁ d₂, starRingEnd ℂ (Mmat d₁ d₂) = Mmat d₁ d₂)
+    (hmul : ∀ d₁ d₂, ∑ d, Mmat d₁ d * Mmat d d₂ = if d₁ = d₂ then 1 else 0) :
+    IsUnitary (decompLocalPairMat Mmat) := by
+  have hsa : ∀ ψ φ, ⟪decompLocalPairMat Mmat ψ, φ⟫_ℂ = ⟪ψ, decompLocalPairMat Mmat φ⟫_ℂ :=
+    fun ψ φ => by
+      simp only [QState.inner_eq_sum]
+      rw [Fintype.sum_prod_type, Fintype.sum_prod_type]
+      refine Finset.sum_congr rfl fun y _ => ?_
+      change ∑ d, starRingEnd ℂ (∑ d', Mmat d d' * ψ (y, d')) * φ (y, d) =
+        ∑ d', starRingEnd ℂ (ψ (y, d')) * ∑ d, Mmat d' d * φ (y, d)
+      simp_rw [map_sum, map_mul, hstar, Finset.sum_mul, Finset.mul_sum]
+      rw [Finset.sum_comm]
+      refine Finset.sum_congr rfl fun d' _ => Finset.sum_congr rfl fun d _ => ?_
+      rw [hsym d d']; ring
+  have hinv : ∀ ψ, decompLocalPairMat Mmat (decompLocalPairMat Mmat ψ) = ψ := fun ψ => by
+    ext ⟨y, d₁⟩
+    change ∑ d, Mmat d₁ d * ∑ d₂, Mmat d d₂ * ψ (y, d₂) = ψ (y, d₁)
+    simp_rw [Finset.mul_sum, ← mul_assoc]
+    rw [Finset.sum_comm]
+    simp_rw [← Finset.sum_mul, hmul]
+    simp
+  intro ψ φ; rw [hsa, hinv]
+
+/-- Local compressed-oracle step parameterized by a coordinate-indexed matrix family `mat`. -/
+private noncomputable def compOLocalMat (Mmat : Option (BitVec m) → Option (BitVec m) → ℂ) :
+    QState (BitVec m × Option (BitVec m)) →ₗ[ℂ] QState (BitVec m × Option (BitVec m)) :=
+  (decompLocalPairMat Mmat).comp ((xorLocal m).comp (decompLocalPairMat Mmat))
+
+/-- Programmed compressed oracle on `H_FO` parameterized by a matrix family `mat`. -/
+private noncomputable def progCompOMat
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
+    (xStar : T.Msg × T.PkHash) (rStar : BitVec m) :
+    IOp (T := T) (m := m) (qD := qD) (W := W) where
+  toFun ψ := WithLp.toLp 2 fun t =>
+    if t.1 = xStar then ψ (t.1, t.2.1 ^^^ rStar, t.2.2.1, t.2.2.2)
+    else compOLocalMat (mat t.1) (WithLp.toLp 2 fun p : BitVec m × Option (BitVec m) =>
+      ψ (t.1, p.1, t.2.2.1, Function.update t.2.2.2 t.1 p.2)) (t.2.1, t.2.2.2 t.1)
+  map_add' ψ φ := by
+    ext ⟨x, y, z, D⟩
+    by_cases hx : x = xStar
+    · simp only [hx, ↓reduceIte, PiLp.add_apply]
+    · simp only [hx, ↓reduceIte, PiLp.add_apply]
+      let f₁ : QState (BitVec m × Option (BitVec m)) :=
+        WithLp.toLp 2 fun p => ψ (x, p.1, z, Function.update D x p.2)
+      let f₂ : QState (BitVec m × Option (BitVec m)) :=
+        WithLp.toLp 2 fun p => φ (x, p.1, z, Function.update D x p.2)
+      have hsum : (WithLp.toLp 2 fun p : BitVec m × Option (BitVec m) =>
+          ψ (x, p.1, z, Function.update D x p.2) + φ (x, p.1, z, Function.update D x p.2)) =
+          f₁ + f₂ := rfl
+      show compOLocalMat (mat x) _ (y, D x) =
+        compOLocalMat (mat x) f₁ (y, D x) + compOLocalMat (mat x) f₂ (y, D x)
+      rw [hsum, map_add]; rfl
+  map_smul' c ψ := by
+    ext ⟨x, y, z, D⟩
+    by_cases hx : x = xStar
+    · simp only [hx, ↓reduceIte, PiLp.smul_apply, smul_eq_mul, RingHom.id_apply]
+    · simp only [hx, ↓reduceIte, PiLp.smul_apply, smul_eq_mul, RingHom.id_apply]
+      let f₁ : QState (BitVec m × Option (BitVec m)) :=
+        WithLp.toLp 2 fun p => ψ (x, p.1, z, Function.update D x p.2)
+      have hsm : (WithLp.toLp 2 fun p : BitVec m × Option (BitVec m) =>
+          c * ψ (x, p.1, z, Function.update D x p.2)) = c • f₁ := rfl
+      show compOLocalMat (mat x) _ (y, D x) = c * compOLocalMat (mat x) f₁ (y, D x)
+      rw [hsm, map_smul]; rfl
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Msg]
+  [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem progCompOMat_eq_std (xStar : T.Msg × T.PkHash) (rStar : BitVec m) :
+    progCompOMat (T := T) (m := m) (qD := qD) (W := W) (fun _ => stdDecompMat m) xStar rStar =
+      progCompO m xStar rStar := by
+  ext ψ ⟨x, y, z, D⟩
+  by_cases hx : x = xStar
+  · simp [progCompOMat, progCompO, hx]
+  · simp only [progCompOMat, progCompO, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte,
+      compOLocalMat, compOLocal, decompLocalPairMat_eq_std]
+
+omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem progCompOMat_isUnitary
+    {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
+    (hstar : ∀ x d₁ d₂, starRingEnd ℂ (mat x d₁ d₂) = mat x d₁ d₂)
+    (hmul : ∀ x d₁ d₂, ∑ d, mat x d₁ d * mat x d d₂ = if d₁ = d₂ then 1 else 0)
+    (xStar : T.Msg × T.PkHash) (rStar : BitVec m) :
+    IsUnitary (progCompOMat (T := T) (m := m) (qD := qD) (W := W) mat xStar rStar) := by
+  intro ψ φ
+  have hcomp_u : ∀ x, IsUnitary (compOLocalMat (mat x)) := fun x =>
+    (decompLocalPairMat_isUnitary (hsym x) (hstar x) (hmul x)).comp
+      ((xorLocal_isUnitary m).comp (decompLocalPairMat_isUnitary (hsym x) (hstar x) (hmul x)))
+  simp only [QState.inner_eq_sum]
+  have hsum_eq : ∀ f : ImplBasis T m qD W → ℂ,
+      ∑ t : ImplBasis T m qD W, f t =
+        ∑ x : T.Msg × T.PkHash, ∑ z : MixedLivePurifiedReg (xiphosQDom T) (fun _ => m) W
+            (DecapQuery T) (U12Outcome T.Note) qD,
+          ∑ D_rest : {x' : T.Msg × T.PkHash // x' ≠ x} → Option (BitVec m),
+            ∑ p : BitVec m × Option (BitVec m), f (x, p.1, z, dbMerge x D_rest p.2) := fun f => by
+    rw [Fintype.sum_prod_type]
+    refine Finset.sum_congr rfl fun x _ => ?_
+    rw [show (∑ q : BitVec m × _ × DB (T.Msg × T.PkHash) m, f (x, q)) =
+        ∑ z, ∑ D, ∑ y, f (x, y, z, D) by
+      rw [Fintype.sum_prod_type]
+      refine (Finset.sum_congr rfl fun _ _ => Fintype.sum_prod_type _).trans ?_
+      rw [Finset.sum_comm]
+      exact Finset.sum_congr rfl fun _ _ => Finset.sum_comm]
+    refine Finset.sum_congr rfl fun z _ => ?_
+    have hsp : ∑ D : DB (T.Msg × T.PkHash) m, ∑ y : BitVec m, f (x, y, z, D) =
+        ∑ D_rest : DBRest (T.Msg × T.PkHash) m x, ∑ d : Option (BitVec m),
+          ∑ y : BitVec m, f (x, y, z, dbMerge x D_rest d) := by
+      rw [← Equiv.sum_comp (dbSplitEquiv m x).symm, Fintype.sum_prod_type]; rfl
+    rw [hsp]
+    refine Finset.sum_congr rfl fun D_rest _ => ?_
+    rw [Fintype.sum_prod_type, Finset.sum_comm]
+  rw [hsum_eq, hsum_eq]
+  refine Finset.sum_congr rfl fun x _ => Finset.sum_congr rfl fun z _ =>
+    Finset.sum_congr rfl fun D_rest _ => ?_
+  by_cases hx : x = xStar
+  · subst hx
+    simp only [progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, ↓reduceIte]
+    conv_lhs => rw [Fintype.sum_prod_type, Finset.sum_comm]
+    conv_rhs => rw [Fintype.sum_prod_type, Finset.sum_comm]
+    refine Finset.sum_congr rfl fun d _ => ?_
+    let e : BitVec m ≃ BitVec m :=
+      Function.Involutive.toPerm (fun y => y ^^^ rStar) (fun y => by simp [BitVec.xor_assoc])
+    exact Equiv.sum_comp e fun y =>
+      starRingEnd ℂ (ψ (x, y, z, dbMerge x D_rest d)) * φ (x, y, z, dbMerge x D_rest d)
+  · have hu := hcomp_u x
+      (WithLp.toLp 2 fun p => ψ (x, p.1, z, dbMerge x D_rest p.2))
+      (WithLp.toLp 2 fun p => φ (x, p.1, z, dbMerge x D_rest p.2))
+    simp only [QState.inner_eq_sum] at hu
+    refine (Finset.sum_congr rfl fun p _ => ?_).trans hu
+    simp only [progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte, dbMerge_self]
+    have hupd : ∀ p' : BitVec m × Option (BitVec m),
+        Function.update (dbMerge x D_rest p.2) x p'.2 = dbMerge x D_rest p'.2 := fun p' => by
+      funext u; by_cases h : u = x
+      · subst h; simp [dbMerge_self]
+      · simp [Function.update_of_ne h, dbMerge_ne h]
+    simp_rw [hupd]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
+  [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem progCompOMat_dbScale_conj
+    {mat₁ mat₂ : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
+    (hsc : ∀ x d, sc x d ≠ 0)
+    (hsim : ∀ x d₁ d₂, (sc x d₁ : ℂ)⁻¹ * mat₁ x d₁ d₂ * (sc x d₂ : ℂ) = mat₂ x d₁ d₂)
+    (xStar : T.Msg × T.PkHash) (rStar : BitVec m)
+    (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
+    dbScaleOp (fun x d => (sc x d)⁻¹) (progCompOMat mat₁ xStar rStar (dbScaleOp sc ψ)) =
+      progCompOMat mat₂ xStar rStar ψ := by
+  have hloc : ∀ x (χ : QState (BitVec m × Option (BitVec m))),
+      (WithLp.toLp 2 fun p : BitVec m × Option (BitVec m) =>
+        (sc x p.2 : ℂ)⁻¹ * decompLocalPairMat (mat₁ x)
+          (WithLp.toLp 2 fun q => (sc x q.2 : ℂ) * χ q) p) =
+      decompLocalPairMat (mat₂ x) χ := fun x χ => by
+    ext ⟨y, d₁⟩
+    change (sc x d₁ : ℂ)⁻¹ * ∑ d₂, mat₁ x d₁ d₂ * ((sc x d₂ : ℂ) * χ (y, d₂)) =
+      ∑ d₂, mat₂ x d₁ d₂ * χ (y, d₂)
+    rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun d₂ _ => ?_
+    rw [← hsim x d₁ d₂]; ring
+  ext ⟨x, y, z, D⟩
+  by_cases hx : x = xStar
+  · simp only [dbScaleOp_apply, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte]
+    have hprod : dbScale (fun x d => (sc x d)⁻¹) D = (dbScale sc D)⁻¹ := by
+      unfold dbScale; exact Finset.prod_inv_distrib _
+    have hne : (dbScale sc D : ℂ) ≠ 0 := by exact_mod_cast dbScale_ne_zero hsc D
+    rw [hprod, Complex.ofReal_inv, ← mul_assoc, inv_mul_cancel₀ hne, one_mul]
+  · simp only [dbScaleOp_apply, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte]
+    have hfact : ∀ (d : Option (BitVec m)),
+        dbScale sc (Function.update D x d) =
+          sc x d * ((sc x (D x))⁻¹ * dbScale sc D) := fun d => by
+      have h := dbScale_update_mul_inv hsc D x d
+      have hne : dbScale sc D ≠ 0 := dbScale_ne_zero hsc D
+      have := congrArg (dbScale sc D * ·) h
+      field_simp [hne, hsc x (D x)] at this ⊢; linarith
+    have hinv_D : dbScale (fun x d => (sc x d)⁻¹) D = (dbScale sc D)⁻¹ := by
+      unfold dbScale; exact Finset.prod_inv_distrib _
+    have hc : (WithLp.toLp 2 fun p : BitVec m × Option (BitVec m) =>
+          (dbScale sc (Function.update D x p.2) : ℂ) * ψ (x, p.1, z, Function.update D x p.2)) =
+        (((sc x (D x))⁻¹ * dbScale sc D : ℝ) : ℂ) •
+          (WithLp.toLp 2 fun p : BitVec m × Option (BitVec m) =>
+            (sc x p.2 : ℂ) * ψ (x, p.1, z, Function.update D x p.2)) := by
+      ext p; simp only [PiLp.smul_apply, smul_eq_mul, hfact p.2]; push_cast; ring
+    have hcomp_eq : compOLocalMat (mat₁ x) (WithLp.toLp 2 fun p =>
+          (sc x p.2 : ℂ) * ψ (x, p.1, z, Function.update D x p.2)) (y, D x) =
+        (sc x (D x) : ℂ) * compOLocalMat (mat₂ x) (WithLp.toLp 2 fun p =>
+          ψ (x, p.1, z, Function.update D x p.2)) (y, D x) := by
+      have h1 := hloc x (WithLp.toLp 2 fun q => ψ (x, q.1, z, Function.update D x q.2))
+      have h2 := hloc x (xorLocal m (decompLocalPairMat (mat₂ x)
+        (WithLp.toLp 2 fun q => ψ (x, q.1, z, Function.update D x q.2))))
+      have hinner : xorLocal m (decompLocalPairMat (mat₁ x)
+            (WithLp.toLp 2 fun q => (sc x q.2 : ℂ) * ψ (x, q.1, z, Function.update D x q.2))) =
+          WithLp.toLp 2 fun q => (sc x q.2 : ℂ) * xorLocal m (decompLocalPairMat (mat₂ x)
+            (WithLp.toLp 2 fun r => ψ (x, r.1, z, Function.update D x r.2))) q := by
+        ext ⟨u, d⟩
+        have h1' : ∀ u', decompLocalPairMat (mat₁ x)
+              (WithLp.toLp 2 fun q => (sc x q.2 : ℂ) * ψ (x, q.1, z, Function.update D x q.2))
+              (u', d) =
+            (sc x d : ℂ) * decompLocalPairMat (mat₂ x)
+              (WithLp.toLp 2 fun r => ψ (x, r.1, z, Function.update D x r.2)) (u', d) := fun u' => by
+          have := congrArg (fun f : QState _ => f (u', d)) h1
+          have hsne : (sc x d : ℂ) ≠ 0 := by exact_mod_cast hsc x d
+          rw [← this, ← mul_assoc, mul_inv_cancel₀ hsne, one_mul]
+        cases d with
+        | none => exact h1' u
+        | some v => exact h1' (u ^^^ v)
+      have hsne : (sc x (D x) : ℂ) ≠ 0 := by exact_mod_cast hsc x (D x)
+      have h2' := congrArg (fun f : QState _ => f (y, D x)) h2
+      dsimp only [compOLocalMat, LinearMap.comp_apply] at h2' ⊢
+      rw [hinner]
+      have := congrArg ((sc x (D x) : ℂ) * ·) h2'
+      rwa [← mul_assoc, mul_inv_cancel₀ hsne, one_mul] at this
+    have hDne : (dbScale sc D : ℂ) ≠ 0 := by exact_mod_cast dbScale_ne_zero hsc D
+    have hsne : (sc x (D x) : ℂ) ≠ 0 := by exact_mod_cast hsc x (D x)
+    rw [hinv_D, hc, map_smul, PiLp.smul_apply, smul_eq_mul, hcomp_eq]
+    push_cast; field_simp [hDne, hsne]
+
+private theorem decompLocalPairMat_apply (Mmat : Option (BitVec m) → Option (BitVec m) → ℂ)
+    (ψ : QState (BitVec m × Option (BitVec m))) (u : BitVec m) (d₁ : Option (BitVec m)) :
+    decompLocalPairMat Mmat ψ (u, d₁) = ∑ d₂ : Option (BitVec m), Mmat d₁ d₂ * ψ (u, d₂) := rfl
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Msg]
+  [Fintype T.PkHash] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem progCompOMat_hasPolyDeg
+    {mat : ℝ → (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    {degAt : (T.Msg × T.PkHash) → ℕ} {dMax : ℕ}
+    (hdeg : ∀ x d₁ d₂, HasPolyDeg (degAt x) (fun t => mat t x d₁ d₂))
+    (hle : ∀ x, degAt x ≤ dMax)
+    (xStar : T.Msg × T.PkHash) (rStar : BitVec m)
+    {dψ : ℕ} {ψ : ℝ → ISt (T := T) (m := m) (qD := qD) (W := W)}
+    (hψ : ∀ s, HasPolyDeg dψ (fun t => ψ t s)) :
+    ∀ s, HasPolyDeg (2 * dMax + dψ) (fun t => progCompOMat (mat t) xStar rStar (ψ t) s) := by
+  rintro ⟨x, y, z, D⟩
+  by_cases hx : x = xStar
+  · simp only [progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte]
+    exact (hψ _).mono (Nat.le_add_left dψ _)
+  · simp only [progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte,
+      compOLocalMat, LinearMap.comp_apply, decompLocalPairMat_apply]
+    have hinner : ∀ (u : BitVec m) (d₁ : Option (BitVec m)),
+        HasPolyDeg (dMax + dψ) (fun t => decompLocalPairMat (mat t x)
+          (WithLp.toLp 2 fun q => ψ t (x, q.1, z, Function.update D x q.2)) (u, d₁)) :=
+      fun u d₁ => HasPolyDeg.sum Finset.univ fun d₂ _ =>
+        ((hdeg x d₁ d₂).mono (hle x)).mul (hψ (x, u, z, Function.update D x d₂))
+    have hxor : ∀ (u : BitVec m) (d₁ : Option (BitVec m)),
+        HasPolyDeg (dMax + dψ) (fun t => xorLocal m (decompLocalPairMat (mat t x)
+          (WithLp.toLp 2 fun q => ψ t (x, q.1, z, Function.update D x q.2))) (u, d₁)) :=
+      fun u d₁ => by cases d₁ with | none => exact hinner u none | some v => exact hinner (u ^^^ v) (some v)
+    have houter : HasPolyDeg (dMax + (dMax + dψ)) (fun t =>
+        ∑ d₂ : Option (BitVec m), mat t x (D x) d₂ *
+          xorLocal m (decompLocalPairMat (mat t x)
+            (WithLp.toLp 2 fun q => ψ t (x, q.1, z, Function.update D x q.2))) (y, d₂)) :=
+      HasPolyDeg.sum Finset.univ fun d₂ _ => ((hdeg x (D x) d₂).mono (hle x)).mul (hxor y d₂)
+    exact houter.mono (by omega)
+
+/-- Optional-coordinate decompression parameterized by a coordinate-indexed matrix family `mat`. -/
+private noncomputable def decompAtDBOptMat {A : Type*} [Fintype A]
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
+    (coord? : A → Option (T.Msg × T.PkHash)) :
+    QState (A × DB (T.Msg × T.PkHash) m) →ₗ[ℂ] QState (A × DB (T.Msg × T.PkHash) m) where
+  toFun ψ := WithLp.toLp 2 fun q =>
+    match coord? q.1 with
+    | none => ψ q
+    | some x => ∑ d' : Option (BitVec m), mat x (q.2 x) d' * ψ (q.1, Function.update q.2 x d')
+  map_add' _ _ := by
+    ext ⟨a, D⟩; simp only [PiLp.add_apply]
+    cases coord? a with | none => simp | some _ => simp [mul_add, Finset.sum_add_distrib]
+  map_smul' _ _ := by
+    ext ⟨a, D⟩; simp only [PiLp.smul_apply, smul_eq_mul, RingHom.id_apply]
+    cases coord? a with
+    | none => simp
+    | some _ => simp only [Finset.mul_sum]; exact Finset.sum_congr rfl fun _ _ => by ring
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
+  [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem decompAtDBOptMat_apply_none {A : Type*} [Fintype A]
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
+    (coord? : A → Option (T.Msg × T.PkHash)) (ψ : QState (A × DB (T.Msg × T.PkHash) m))
+    {a : A} (h : coord? a = none) (D : DB (T.Msg × T.PkHash) m) :
+    decompAtDBOptMat mat coord? ψ (a, D) = ψ (a, D) := by
+  change (match coord? a with | none => _ | some _ => _) = _; rw [h]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
+  [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem decompAtDBOptMat_apply_some {A : Type*} [Fintype A]
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
+    (coord? : A → Option (T.Msg × T.PkHash)) (ψ : QState (A × DB (T.Msg × T.PkHash) m))
+    {a : A} {x : T.Msg × T.PkHash} (h : coord? a = some x) (D : DB (T.Msg × T.PkHash) m) :
+    decompAtDBOptMat mat coord? ψ (a, D) =
+      ∑ d' : Option (BitVec m), mat x (D x) d' * ψ (a, Function.update D x d') := by
+  change (match coord? a with | none => _ | some _ => _) = _; rw [h]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Ct]
+  [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem decompAtDBOptMat_eq_std {A : Type*} [Fintype A]
+    (coord? : A → Option (T.Msg × T.PkHash)) :
+    decompAtDBOptMat (fun _ => stdDecompMat m) coord? = decompAtDBOpt m coord? := by
+  ext ψ ⟨a, D⟩
+  cases h : coord? a with
+  | none => rw [decompAtDBOptMat_apply_none _ _ _ h, decompAtDBOpt_apply_none _ _ _ h]
+  | some x => rw [decompAtDBOptMat_apply_some _ _ _ h, decompAtDBOpt_apply_some _ _ _ h]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem decompAtDBOptMat_isUnitary {A : Type*} [Fintype A]
+    {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
+    (hstar : ∀ x d₁ d₂, starRingEnd ℂ (mat x d₁ d₂) = mat x d₁ d₂)
+    (hmul : ∀ x d₁ d₂, ∑ d, mat x d₁ d * mat x d d₂ = if d₁ = d₂ then 1 else 0)
+    (coord? : A → Option (T.Msg × T.PkHash)) :
+    IsUnitary (decompAtDBOptMat mat coord?) := by
+  have hsa : ∀ ψ φ, ⟪decompAtDBOptMat mat coord? ψ, φ⟫_ℂ =
+      ⟪ψ, decompAtDBOptMat mat coord? φ⟫_ℂ := fun ψ φ => by
+    simp only [QState.inner_eq_sum]; rw [Fintype.sum_prod_type, Fintype.sum_prod_type]
+    refine Finset.sum_congr rfl fun a _ => ?_
+    cases hc : coord? a with
+    | none =>
+      refine Finset.sum_congr rfl fun D _ => ?_
+      rw [decompAtDBOptMat_apply_none _ _ _ hc, decompAtDBOptMat_apply_none _ _ _ hc]
+    | some x =>
+      simp_rw [decompAtDBOptMat_apply_some _ _ _ hc]
+      have hsp : ∀ f : DB (T.Msg × T.PkHash) m → ℂ,
+          ∑ D, f D = ∑ D_rest : {x' : T.Msg × T.PkHash // x' ≠ x} → Option (BitVec m),
+            ∑ d : Option (BitVec m), f (dbMerge x D_rest d) := fun f => by
+        rw [← Equiv.sum_comp (dbSplitEquiv m x).symm, Fintype.sum_prod_type]; rfl
+      rw [hsp, hsp]
+      refine Finset.sum_congr rfl fun D_rest _ => ?_
+      have hupd : ∀ d d', Function.update (dbMerge x D_rest d) x d' = dbMerge x D_rest d' :=
+        fun d d' => by
+          funext u
+          by_cases h : u = x
+          · subst h; simp [dbMerge_self]
+          · simp [Function.update_of_ne h, dbMerge_ne h]
+      simp_rw [dbMerge_self, hupd, map_sum, map_mul, hstar, Finset.sum_mul, Finset.mul_sum]
+      rw [Finset.sum_comm]
+      refine Finset.sum_congr rfl fun d' _ => Finset.sum_congr rfl fun d _ => ?_
+      rw [hsym x d d']; ring
+  have hinv : ∀ ψ, decompAtDBOptMat mat coord? (decompAtDBOptMat mat coord? ψ) = ψ := fun ψ => by
+    ext ⟨a, D⟩
+    cases hc : coord? a with
+    | none => rw [decompAtDBOptMat_apply_none _ _ _ hc, decompAtDBOptMat_apply_none _ _ _ hc]
+    | some x =>
+      rw [decompAtDBOptMat_apply_some _ _ _ hc]
+      simp_rw [decompAtDBOptMat_apply_some _ _ _ hc, Function.update_self, Function.update_idem,
+        Finset.mul_sum, ← mul_assoc]
+      rw [Finset.sum_comm]; simp_rw [← Finset.sum_mul, hmul]
+      simp
+  intro ψ φ; rw [hsa, hinv]
+
+private noncomputable def decompOptListMat {A : Type*} [Fintype A]
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ) :
+    List (A → Option (T.Msg × T.PkHash)) →
+    QState (A × DB (T.Msg × T.PkHash) m) →ₗ[ℂ] QState (A × DB (T.Msg × T.PkHash) m)
+  | [] => LinearMap.id
+  | c :: cs => (decompAtDBOptMat mat c).comp (decompOptListMat mat cs)
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem decompOptListMat_eq_std {A : Type*} [Fintype A] :
+    ∀ cs : List (A → Option (T.Msg × T.PkHash)),
+      decompOptListMat (fun _ => stdDecompMat m) cs = decompOptList m cs
+  | [] => rfl
+  | c :: cs => by
+    simp only [decompOptListMat, decompOptList, decompAtDBOptMat_eq_std,
+      decompOptListMat_eq_std cs]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem decompOptListMat_isUnitary {A : Type*} [Fintype A]
+    {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
+    (hstar : ∀ x d₁ d₂, starRingEnd ℂ (mat x d₁ d₂) = mat x d₁ d₂)
+    (hmul : ∀ x d₁ d₂, ∑ d, mat x d₁ d * mat x d d₂ = if d₁ = d₂ then 1 else 0) :
+    ∀ cs : List (A → Option (T.Msg × T.PkHash)), IsUnitary (decompOptListMat mat cs)
+  | [] => IsUnitary.id
+  | c :: cs => (decompAtDBOptMat_isUnitary hsym hstar hmul c).comp
+      (decompOptListMat_isUnitary hsym hstar hmul cs)
+
+private noncomputable def decompPubOpMat
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
+    (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m)
+    (skipStar? : Option (T.Msg × T.PkHash)) : IOp (T := T) (m := m) (qD := qD) (W := W) :=
+  liftImplOp (decompOptListMat mat (pubCoordList cfg pubKeys hPk skipStar?))
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
+  [DecidableEq W] in
+private theorem decompPubOpMat_eq_std (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
+    (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash)) :
+    decompPubOpMat (T := T) (qD := qD) (W := W) (fun _ => stdDecompMat m)
+        cfg pubKeys hPk skipStar? = decompPubOp cfg pubKeys hPk skipStar? := by
+  simp only [decompPubOpMat, decompPubOp, decompOptListMat_eq_std]
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
+  [DecidableEq W] in
+private theorem decompPubOpMat_isUnitary
+    {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
+    (hstar : ∀ x d₁ d₂, starRingEnd ℂ (mat x d₁ d₂) = mat x d₁ d₂)
+    (hmul : ∀ x d₁ d₂, ∑ d, mat x d₁ d * mat x d d₂ = if d₁ = d₂ then 1 else 0)
+    (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m)
+    (skipStar? : Option (T.Msg × T.PkHash)) :
+    IsUnitary (decompPubOpMat (T := T) (qD := qD) (W := W) mat cfg pubKeys hPk skipStar?) :=
+  liftImplOp_isUnitary (decompOptListMat_isUnitary hsym hstar hmul _)
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
+  [DecidableEq W] in
+private theorem decompOptListMat_dbScale_conj
+    {mat₁ mat₂ : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
+    (hsc : ∀ x d, sc x d ≠ 0)
+    (hsim : ∀ x d₁ d₂, (sc x d₁ : ℂ)⁻¹ * mat₁ x d₁ d₂ * (sc x d₂ : ℂ) = mat₂ x d₁ d₂) :
+    ∀ (cs : List (ImplPref T m qD W → Option (T.Msg × T.PkHash)))
+      (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)),
+      dbScaleOp (fun x d => (sc x d)⁻¹) (liftImplOp (decompOptListMat mat₁ cs) (dbScaleOp sc ψ)) =
+        liftImplOp (decompOptListMat mat₂ cs) ψ := by
+  have hone : ∀ (c : ImplPref T m qD W → Option (T.Msg × T.PkHash))
+      (φ : ISt (T := T) (m := m) (qD := qD) (W := W)),
+      dbScaleOp (fun x d => (sc x d)⁻¹) (liftImplOp (decompAtDBOptMat mat₁ c) (dbScaleOp sc φ)) =
+        liftImplOp (decompAtDBOptMat mat₂ c) φ := by
+    intro c φ
+    ext ⟨a, b, ws, D⟩
+    rw [dbScaleOp_apply, liftImplOp_apply, liftImplOp_apply]
+    have hinv_D : dbScale (fun x d => (sc x d)⁻¹) D = (dbScale sc D)⁻¹ := by
+      unfold dbScale; exact Finset.prod_inv_distrib _
+    have hDne : (dbScale sc D : ℂ) ≠ 0 := by exact_mod_cast dbScale_ne_zero hsc D
+    cases hc : c (a, b, ws) with
+    | none =>
+      have hl : decompAtDBOptMat mat₁ c
+          (WithLp.toLp 2 fun q => dbScaleOp sc φ (q.1.1, q.1.2.1, q.1.2.2, q.2))
+          ((a, b, ws), D) = (dbScale sc D : ℂ) * φ (a, b, ws, D) := by
+        change (match c (a, b, ws) with
+          | none => (dbScale sc D : ℂ) * φ (a, b, ws, D)
+          | some x => ∑ d', mat₁ x (D x) d' *
+              ((dbScale sc (Function.update D x d') : ℂ) * φ (a, b, ws, Function.update D x d'))) = _
+        rw [hc]
+      have hr : decompAtDBOptMat mat₂ c
+          (WithLp.toLp 2 fun q => φ (q.1.1, q.1.2.1, q.1.2.2, q.2))
+          ((a, b, ws), D) = φ (a, b, ws, D) := by
+        change (match c (a, b, ws) with
+          | none => φ (a, b, ws, D)
+          | some x => ∑ d', mat₂ x (D x) d' * φ (a, b, ws, Function.update D x d')) = _
+        rw [hc]
+      rw [hl, hr, hinv_D, Complex.ofReal_inv, ← mul_assoc, inv_mul_cancel₀ hDne, one_mul]
+    | some x =>
+      have hl : decompAtDBOptMat mat₁ c
+          (WithLp.toLp 2 fun q => dbScaleOp sc φ (q.1.1, q.1.2.1, q.1.2.2, q.2))
+          ((a, b, ws), D) =
+          ∑ d', mat₁ x (D x) d' *
+            ((dbScale sc (Function.update D x d') : ℂ) * φ (a, b, ws, Function.update D x d')) := by
+        change (match c (a, b, ws) with
+          | none => (dbScale sc D : ℂ) * φ (a, b, ws, D)
+          | some x' => ∑ d', mat₁ x' (D x') d' *
+              ((dbScale sc (Function.update D x' d') : ℂ) * φ (a, b, ws, Function.update D x' d'))) = _
+        rw [hc]
+      have hr : decompAtDBOptMat mat₂ c
+          (WithLp.toLp 2 fun q => φ (q.1.1, q.1.2.1, q.1.2.2, q.2))
+          ((a, b, ws), D) =
+          ∑ d', mat₂ x (D x) d' * φ (a, b, ws, Function.update D x d') := by
+        change (match c (a, b, ws) with
+          | none => φ (a, b, ws, D)
+          | some x' => ∑ d', mat₂ x' (D x') d' * φ (a, b, ws, Function.update D x' d')) = _
+        rw [hc]
+      rw [hl, hr, hinv_D, Finset.mul_sum]
+      refine Finset.sum_congr rfl fun d' _ => ?_
+      have hu : ((dbScale sc D)⁻¹ : ℂ) * (dbScale sc (Function.update D x d') : ℂ) =
+          ((sc x (D x))⁻¹ : ℂ) * (sc x d' : ℂ) := by
+        exact_mod_cast dbScale_update_mul_inv hsc D x d'
+      calc (↑(dbScale sc D)⁻¹ : ℂ) * (mat₁ x (D x) d' *
+              ((dbScale sc (Function.update D x d') : ℂ) * φ (a, b, ws, Function.update D x d')))
+          = ((↑(dbScale sc D)⁻¹ : ℂ) * (dbScale sc (Function.update D x d') : ℂ)) *
+              mat₁ x (D x) d' * φ (a, b, ws, Function.update D x d') := by ring
+        _ = (sc x (D x) : ℂ)⁻¹ * mat₁ x (D x) d' * (sc x d' : ℂ) *
+              φ (a, b, ws, Function.update D x d') := by
+              rw [show (↑(dbScale sc D)⁻¹ : ℂ) = ((dbScale sc D : ℂ)⁻¹) from Complex.ofReal_inv _,
+                show ((sc x (D x))⁻¹ : ℂ) = ((sc x (D x) : ℂ)⁻¹) from rfl] at *
+              rw [hu]; ring
+        _ = mat₂ x (D x) d' * φ (a, b, ws, Function.update D x d') := by rw [hsim x (D x) d']
+  intro cs; induction cs with
+  | nil => intro ψ; exact dbScaleOp_inv_comp hsc ψ
+  | cons c cs ih =>
+    intro ψ
+    rw [show liftImplOp (decompOptListMat mat₁ (c :: cs)) =
+          (liftImplOp (decompAtDBOptMat mat₁ c)).comp (liftImplOp (decompOptListMat mat₁ cs))
+          from (liftImplOp_comp _ _).symm,
+      show liftImplOp (decompOptListMat mat₂ (c :: cs)) =
+          (liftImplOp (decompAtDBOptMat mat₂ c)).comp (liftImplOp (decompOptListMat mat₂ cs))
+          from (liftImplOp_comp _ _).symm,
+      LinearMap.comp_apply, LinearMap.comp_apply, ← ih ψ]
+    have hback : liftImplOp (decompOptListMat mat₁ cs) (dbScaleOp sc ψ) =
+        dbScaleOp sc (dbScaleOp (fun x d => (sc x d)⁻¹)
+          (liftImplOp (decompOptListMat mat₁ cs) (dbScaleOp sc ψ))) := by
+      have := dbScaleOp_inv_comp (sc := fun x d => (sc x d)⁻¹)
+        (fun x d => inv_ne_zero (hsc x d))
+        (liftImplOp (decompOptListMat mat₁ cs) (dbScaleOp sc ψ))
+      simpa only [inv_inv] using this.symm
+    conv_lhs => rw [hback]
+    exact hone c _
+
+omit [DecidableEq W] [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
+  [Fintype T.SharedSecret] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem decompOptListMat_hasPolyDeg
+    {mat : ℝ → (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    {degFn : (T.Msg × T.PkHash) → ℕ}
+    (hdeg : ∀ x d₁ d₂, HasPolyDeg (degFn x) (fun t => mat t x d₁ d₂))
+    (cs : List (ImplPref T m qD W → Option (T.Msg × T.PkHash)))
+    {dAdd : ℕ}
+    (hsum_deg : ∀ a : ImplPref T m qD W,
+      (cs.map fun c => match c a with | none => 0 | some x => degFn x).sum ≤ dAdd)
+    {dψ : ℕ} {ψ : ℝ → ISt (T := T) (m := m) (qD := qD) (W := W)}
+    (hψ : ∀ s, HasPolyDeg dψ (fun t => ψ t s)) :
+    ∀ s, HasPolyDeg (dAdd + dψ) (fun t => liftImplOp (decompOptListMat (mat t) cs) (ψ t) s) := by
+  have haux : ∀ (ds : List (ImplPref T m qD W → Option (T.Msg × T.PkHash)))
+      (a : ImplPref T m qD W) (D : DB (T.Msg × T.PkHash) m),
+      HasPolyDeg ((ds.map fun c => match c a with | none => 0 | some x => degFn x).sum + dψ)
+        (fun t => liftImplOp (decompOptListMat (mat t) ds) (ψ t) (a.1, a.2.1, a.2.2, D)) := by
+    intro ds; induction ds with
+    | nil =>
+      intro a D
+      simpa [decompOptListMat, liftImplOp_apply] using hψ (a.1, a.2.1, a.2.2, D)
+    | cons c ds ih =>
+      intro a D
+      change HasPolyDeg ((match c a with | none => 0 | some x => degFn x) +
+          (ds.map fun c' => match c' a with | none => 0 | some x => degFn x).sum + dψ) _
+      cases hc : c a with
+      | none =>
+        rw [show (match (none : Option (T.Msg × T.PkHash)) with | none => 0 | some x => degFn x) = 0 from rfl,
+          zero_add]
+        refine (ih a D).congr fun t => ?_
+        have hstep : liftImplOp (decompOptListMat (mat t) (c :: ds)) (ψ t) (a.1, a.2.1, a.2.2, D) =
+            liftImplOp (decompOptListMat (mat t) ds) (ψ t) (a.1, a.2.1, a.2.2, D) := by
+          rw [show liftImplOp (decompOptListMat (mat t) (c :: ds)) =
+              (liftImplOp (decompAtDBOptMat (mat t) c)).comp
+                (liftImplOp (decompOptListMat (mat t) ds)) from (liftImplOp_comp _ _).symm,
+            LinearMap.comp_apply, liftImplOp_apply, decompAtDBOptMat_apply_none _ _ _ hc]
+        exact hstep.symm
+      | some x =>
+        have hs : HasPolyDeg (degFn x +
+            ((ds.map fun c' => match c' a with | none => 0 | some x' => degFn x').sum + dψ))
+            (fun t => ∑ d' : Option (BitVec m), mat t x (D x) d' *
+              liftImplOp (decompOptListMat (mat t) ds) (ψ t) (a.1, a.2.1, a.2.2, Function.update D x d')) :=
+          HasPolyDeg.sum Finset.univ fun d' _ => (hdeg x (D x) d').mul (ih a (Function.update D x d'))
+        rw [← Nat.add_assoc] at hs
+        refine hs.congr fun t => ?_
+        rw [show liftImplOp (decompOptListMat (mat t) (c :: ds)) =
+            (liftImplOp (decompAtDBOptMat (mat t) c)).comp
+              (liftImplOp (decompOptListMat (mat t) ds)) from (liftImplOp_comp _ _).symm,
+          LinearMap.comp_apply, liftImplOp_apply, decompAtDBOptMat_apply_some _ _ _ hc]
+  rintro ⟨a1, b1, ws, D⟩
+  exact (haux cs (a1, b1, ws) D).mono (Nat.add_le_add_right (hsum_deg (a1, b1, ws)) dψ)
+
+/-- Parameterized compressed `.H_ss` oracle step. -/
+private noncomputable def implCompHssStepOptMat
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
+    (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m)
+    (skipStar? : Option (T.Msg × T.PkHash))
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m) :
+    IOp (T := T) (m := m) (qD := qD) (W := W) :=
+  (decompPubOpMat mat cfg pubKeys hPk skipStar?).comp
+    ((stdHssXorOpOpt ssFn).comp (decompPubOpMat mat cfg pubKeys hPk skipStar?))
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
+  [DecidableEq W] in
+private theorem implCompHssStepOptMat_eq_std (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
+    (hPk : T.Pk → BitVec m) (skipStar? : Option (T.Msg × T.PkHash))
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m) :
+    implCompHssStepOptMat (T := T) (qD := qD) (W := W) (fun _ => stdDecompMat m)
+        cfg pubKeys hPk skipStar? ssFn =
+      implCompHssStepOpt cfg pubKeys hPk skipStar? ssFn := by
+  simp only [implCompHssStepOptMat, implCompHssStepOpt, decompPubOpMat_eq_std]
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash]
+  [DecidableEq W] in
+private theorem implCompHssStepOptMat_isUnitary
+    {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
+    (hstar : ∀ x d₁ d₂, starRingEnd ℂ (mat x d₁ d₂) = mat x d₁ d₂)
+    (hmul : ∀ x d₁ d₂, ∑ d, mat x d₁ d * mat x d d₂ = if d₁ = d₂ then 1 else 0)
+    (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk) (hPk : T.Pk → BitVec m)
+    (skipStar? : Option (T.Msg × T.PkHash))
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m) :
+    IsUnitary (implCompHssStepOptMat (T := T) (qD := qD) (W := W) mat
+      cfg pubKeys hPk skipStar? ssFn) :=
+  (decompPubOpMat_isUnitary hsym hstar hmul cfg pubKeys hPk skipStar?).comp
+    ((stdHssXorOpOpt_isUnitary ssFn).comp
+      (decompPubOpMat_isUnitary hsym hstar hmul cfg pubKeys hPk skipStar?))
+
+/-- Final state of the matrix-parameterized compressed-`H_FO` execution. -/
+private noncomputable def implCompStateMat
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) :
+    ISt (T := T) (m := m) (qD := qD) (W := W) :=
+  let pv := honestView cfg smp b
+  let xStar := smp.challengeFoKey cfg hPk
+  let pubKeys := fun j => (smp.pubKeys cfg j).2
+  mixedStateAtAux2 A pv xStar (implOtherTables cfg smp hCt hPk hQ)
+    (progCompOMat mat xStar smp.rStarBits)
+    (implCompHssStepOptMat mat cfg pubKeys hPk (some xStar) ssFn)
+    (implRecUnitary A pv resp)
+    (mixedInitState (A.toInteractiveQAlg pv) .H_FO xStar) qD (le_refl qD)
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem implCompStateMat_eq_std
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) :
+    implCompStateMat (fun _ => stdDecompMat m) cfg A b smp hCt hPk hQ ssFn resp =
+      mixedStateAtAux2 A (honestView cfg smp b) (smp.challengeFoKey cfg hPk)
+        (implOtherTables cfg smp hCt hPk hQ)
+        (progCompO m (smp.challengeFoKey cfg hPk) smp.rStarBits)
+        (implCompHssStepOpt cfg (fun j => (smp.pubKeys cfg j).2) hPk
+          (some (smp.challengeFoKey cfg hPk)) ssFn)
+        (implRecUnitary A (honestView cfg smp b) resp)
+        (mixedInitState (A.toInteractiveQAlg (honestView cfg smp b)) .H_FO
+          (smp.challengeFoKey cfg hPk)) qD (le_refl qD) := by
+  simp only [implCompStateMat, progCompOMat_eq_std, implCompHssStepOptMat_eq_std]
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem implCompStateMat_norm
+    {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (hsym : ∀ x d₁ d₂, mat x d₁ d₂ = mat x d₂ d₁)
+    (hstar : ∀ x d₁ d₂, starRingEnd ℂ (mat x d₁ d₂) = mat x d₁ d₂)
+    (hmul : ∀ x d₁ d₂, ∑ d, mat x d₁ d * mat x d d₂ = if d₁ = d₂ then 1 else 0)
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) :
+    ‖implCompStateMat mat cfg A b smp hCt hPk hQ ssFn resp‖ = 1 := by
+  dsimp only [implCompStateMat]
+  rw [mixedStateAtAux2_norm A _ _ _ (progCompOMat_isUnitary hsym hstar hmul _ _)
+      (implCompHssStepOptMat_isUnitary hsym hstar hmul _ _ _ _ _)
+      (fun r => implRecUnitary_isUnitary _ _ _ r),
+    norm_mixedInitState_ihq]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
+  [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem dbScaleOp_comp_inv {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
+    (hsc : ∀ x d, sc x d ≠ 0) (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
+    dbScaleOp sc (dbScaleOp (fun x d => (sc x d)⁻¹) ψ) = ψ := by
+  ext t
+  have hprod : dbScale (fun x d => (sc x d)⁻¹) t.2.2.2 = (dbScale sc t.2.2.2)⁻¹ := by
+    unfold dbScale; exact Finset.prod_inv_distrib _
+  simp only [dbScaleOp_apply, hprod, ← mul_assoc]
+  have hne : (dbScale sc t.2.2.2 : ℂ) ≠ 0 := by exact_mod_cast dbScale_ne_zero hsc t.2.2.2
+  rw [Complex.ofReal_inv, mul_inv_cancel₀ hne, one_mul]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
+  [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem dbScaleOp_comp_conj
+    {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ} (hsc : ∀ x d, sc x d ≠ 0)
+    {U₁ U₂ V₁ V₂ : IOp (T := T) (m := m) (qD := qD) (W := W)}
+    (hU : ∀ ψ, dbScaleOp (fun x d => (sc x d)⁻¹) (U₁ (dbScaleOp sc ψ)) = U₂ ψ)
+    (hV : ∀ ψ, dbScaleOp (fun x d => (sc x d)⁻¹) (V₁ (dbScaleOp sc ψ)) = V₂ ψ)
+    (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
+    dbScaleOp (fun x d => (sc x d)⁻¹) ((U₁.comp V₁) (dbScaleOp sc ψ)) = (U₂.comp V₂) ψ := by
+  simp only [LinearMap.comp_apply]
+  rw [← dbScaleOp_comp_inv hsc (V₁ (dbScaleOp sc ψ)), hU, hV]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
+  [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem dbScaleOp_comm_conj
+    {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ} (hsc : ∀ x d, sc x d ≠ 0)
+    {U : IOp (T := T) (m := m) (qD := qD) (W := W)}
+    (hU : ∀ (sc' : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ) ψ,
+      U (dbScaleOp sc' ψ) = dbScaleOp sc' (U ψ))
+    (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
+    dbScaleOp (fun x d => (sc x d)⁻¹) (U (dbScaleOp sc ψ)) = U ψ := by
+  rw [hU, dbScaleOp_inv_comp hsc]
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div]
+  [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem dbScaleOp_comm_ctrl (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
+    (r : Fin (qD + 1)) (k : Fin (((A.toInteractiveQAlg pv).sched r).length + 1))
+    (sc' : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
+    (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
+    liftAdvOp (m := m) (liftRight2 (mixedCtrlBlockUnitary (A.toInteractiveQAlg pv) r k))
+      (dbScaleOp sc' ψ) =
+    dbScaleOp sc' (liftAdvOp (m := m)
+      (liftRight2 (mixedCtrlBlockUnitary (A.toInteractiveQAlg pv) r k)) ψ) := by
+  ext ⟨a, b', ws, D⟩
+  change (liftRight2 (mixedCtrlBlockUnitary (A.toInteractiveQAlg pv) r k)
+      ((dbScale sc' D : ℂ) • (WithLp.toLp 2 fun t => ψ (t.1, t.2.1, t.2.2, D)))) (a, b', ws) =
+    (dbScale sc' D : ℂ) * (liftRight2 (mixedCtrlBlockUnitary (A.toInteractiveQAlg pv) r k)
+      (WithLp.toLp 2 fun t => ψ (t.1, t.2.1, t.2.2, D))) (a, b', ws)
+  rw [map_smul]; rfl
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Msg] [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div]
+  [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem dbScaleOp_comm_outProj (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
+    (sc' : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
+    (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) :
+    implCompOutProj A pv (dbScaleOp sc' ψ) = dbScaleOp sc' (implCompOutProj A pv ψ) := by
+  ext ⟨a, b', ws, D⟩
+  change (liftRight2 (mixedPurifiedOutProj (A.toInteractiveQAlg pv))
+      ((dbScale sc' D : ℂ) • (WithLp.toLp 2 fun t => ψ (t.1, t.2.1, t.2.2, D)))) (a, b', ws) =
+    (dbScale sc' D : ℂ) * (liftRight2 (mixedPurifiedOutProj (A.toInteractiveQAlg pv))
+      (WithLp.toLp 2 fun t => ψ (t.1, t.2.1, t.2.2, D))) (a, b', ws)
+  rw [map_smul]; rfl
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem implCompStateMat_dbScale_conj
+    {mat₁ mat₂ : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    {sc : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ}
+    (hsc : ∀ x d, sc x d ≠ 0) (hnone : ∀ x, sc x none = 1)
+    (hsim : ∀ x d₁ d₂, (sc x d₁ : ℂ)⁻¹ * mat₁ x d₁ d₂ * (sc x d₂ : ℂ) = mat₂ x d₁ d₂)
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) :
+    dbScaleOp (fun x d => (sc x d)⁻¹)
+        (implCompStateMat mat₁ cfg A b smp hCt hPk hQ ssFn resp) =
+      implCompStateMat mat₂ cfg A b smp hCt hPk hQ ssFn resp := by
+  let pv := honestView cfg smp b
+  let xStar := smp.challengeFoKey cfg hPk
+  let pubKeys := fun j => (smp.pubKeys cfg j).2
+  let H_rest := implOtherTables cfg smp hCt hPk hQ
+  let fo₁ := progCompOMat (T := T) (m := m) (qD := qD) (W := W) mat₁ xStar smp.rStarBits
+  let fo₂ := progCompOMat (T := T) (m := m) (qD := qD) (W := W) mat₂ xStar smp.rStarBits
+  let hss₁ := implCompHssStepOptMat (T := T) (qD := qD) (W := W) mat₁ cfg pubKeys hPk (some xStar) ssFn
+  let hss₂ := implCompHssStepOptMat (T := T) (qD := qD) (W := W) mat₂ cfg pubKeys hPk (some xStar) ssFn
+  let recOp := implRecUnitary (T := T) (m := m) (qD := qD) (W := W) A pv resp
+  let init := mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar
+  have hstep : ∀ oid ψ,
+      dbScaleOp (fun x d => (sc x d)⁻¹)
+        (mixedOracleStep2 xStar H_rest fo₁ hss₁ oid (dbScaleOp sc ψ)) =
+      mixedOracleStep2 xStar H_rest fo₂ hss₂ oid ψ := by
+    intro oid ψ; unfold mixedOracleStep2
+    split_ifs with hf hs
+    · have hr : ∀ (sc' : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
+          (φ : ISt (T := T) (m := m) (qD := qD) (W := W)),
+          liftAdvOp (m := m) (routeTargetMixed (dom := xiphosQDom T) (outBits := fun _ => m)
+            (W := W) (Q := DecapQuery T) (Resp := U12Outcome T.Note) (qD := qD) .H_FO rfl xStar)
+            (dbScaleOp sc' φ) =
+          dbScaleOp sc' (liftAdvOp (m := m)
+            (routeTargetMixed (dom := xiphosQDom T) (outBits := fun _ => m) (W := W)
+              (Q := DecapQuery T) (Resp := U12Outcome T.Note) (qD := qD) .H_FO rfl xStar) φ) :=
+        fun _ _ => by ext ⟨_, _, ⟨⟨_, _⟩, _⟩, _⟩; rfl
+      exact dbScaleOp_comp_conj hsc (dbScaleOp_comm_conj hsc hr)
+        (dbScaleOp_comp_conj hsc (progCompOMat_dbScale_conj hsc hsim _ _)
+          (dbScaleOp_comm_conj hsc hr)) ψ
+    · have hxor : ∀ (sc' : (T.Msg × T.PkHash) → Option (BitVec m) → ℝ)
+          (φ : ISt (T := T) (m := m) (qD := qD) (W := W)),
+          stdHssXorOpOpt ssFn (dbScaleOp sc' φ) = dbScaleOp sc' (stdHssXorOpOpt ssFn φ) :=
+        fun _ _ => by ext ⟨_, _, ⟨⟨_, _⟩, _⟩, _⟩; rfl
+      have hdp : ∀ φ : ISt (T := T) (m := m) (qD := qD) (W := W),
+          dbScaleOp (fun x d => (sc x d)⁻¹)
+            (decompPubOpMat mat₁ cfg pubKeys hPk (some xStar) (dbScaleOp sc φ)) =
+          decompPubOpMat mat₂ cfg pubKeys hPk (some xStar) φ :=
+        decompOptListMat_dbScale_conj hsc hsim (pubCoordList cfg pubKeys hPk (some xStar))
+      exact dbScaleOp_comp_conj hsc hdp
+        (dbScaleOp_comp_conj hsc (dbScaleOp_comm_conj hsc hxor) hdp) ψ
+    · exact dbScaleOp_comm_conj hsc (fun _ _ => by ext ⟨_, _, ⟨⟨_, _⟩, _⟩, _⟩; rfl) ψ
+  have hblk : ∀ r n hn ψ,
+      dbScaleOp (fun x d => (sc x d)⁻¹)
+        (mixedBlockOpAux2 A pv xStar H_rest fo₁ hss₁ r n hn (dbScaleOp sc ψ)) =
+      mixedBlockOpAux2 A pv xStar H_rest fo₂ hss₂ r n hn ψ := by
+    intro r n; induction n with
+    | zero => intro hn ψ; exact dbScaleOp_comm_conj hsc (dbScaleOp_comm_ctrl A pv r _) ψ
+    | succ n ih =>
+      intro hn ψ
+      exact dbScaleOp_comp_conj hsc (dbScaleOp_comm_conj hsc (dbScaleOp_comm_ctrl A pv r _))
+        (dbScaleOp_comp_conj hsc (hstep _) (ih (Nat.le_of_succ_le hn))) ψ
+  have hinit : dbScaleOp sc init = init := by
+    ext ⟨a, b', ws, D⟩
+    rw [dbScaleOp_apply]
+    by_cases hD : D = emptyDB (xiphosQDom T .H_FO) m
+    · subst hD
+      have h1 : dbScale sc (emptyDB (xiphosQDom T .H_FO) m) = 1 :=
+        Finset.prod_eq_one fun x _ => hnone x
+      rw [h1, Complex.ofReal_one, one_mul]
+    · have hz : init (a, b', ws, D) = 0 := by
+        change mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar (a, b', ws, D) = 0
+        simp [mixedInitState, tensorDB_apply, QState.basis, Ne.symm hD]
+      rw [hz, mul_zero]
+  have hrec : ∀ r ψ, dbScaleOp (fun x d => (sc x d)⁻¹) (recOp r (dbScaleOp sc ψ)) = recOp r ψ :=
+    fun r => dbScaleOp_comm_conj hsc (fun _ _ => by ext ⟨_, _, ⟨_, _⟩, _⟩; rfl)
+  have hst : ∀ r (hr : r ≤ qD),
+      dbScaleOp (fun x d => (sc x d)⁻¹)
+        (mixedStateAtAux2 A pv xStar H_rest fo₁ hss₁ recOp init r hr) =
+      mixedStateAtAux2 A pv xStar H_rest fo₂ hss₂ recOp init r hr := by
+    intro r; induction r with
+    | zero =>
+      intro hr; dsimp only [mixedStateAtAux2]
+      conv_lhs => rw [← hinit]
+      exact hblk _ _ _ init
+    | succ r ih =>
+      intro hr; dsimp only [mixedStateAtAux2]
+      have hih := ih (Nat.le_of_succ_le hr)
+      have hc := dbScaleOp_comp_conj hsc
+        (hblk ⟨r + 1, Nat.lt_succ_of_le hr⟩ ((A.toInteractiveQAlg pv).sched ⟨r + 1, Nat.lt_succ_of_le hr⟩).length (le_refl _))
+        (hrec ⟨r, hr⟩)
+        (mixedStateAtAux2 A pv xStar H_rest fo₂ hss₂ recOp init r (Nat.le_of_succ_le hr))
+      simp only [LinearMap.comp_apply] at hc
+      calc dbScaleOp (fun x d => (sc x d)⁻¹)
+            (mixedBlockOpAux2 A pv xStar H_rest fo₁ hss₁ ⟨r + 1, Nat.lt_succ_of_le hr⟩
+              ((A.toInteractiveQAlg pv).sched ⟨r + 1, Nat.lt_succ_of_le hr⟩).length (le_refl _)
+              (recOp ⟨r, hr⟩ (mixedStateAtAux2 A pv xStar H_rest fo₁ hss₁ recOp init r (Nat.le_of_succ_le hr))))
+          = dbScaleOp (fun x d => (sc x d)⁻¹)
+            (mixedBlockOpAux2 A pv xStar H_rest fo₁ hss₁ ⟨r + 1, Nat.lt_succ_of_le hr⟩
+              ((A.toInteractiveQAlg pv).sched ⟨r + 1, Nat.lt_succ_of_le hr⟩).length (le_refl _)
+              (recOp ⟨r, hr⟩ (dbScaleOp sc (mixedStateAtAux2 A pv xStar H_rest fo₂ hss₂ recOp init r (Nat.le_of_succ_le hr))))) := by
+              rw [← hih, dbScaleOp_comp_inv hsc]
+        _ = _ := hc
+  exact hst qD (le_refl qD)
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem implCompStateMat_hasPolyDeg
+    {mat : ℝ → (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    {degFn : (T.Msg × T.PkHash) → ℕ}
+    (hdeg : ∀ x d₁ d₂, HasPolyDeg (degFn x) (fun t => mat t x d₁ d₂))
+    (hle1 : ∀ x, degFn x ≤ 1)
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (hpub_sum : ∀ a : ImplPref T m qD W,
+      ((pubCoordList cfg (fun j => (smp.pubKeys cfg j).2) hPk
+          (some (smp.challengeFoKey cfg hPk))).map
+        fun c => match c a with | none => 0 | some x => degFn x).sum ≤ 1)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) :
+    ∀ s, HasPolyDeg (2 * (A.qRO .H_FO + A.qRO .H_ss))
+      (fun t => implCompStateMat (mat t) cfg A b smp hCt hPk hQ ssFn resp s) := by
+  let pv := honestView cfg smp b
+  let xStar := smp.challengeFoKey cfg hPk
+  let pubKeys := fun j => (smp.pubKeys cfg j).2
+  let H_rest := implOtherTables cfg smp hCt hPk hQ
+  let fo := fun t => progCompOMat (T := T) (m := m) (qD := qD) (W := W) (mat t) xStar smp.rStarBits
+  let hss := fun t => implCompHssStepOptMat (T := T) (qD := qD) (W := W) (mat t) cfg pubKeys hPk (some xStar) ssFn
+  let recOp := implRecUnitary (T := T) (m := m) (qD := qD) (W := W) A pv resp
+  let init := mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar
+  have hstep_deg : ∀ (oid : XiphosOracleId) {dψ : ℕ}
+      {ψ : ℝ → ISt (T := T) (m := m) (qD := qD) (W := W)},
+      (∀ s, HasPolyDeg dψ (fun t => ψ t s)) →
+      ∀ s, HasPolyDeg (2 * (if oid = .H_FO ∨ oid = .H_ss then 1 else 0) + dψ)
+        (fun t => mixedOracleStep2 xStar H_rest (fo t) (hss t) oid (ψ t) s) := by
+    intro oid dψ ψ hψ
+    unfold mixedOracleStep2
+    by_cases hf : oid = .H_FO
+    · subst hf
+      simp only [↓reduceDIte, true_or, ↓reduceIte, mul_one]
+      let rU : IOp (T := T) (m := m) (qD := qD) (W := W) :=
+        liftAdvOp (m := m) (routeTargetMixed (dom := xiphosQDom T) (outBits := fun _ => m)
+          (W := W) (Q := DecapQuery T) (Resp := U12Outcome T.Note) (qD := qD) .H_FO rfl xStar)
+      have h1 := HasPolyDeg.linearMap rU hψ
+      have h2 := progCompOMat_hasPolyDeg hdeg hle1 xStar smp.rStarBits h1
+      exact HasPolyDeg.linearMap rU h2
+    · by_cases hs : oid = .H_ss
+      · subst hs
+        simp only [reduceCtorEq, ↓reduceDIte, or_true, ↓reduceIte, mul_one]
+        have h1 := decompOptListMat_hasPolyDeg hdeg _ hpub_sum hψ
+        have h2 := HasPolyDeg.linearMap (stdHssXorOpOpt ssFn) h1
+        have h3 := decompOptListMat_hasPolyDeg hdeg _ hpub_sum h2
+        intro s; exact (h3 s).mono (by omega)
+      · simp only [hf, hs, ↓reduceDIte, or_self, ↓reduceIte, mul_zero, zero_add]
+        have hlin : ∀ (U : IOp (T := T) (m := m) (qD := qD) (W := W)) s,
+            HasPolyDeg dψ (fun t => U (ψ t) s) := fun U s => HasPolyDeg.linearMap U hψ s
+        exact hlin _
+  have hblk_deg : ∀ (r : Fin (qD + 1)) (n : ℕ) (hn : n ≤ ((A.toInteractiveQAlg pv).sched r).length)
+      {dψ : ℕ} {ψ : ℝ → ISt (T := T) (m := m) (qD := qD) (W := W)},
+      (∀ s, HasPolyDeg dψ (fun t => ψ t s)) →
+      ∀ s, HasPolyDeg (2 * ((((A.toInteractiveQAlg pv).sched r).take n).count .H_FO +
+          (((A.toInteractiveQAlg pv).sched r).take n).count .H_ss) + dψ)
+        (fun t => mixedBlockOpAux2 A pv xStar H_rest (fo t) (hss t) r n hn (ψ t) s) := by
+    intro r n; induction n with
+    | zero =>
+      intro hn dψ ψ hψ s
+      simp only [mixedBlockOpAux2, List.take_zero, List.count_nil, add_zero, mul_zero, zero_add]
+      exact HasPolyDeg.linearMap _ hψ s
+    | succ n ih =>
+      intro hn dψ ψ hψ s
+      set sch := (A.toInteractiveQAlg pv).sched r
+      have h1 := ih (Nat.le_of_succ_le hn) hψ
+      have h2 := hstep_deg sch[n] h1
+      have h3 := HasPolyDeg.linearMap
+        (liftAdvOp (m := m) (liftRight2 (mixedCtrlBlockUnitary (A.toInteractiveQAlg pv) r
+          ⟨n + 1, Nat.lt_succ_of_le hn⟩))) h2 s
+      refine h3.mono ?_
+      rw [List.take_succ_eq_append_getElem hn, List.count_append, List.count_append]
+      by_cases hfo : sch[n] = .H_FO
+      · simp [hfo]; dsimp only [sch]; omega
+      · by_cases hss_eq : sch[n] = .H_ss
+        · simp [hss_eq]; dsimp only [sch]; omega
+        · simp [hfo, hss_eq]; dsimp only [sch]; omega
+  have hst_deg : ∀ (r : ℕ) (hr : r ≤ qD) s,
+      HasPolyDeg (2 * ((∑ k : Fin (r + 1),
+          ((A.toInteractiveQAlg pv).sched ⟨k.val, Nat.lt_of_lt_of_le k.isLt (Nat.succ_le_succ hr)⟩).count .H_FO) +
+        (∑ k : Fin (r + 1),
+          ((A.toInteractiveQAlg pv).sched ⟨k.val, Nat.lt_of_lt_of_le k.isLt (Nat.succ_le_succ hr)⟩).count .H_ss)))
+        (fun t => mixedStateAtAux2 A pv xStar H_rest (fo t) (hss t) recOp init r hr s) := by
+    intro r; induction r with
+    | zero =>
+      intro hr s
+      have h := hblk_deg ⟨0, Nat.zero_lt_succ qD⟩ _ (le_refl _) (fun s' => HasPolyDeg.const (d := 0) (init s')) s
+      rw [List.take_length, add_zero] at h
+      exact h.mono (by simp)
+    | succ r ih =>
+      intro hr s
+      have hprev := ih (Nat.le_of_succ_le hr)
+      have hrec := HasPolyDeg.linearMap (recOp ⟨r, hr⟩) hprev
+      have h := hblk_deg ⟨r + 1, Nat.lt_succ_of_le hr⟩ _ (le_refl _) hrec s
+      rw [List.take_length] at h
+      refine h.mono ?_
+      have hs_fo := Fin.sum_univ_castSucc (fun k : Fin (r + 2) =>
+        ((A.toInteractiveQAlg pv).sched ⟨k.val, Nat.lt_of_lt_of_le k.isLt (Nat.succ_le_succ hr)⟩).count .H_FO)
+      have hs_ss := Fin.sum_univ_castSucc (fun k : Fin (r + 2) =>
+        ((A.toInteractiveQAlg pv).sched ⟨k.val, Nat.lt_of_lt_of_le k.isLt (Nat.succ_le_succ hr)⟩).count .H_ss)
+      rw [hs_fo, hs_ss]; dsimp only [Fin.val_castSucc, Fin.val_last]; omega
+  exact fun s => (hst_deg qD (le_refl qD) s).mono (by rfl)
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem implCompStateMat_continuous
+    {mat : ℝ → (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (hcont : ∀ x d₁ d₂, Continuous fun t => mat t x d₁ d₂)
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) :
+    ∀ s, Continuous fun t => implCompStateMat (mat t) cfg A b smp hCt hPk hQ ssFn resp s := by
+  let pv := honestView cfg smp b
+  let xStar := smp.challengeFoKey cfg hPk
+  let pubKeys := fun j => (smp.pubKeys cfg j).2
+  let H_rest := implOtherTables cfg smp hCt hPk hQ
+  let fo := fun t => progCompOMat (T := T) (m := m) (qD := qD) (W := W) (mat t) xStar smp.rStarBits
+  let hss := fun t => implCompHssStepOptMat (T := T) (qD := qD) (W := W) (mat t) cfg pubKeys hPk (some xStar) ssFn
+  let recOp := implRecUnitary (T := T) (m := m) (qD := qD) (W := W) A pv resp
+  let init := mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar
+  have hdl : ∀ (cs : List (ImplPref T m qD W → Option (T.Msg × T.PkHash)))
+      {ψ : ℝ → ISt (T := T) (m := m) (qD := qD) (W := W)},
+      (∀ s, Continuous fun t => ψ t s) →
+      ∀ s, Continuous fun t => liftImplOp (decompOptListMat (mat t) cs) (ψ t) s := by
+    intro cs; induction cs with
+    | nil => intro ψ hψ s; exact hψ s
+    | cons c cs ih =>
+      intro ψ hψ ⟨a1, b1, ws, D⟩
+      have hinner := ih hψ
+      have heq : (fun t => liftImplOp (decompOptListMat (mat t) (c :: cs)) (ψ t) (a1, b1, ws, D)) =
+          fun t => match c (a1, b1, ws) with
+          | none => liftImplOp (decompOptListMat (mat t) cs) (ψ t) (a1, b1, ws, D)
+          | some x => ∑ d' : Option (BitVec m), mat t x (D x) d' *
+              liftImplOp (decompOptListMat (mat t) cs) (ψ t) (a1, b1, ws, Function.update D x d') :=
+        funext fun t => by
+          rw [show liftImplOp (decompOptListMat (mat t) (c :: cs)) =
+              (liftImplOp (decompAtDBOptMat (mat t) c)).comp
+                (liftImplOp (decompOptListMat (mat t) cs)) from (liftImplOp_comp _ _).symm,
+            LinearMap.comp_apply, liftImplOp_apply]; rfl
+      rw [heq]
+      cases c (a1, b1, ws) with
+      | none => exact hinner _
+      | some x => exact continuous_finsetSum _ fun d' _ => (hcont x (D x) d').mul (hinner _)
+  have hfo_c : ∀ {ψ : ℝ → ISt (T := T) (m := m) (qD := qD) (W := W)},
+      (∀ s, Continuous fun t => ψ t s) → ∀ s, Continuous fun t => fo t (ψ t) s := by
+    intro ψ hψ ⟨x, y, z, D⟩
+    by_cases hx : x = xStar
+    · simpa [fo, progCompOMat, hx] using hψ _
+    · have hinner : ∀ u d₁, Continuous fun t =>
+          decompLocalPairMat (mat t x) (WithLp.toLp 2 fun q => ψ t (x, q.1, z, Function.update D x q.2)) (u, d₁) :=
+        fun u d₁ => by
+          simp_rw [decompLocalPairMat_apply]
+          exact continuous_finsetSum _ fun d₂ _ => (hcont x d₁ d₂).mul (hψ _)
+      have hxor : ∀ u d₁, Continuous fun t =>
+          xorLocal m (decompLocalPairMat (mat t x)
+            (WithLp.toLp 2 fun q => ψ t (x, q.1, z, Function.update D x q.2))) (u, d₁) :=
+        fun u d₁ => by cases d₁ with | none => exact hinner u none | some v => exact hinner (u ^^^ v) (some v)
+      simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte,
+        compOLocalMat, LinearMap.comp_apply, decompLocalPairMat_apply]
+      exact continuous_finsetSum Finset.univ fun d₂ _ => (hcont x (D x) d₂).mul (hxor y d₂)
+  have hstep_c : ∀ oid {ψ : ℝ → ISt (T := T) (m := m) (qD := qD) (W := W)},
+      (∀ s, Continuous fun t => ψ t s) →
+      ∀ s, Continuous fun t => mixedOracleStep2 xStar H_rest (fo t) (hss t) oid (ψ t) s := by
+    intro oid ψ hψ; unfold mixedOracleStep2
+    split_ifs with hf hs
+    · simp only [LinearMap.comp_apply]
+      exact continuous_linearMap_apply _ (hfo_c (continuous_linearMap_apply _ hψ))
+    · simp only [hss, implCompHssStepOptMat, decompPubOpMat, LinearMap.comp_apply]
+      exact hdl _ (continuous_linearMap_apply _ (hdl _ hψ))
+    · exact continuous_linearMap_apply _ hψ
+  have hblk_c : ∀ r n hn {ψ : ℝ → ISt (T := T) (m := m) (qD := qD) (W := W)},
+      (∀ s, Continuous fun t => ψ t s) →
+      ∀ s, Continuous fun t => mixedBlockOpAux2 A pv xStar H_rest (fo t) (hss t) r n hn (ψ t) s := by
+    intro r n; induction n with
+    | zero => intro _ ψ hψ; exact continuous_linearMap_apply _ hψ
+    | succ n ih =>
+      intro hn ψ hψ
+      simp only [mixedBlockOpAux2, LinearMap.comp_apply]
+      exact continuous_linearMap_apply _ (hstep_c _ (ih (Nat.le_of_succ_le hn) hψ))
+  have hst_c : ∀ r (hr : r ≤ qD) s,
+      Continuous fun t => mixedStateAtAux2 A pv xStar H_rest (fo t) (hss t) recOp init r hr s := by
+    intro r; induction r with
+    | zero => intro hr; exact hblk_c _ _ _ (fun _ => continuous_const)
+    | succ r ih =>
+      intro hr
+      exact hblk_c _ _ _ (continuous_linearMap_apply _ (ih (Nat.le_of_succ_le hr)))
+  exact hst_c qD (le_refl qD)
+
+/-- State vanishes on every database containing a `Bad` entry. -/
+private def dbBadFree (Bad : (T.Msg × T.PkHash) → BitVec m → Prop)
+    (ψ : ISt (T := T) (m := m) (qD := qD) (W := W)) : Prop :=
+  ∀ a b ws D, (∃ x v, D x = some v ∧ Bad x v) → ψ (a, b, ws, D) = 0
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem dbEmptyAt_implCompStateMat
+    (mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ)
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) :
+    dbEmptyAt (smp.challengeFoKey cfg hPk)
+      (implCompStateMat mat cfg A b smp hCt hPk hQ ssFn resp) := by
+  let pv := honestView cfg smp b
+  let xStar := smp.challengeFoKey cfg hPk
+  let pubKeys := fun j => (smp.pubKeys cfg j).2
+  let H_rest := implOtherTables cfg smp hCt hPk hQ
+  let fo := progCompOMat (T := T) (m := m) (qD := qD) (W := W) mat xStar smp.rStarBits
+  let hss := implCompHssStepOptMat (T := T) (qD := qD) (W := W) mat cfg pubKeys hPk (some xStar) ssFn
+  let recOp := implRecUnitary (T := T) (m := m) (qD := qD) (W := W) A pv resp
+  let init := mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar
+  have hdl : ∀ (cs : List (ImplPref T m qD W → Option (T.Msg × T.PkHash)))
+      (hns : ∀ c ∈ cs, ∀ a x, c a = some x → x ≠ xStar)
+      {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbEmptyAt xStar φ →
+      dbEmptyAt xStar (liftImplOp (decompOptListMat mat cs) φ) := by
+    intro cs; induction cs with
+    | nil => intro _ _ h; exact h
+    | cons c cs ih =>
+      intro hns φ hφ a b' ws D hsome
+      have h1 := ih (fun c' hc' => hns c' (List.mem_cons_of_mem _ hc')) hφ
+      rw [show liftImplOp (decompOptListMat mat (c :: cs)) =
+          (liftImplOp (decompAtDBOptMat mat c)).comp (liftImplOp (decompOptListMat mat cs)) from
+          (liftImplOp_comp _ _).symm, LinearMap.comp_apply, liftImplOp_apply]
+      cases hc : c (a, b', ws) with
+      | none =>
+        rw [decompAtDBOptMat_apply_none _ _ _ hc]; exact h1 a b' ws D hsome
+      | some x =>
+        have hne : x ≠ xStar := hns c (List.mem_cons_self ..) (a, b', ws) x hc
+        rw [decompAtDBOptMat_apply_some _ _ _ hc]
+        exact Finset.sum_eq_zero fun d' _ => by
+          rw [h1 a b' ws (Function.update D x d') (by rwa [Function.update_of_ne hne.symm]), mul_zero]
+  have hpub : ∀ {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbEmptyAt xStar φ →
+      dbEmptyAt xStar (decompPubOpMat mat cfg pubKeys hPk (some xStar) φ) :=
+    hdl _ fun c hc a x hcx heq => by
+      rcases List.mem_map.mp hc with ⟨j, _, rfl⟩
+      dsimp only [pubCoordFn] at hcx; split_ifs at hcx with hs
+      exact hs (congrArg some ((Option.some.inj hcx).trans heq))
+  have hfo : ∀ {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbEmptyAt xStar φ →
+      dbEmptyAt xStar (fo φ) := fun {φ} hφ x y z D hsome => by
+    by_cases hx : x = xStar
+    · simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte]
+      exact hφ xStar _ z D hsome
+    · simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte,
+        compOLocalMat, LinearMap.comp_apply, decompLocalPairMat_apply]
+      have hz : ∀ u d₁, decompLocalPairMat (mat x)
+          (WithLp.toLp 2 fun q => φ (x, q.1, z, Function.update D x q.2)) (u, d₁) = 0 :=
+        fun u d₁ => by
+          rw [decompLocalPairMat_apply]
+          exact Finset.sum_eq_zero fun d₂ _ => by
+            rw [hφ x _ z (Function.update D x d₂) (by rwa [Function.update_of_ne (Ne.symm hx)]), mul_zero]
+      exact Finset.sum_eq_zero fun d₂ _ => by
+        cases d₂ with
+        | none => change mat x (D x) none * _ = 0; rw [xorLocal_apply_none, hz, mul_zero]
+        | some v => change mat x (D x) (some v) * _ = 0; rw [xorLocal_apply_some, hz, mul_zero]
+  have hblk : ∀ r n hn {φ : ISt (T := T) (m := m) (qD := qD) (W := W)},
+      dbEmptyAt xStar φ → dbEmptyAt xStar (mixedBlockOpAux2 A pv xStar H_rest fo hss r n hn φ) := by
+    intro r n; induction n with
+    | zero => intro _ _ hφ; exact dbEmptyAt_liftAdvOp xStar _ hφ
+    | succ n ih =>
+      intro hn φ hφ
+      refine dbEmptyAt_liftAdvOp xStar _ ?_
+      have hp := ih (Nat.le_of_succ_le hn) hφ
+      unfold mixedOracleStep2
+      split_ifs
+      · exact dbEmptyAt_liftAdvOp xStar _ (hfo (dbEmptyAt_liftAdvOp xStar _ hp))
+      · exact hpub fun _ _ _ D hs => hpub hp _ _ _ D hs
+      · exact dbEmptyAt_liftAdvOp xStar _ hp
+  have hst : ∀ r (hr : r ≤ qD),
+      dbEmptyAt xStar (mixedStateAtAux2 A pv xStar H_rest fo hss recOp init r hr) := by
+    intro r; induction r with
+    | zero =>
+      intro hr; exact hblk _ _ _ (dbEmptyAt_mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar)
+    | succ r ih =>
+      intro hr; exact hblk _ _ _ fun a b' ⟨s, rc⟩ D hs =>
+        ih (Nat.le_of_succ_le hr) a b' _ D hs
+  exact hst qD (le_refl qD)
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem dbBadFree_implCompStateMat
+    {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (Bad : (T.Msg × T.PkHash) → BitVec m → Prop)
+    (hvan : ∀ x v, Bad x v → mat x (some v) none = 0 ∧
+      ∀ y', ¬ Bad x y' → mat x (some v) (some y') = 0)
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note) :
+    dbBadFree Bad (implCompStateMat mat cfg A b smp hCt hPk hQ ssFn resp) := by
+  let pv := honestView cfg smp b
+  let xStar := smp.challengeFoKey cfg hPk
+  let pubKeys := fun j => (smp.pubKeys cfg j).2
+  let H_rest := implOtherTables cfg smp hCt hPk hQ
+  let fo := progCompOMat (T := T) (m := m) (qD := qD) (W := W) mat xStar smp.rStarBits
+  let hss := implCompHssStepOptMat (T := T) (qD := qD) (W := W) mat cfg pubKeys hPk (some xStar) ssFn
+  let recOp := implRecUnitary (T := T) (m := m) (qD := qD) (W := W) A pv resp
+  let init := mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar
+  have hdl : ∀ (cs : List (ImplPref T m qD W → Option (T.Msg × T.PkHash)))
+      {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad φ →
+      dbBadFree Bad (liftImplOp (decompOptListMat mat cs) φ) := by
+    intro cs; induction cs with
+    | nil => intro _ h; exact h
+    | cons c cs ih =>
+      intro φ hφ a b' ws D ⟨x', v, hDx', hB⟩
+      have h1 := ih hφ
+      rw [show liftImplOp (decompOptListMat mat (c :: cs)) =
+          (liftImplOp (decompAtDBOptMat mat c)).comp (liftImplOp (decompOptListMat mat cs)) from
+          (liftImplOp_comp _ _).symm, LinearMap.comp_apply, liftImplOp_apply]
+      cases hc : c (a, b', ws) with
+      | none =>
+        rw [decompAtDBOptMat_apply_none _ _ _ hc]; exact h1 a b' ws D ⟨x', v, hDx', hB⟩
+      | some x =>
+        rw [decompAtDBOptMat_apply_some _ _ _ hc]
+        refine Finset.sum_eq_zero fun d' _ => ?_
+        by_cases hx : x' = x
+        · subst hx
+          rw [hDx']
+          cases d' with
+          | none => rw [(hvan x' v hB).1, zero_mul]
+          | some y' =>
+            by_cases hBy : Bad x' y'
+            · rw [h1 a b' ws (Function.update D x' (some y')) ⟨x', y', by simp, hBy⟩, mul_zero]
+            · rw [(hvan x' v hB).2 y' hBy, zero_mul]
+        · rw [h1 a b' ws (Function.update D x d') ⟨x', v, by rwa [Function.update_of_ne hx], hB⟩,
+            mul_zero]
+  have hloc : ∀ x (χ : QState (BitVec m × Option (BitVec m))),
+      (∀ u v, Bad x v → χ (u, some v) = 0) →
+      ∀ u v, Bad x v → decompLocalPairMat (mat x) χ (u, some v) = 0 := by
+    intro x χ hχ u v hB
+    rw [decompLocalPairMat_apply]
+    refine Finset.sum_eq_zero fun d' _ => ?_
+    cases d' with
+    | none => rw [(hvan x v hB).1, zero_mul]
+    | some y' =>
+      by_cases hBy : Bad x y'
+      · rw [hχ u y' hBy, mul_zero]
+      · rw [(hvan x v hB).2 y' hBy, zero_mul]
+  have hfo : ∀ {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad φ →
+      dbBadFree Bad (fo φ) := fun {φ} hφ x y z D ⟨x', v, hDx', hB⟩ => by
+    by_cases hx : x = xStar
+    · simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte]
+      exact hφ xStar _ z D ⟨x', v, hDx', hB⟩
+    · simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte,
+        compOLocalMat, LinearMap.comp_apply]
+      by_cases hxx : x' = x
+      · subst hxx
+        rw [hDx']
+        refine hloc x' _ (fun u v' hBv => ?_) y v hB
+        change (decompLocalPairMat (mat x')
+          (WithLp.toLp 2 fun q => φ (x', q.1, z, Function.update D x' q.2))) (u ^^^ v', some v') = 0
+        exact hloc x' _ (fun u' v'' hBv' =>
+          hφ x' u' z (Function.update D x' (some v'')) ⟨x', v'', by simp, hBv'⟩) (u ^^^ v') v' hBv
+      · rw [decompLocalPairMat_apply]
+        have hz : ∀ u d₁, decompLocalPairMat (mat x)
+            (WithLp.toLp 2 fun q => φ (x, q.1, z, Function.update D x q.2)) (u, d₁) = 0 :=
+          fun u d₁ => by
+            rw [decompLocalPairMat_apply]
+            exact Finset.sum_eq_zero fun d₂ _ => by
+              rw [hφ x _ z (Function.update D x d₂) ⟨x', v, by rwa [Function.update_of_ne hxx], hB⟩,
+                mul_zero]
+        exact Finset.sum_eq_zero fun d₂ _ => by
+          cases d₂ with
+          | none => change mat x (D x) none * _ = 0; rw [xorLocal_apply_none, hz, mul_zero]
+          | some w => change mat x (D x) (some w) * _ = 0; rw [xorLocal_apply_some, hz, mul_zero]
+  have hlift : ∀ (U : QState (MixedLivePurifiedReg (xiphosQDom T) (fun _ => m) W
+      (DecapQuery T) (U12Outcome T.Note) qD) →ₗ[ℂ]
+      QState (MixedLivePurifiedReg (xiphosQDom T) (fun _ => m) W
+        (DecapQuery T) (U12Outcome T.Note) qD))
+      {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad φ →
+      dbBadFree Bad (liftAdvOp (m := m) (liftRight2 U) φ) := by
+    intro U φ hφ a b' ws D hB
+    change (liftRight2 U (WithLp.toLp 2 fun t => φ (t.1, t.2.1, t.2.2, D))) (a, b', ws) = 0
+    have hz : (WithLp.toLp 2 fun t : _ × BitVec m × _ => φ (t.1, t.2.1, t.2.2, D)) = 0 := by
+      ext ⟨a', b'', ws'⟩; exact hφ a' b'' ws' D hB
+    rw [hz, map_zero]; rfl
+  have hblk : ∀ r n hn {φ : ISt (T := T) (m := m) (qD := qD) (W := W)},
+      dbBadFree Bad φ → dbBadFree Bad (mixedBlockOpAux2 A pv xStar H_rest fo hss r n hn φ) := by
+    intro r n; induction n with
+    | zero => intro _ _ hφ; exact hlift _ hφ
+    | succ n ih =>
+      intro hn φ hφ
+      refine hlift _ ?_
+      have hp := ih (Nat.le_of_succ_le hn) hφ
+      unfold mixedOracleStep2
+      split_ifs
+      · have hrt : ∀ {χ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad χ →
+            dbBadFree Bad (liftAdvOp (m := m) (routeTargetMixed (dom := xiphosQDom T)
+              (outBits := fun _ => m) (W := W) (Q := DecapQuery T) (Resp := U12Outcome T.Note)
+              (qD := qD) .H_FO rfl xStar) χ) :=
+          fun hχ _ _ _ D hB => hχ _ _ _ D hB
+        exact hrt (hfo (hrt hp))
+      · exact hdl _ fun _ _ _ D hB => hdl _ hp _ _ _ D hB
+      · exact hlift _ hp
+  have hst : ∀ r (hr : r ≤ qD),
+      dbBadFree Bad (mixedStateAtAux2 A pv xStar H_rest fo hss recOp init r hr) := by
+    intro r; induction r with
+    | zero =>
+      intro hr; refine hblk _ _ _ fun a b' ws D ⟨x', v, hDx', _⟩ => ?_
+      have hdne : D ≠ emptyDB (xiphosQDom T .H_FO) m := fun e => by subst e; simp [emptyDB] at hDx'
+      change mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar (a, b', ws, D) = 0
+      simp [mixedInitState, tensorDB_apply, QState.basis, hdne.symm]
+    | succ r ih =>
+      intro hr; exact hblk _ _ _ fun _ _ ⟨_, _⟩ D hB =>
+        ih (Nat.le_of_succ_le hr) _ _ _ D hB
+  exact hst qD (le_refl qD)
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] in
+/-- Exact equality of real and recorded states whenever `mat` vanishes on transitions out of `Bad`
+and challenge decryption succeeds. -/
+private theorem implCompStateMat_diag_eq_rec_of_vanish
+    {mat : (T.Msg × T.PkHash) → Option (BitVec m) → Option (BitVec m) → ℂ}
+    (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (hcorr : cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) = smp.mStar)
+    (hvan : ∀ x v, BadFoEntry cfg smp.secretVec (fun j => (smp.pubKeys cfg j).2) hPk x v →
+      mat x (some v) none = 0 ∧
+      ∀ y', ¬ BadFoEntry cfg smp.secretVec (fun j => (smp.pubKeys cfg j).2) hPk x y' →
+        mat x (some v) (some y') = 0) :
+    let _pv := honestView cfg smp b
+    let xStar := smp.challengeFoKey cfg hPk
+    let qStar := smp.challengeQuery cfg b
+    let pubKeys := fun j => (smp.pubKeys cfg j).2
+    let ctStarD := decapU12CtStarOracle cfg qStar (smp.kStar cfg) (smp.ssStar cfg) (smp.programHKdf cfg)
+    let ssRec := ssFnRecOpt cfg pubKeys (smp.challengeCt cfg) hCt hPk smp.hSs hQ
+      (some xStar) (some (smp.challengeSsKey cfg hCt, smp.ssStarBits))
+    implCompStateMat mat cfg A b smp hCt hPk hQ (ssFnRealOpt cfg smp hCt hPk hQ)
+        (decapRespDiag cfg smp qStar ctStarD hQ hPk (smp.programHKdf cfg)) =
+      implCompStateMat mat cfg A b smp hCt hPk hQ ssRec
+        (decapRespRec cfg pubKeys qStar ctStarD hQ hPk (smp.programHKdf cfg)) := by
+  intro pv xStar qStar pubKeys ctStarD ssRec
+  let _ : ∀ x y, Decidable (BadFoEntry cfg smp.secretVec pubKeys hPk x y) :=
+    fun _ _ => Classical.propDecidable _
+  let Bad := BadFoEntry cfg smp.secretVec pubKeys hPk
+  let H_rest := implOtherTables cfg smp hCt hPk hQ
+  let fo := progCompOMat (T := T) (m := m) (qD := qD) (W := W) mat xStar smp.rStarBits
+  let hss₁ := implCompHssStepOptMat (T := T) (qD := qD) (W := W) mat cfg pubKeys hPk (some xStar)
+    (ssFnRealOpt cfg smp hCt hPk hQ)
+  let hss₂ := implCompHssStepOptMat (T := T) (qD := qD) (W := W) mat cfg pubKeys hPk (some xStar) ssRec
+  let rec₁ := implRecUnitary (T := T) (m := m) (qD := qD) (W := W) A pv
+    (decapRespDiag cfg smp qStar ctStarD hQ hPk (smp.programHKdf cfg))
+  let rec₂ := implRecUnitary (T := T) (m := m) (qD := qD) (W := W) A pv
+    (decapRespRec cfg pubKeys qStar ctStarD hQ hPk (smp.programHKdf cfg))
+  let init := mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar
+  have hagree_ss : ∀ (D : DB (T.Msg × T.PkHash) m) (p : T.Msg × T.CtHash),
+      (¬ ∃ x v, D x = some v ∧ Bad x v) →
+      ssFnRealOpt cfg smp hCt hPk hQ D p = ssRec D p := by
+    intro D p hnb
+    dsimp only [ssFnRealOpt, ssRec, ssFnRecOpt]
+    by_cases hp : p = smp.challengeSsKey cfg hCt
+    · simp [hp]
+    · simp only [hp, decide_false, ite_false, Bool.false_eq_true]
+      have hidx : firstGoodPublishedIdxOpt cfg smp hCt hPk xStar D p.1 p.2 =
+          firstPublishedIdxNotCtStarOpt cfg pubKeys (smp.challengeCt cfg) hCt hPk (some xStar) D p.1 p.2 := by
+        unfold firstGoodPublishedIdxOpt firstPublishedIdxNotCtStarOpt
+        refine congrArg (fun q => (List.finRange M).find? q) (funext fun j => ?_)
+        dsimp only
+        by_cases hfo : (p.1, cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg j).2)) = xStar
+        · simp [hfo, pubKeys]
+        · have hfo' : ¬ some (p.1, cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg j).2)) = some xStar :=
+            fun e => hfo (Option.some.inj e)
+          rw [ite_eq_right hfo, ite_eq_right hfo']
+          cases hD : D (p.1, cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg j).2)) with
+          | none => rfl
+          | some rB =>
+            dsimp only
+            have hdec : cfg.alg.pkeDecrypt smp.secretVec
+                (cfg.alg.pkeEncrypt (cfg.codec.toFoRandEquiv rB) (smp.pubKeys cfg j).2 p.1) = p.1 := by
+              by_contra hne; exact hnb ⟨_, rB, hD, j, rfl, hne⟩
+            refine decide_eq_decide.mpr ⟨fun ⟨_, hch⟩ => ⟨fun he => ?_, hch⟩, fun ⟨_, hch⟩ => ⟨hdec, hch⟩⟩
+            have hm : p.1 = smp.mStar := by rw [← hdec, he, hcorr]
+            have hc : p.2 = cfg.codec.toCtHashEquiv (hCt (smp.challengeCt cfg)) := by rw [← hch, he]
+            exact hp (Prod.ext hm hc)
+      rw [hidx]
+  have hdl_bad : ∀ (cs : List (ImplPref T m qD W → Option (T.Msg × T.PkHash)))
+      {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad φ →
+      dbBadFree Bad (liftImplOp (decompOptListMat mat cs) φ) := by
+    intro cs; induction cs with
+    | nil => intro _ h; exact h
+    | cons c cs ih =>
+      intro φ hφ a b' ws D ⟨x', v, hDx', hB⟩
+      have h1 := ih hφ
+      rw [show liftImplOp (decompOptListMat mat (c :: cs)) =
+          (liftImplOp (decompAtDBOptMat mat c)).comp (liftImplOp (decompOptListMat mat cs)) from
+          (liftImplOp_comp _ _).symm, LinearMap.comp_apply, liftImplOp_apply]
+      cases hc : c (a, b', ws) with
+      | none =>
+        rw [decompAtDBOptMat_apply_none _ _ _ hc]; exact h1 a b' ws D ⟨x', v, hDx', hB⟩
+      | some x =>
+        rw [decompAtDBOptMat_apply_some _ _ _ hc]
+        refine Finset.sum_eq_zero fun d' _ => ?_
+        by_cases hx : x' = x
+        · subst hx; rw [hDx']
+          cases d' with
+          | none => rw [(hvan x' v hB).1, zero_mul]
+          | some y' =>
+            by_cases hBy : Bad x' y'
+            · rw [h1 a b' ws (Function.update D x' (some y')) ⟨x', y', by simp, hBy⟩, mul_zero]
+            · rw [(hvan x' v hB).2 y' hBy, zero_mul]
+        · rw [h1 a b' ws (Function.update D x d') ⟨x', v, by rwa [Function.update_of_ne hx], hB⟩,
+            mul_zero]
+  have hdl_empty : ∀ (cs : List (ImplPref T m qD W → Option (T.Msg × T.PkHash)))
+      (hns : ∀ c ∈ cs, ∀ a x, c a = some x → x ≠ xStar)
+      {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbEmptyAt xStar φ →
+      dbEmptyAt xStar (liftImplOp (decompOptListMat mat cs) φ) := by
+    intro cs; induction cs with
+    | nil => intro _ _ h; exact h
+    | cons c cs ih =>
+      intro hns φ hφ a b' ws D hs
+      have h1 := ih (fun c' hc' => hns c' (List.mem_cons_of_mem _ hc')) hφ
+      rw [show liftImplOp (decompOptListMat mat (c :: cs)) =
+          (liftImplOp (decompAtDBOptMat mat c)).comp (liftImplOp (decompOptListMat mat cs)) from
+          (liftImplOp_comp _ _).symm, LinearMap.comp_apply, liftImplOp_apply]
+      cases hc : c (a, b', ws) with
+      | none =>
+        rw [decompAtDBOptMat_apply_none _ _ _ hc]; exact h1 a b' ws D hs
+      | some x =>
+        have hne : x ≠ xStar := hns c (List.mem_cons_self ..) (a, b', ws) x hc
+        rw [decompAtDBOptMat_apply_some _ _ _ hc]
+        exact Finset.sum_eq_zero fun d' _ => by
+          rw [h1 a b' ws (Function.update D x d') (by rwa [Function.update_of_ne hne.symm]), mul_zero]
+  have hpub_bad : ∀ {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad φ →
+      dbBadFree Bad (decompPubOpMat mat cfg pubKeys hPk (some xStar) φ) := hdl_bad _
+  have hpub_empty : ∀ {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbEmptyAt xStar φ →
+      dbEmptyAt xStar (decompPubOpMat mat cfg pubKeys hPk (some xStar) φ) :=
+    hdl_empty _ fun c hc a x hcx heq => by
+      rcases List.mem_map.mp hc with ⟨j, _, rfl⟩
+      dsimp only [pubCoordFn] at hcx; split_ifs at hcx with hs
+      exact hs (congrArg some ((Option.some.inj hcx).trans heq))
+  have hhss_eq : ∀ {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad φ →
+      hss₁ φ = hss₂ φ := fun {φ} hφ => by
+    dsimp only [hss₁, hss₂, implCompHssStepOptMat, LinearMap.comp_apply]
+    congr 1
+    have hbad := hpub_bad hφ
+    ext ⟨a, b', ⟨⟨reg, w⟩, rc⟩, D⟩
+    by_cases hb : ∃ x v, D x = some v ∧ Bad x v
+    · change decompPubOpMat mat cfg pubKeys hPk (some xStar) φ _ =
+        decompPubOpMat mat cfg pubKeys hPk (some xStar) φ _
+      rw [hbad _ _ _ D hb, hbad _ _ _ D hb]
+    · have ha := hagree_ss D (reg .H_ss).1 hb
+      change decompPubOpMat mat cfg pubKeys hPk (some xStar) φ
+          (a, b', ((Function.update reg .H_ss ((reg .H_ss).1,
+            (reg .H_ss).2 ^^^ ssFnRealOpt cfg smp hCt hPk hQ D (reg .H_ss).1), w), rc), D) =
+        decompPubOpMat mat cfg pubKeys hPk (some xStar) φ
+          (a, b', ((Function.update reg .H_ss ((reg .H_ss).1,
+            (reg .H_ss).2 ^^^ ssRec D (reg .H_ss).1), w), rc), D)
+      rw [ha]
+  have hrec_eq : ∀ (r : Fin qD) {φ : ISt (T := T) (m := m) (qD := qD) (W := W)},
+      dbEmptyAt xStar φ → dbBadFree Bad φ → rec₁ r φ = rec₂ r φ := fun r {φ} he hb => by
+    have h0 : ‖dbHasBadProj Bad (equivUnitary implBasisEquiv φ)‖ = 0 := by
+      rw [norm_eq_zero]; ext ⟨⟨a, b', ws⟩, D⟩
+      rw [dbHasBadProj_apply]; split_ifs with h
+      · exact hb a b' ws D h
+      · rfl
+    have hle := norm_implDecapDiag_sub_rec_le cfg smp qStar ctStarD hQ hPk (smp.programHKdf cfg)
+      A pv r he
+    rw [h0, mul_zero] at hle
+    exact sub_eq_zero.mp (norm_eq_zero.mp (le_antisymm hle (norm_nonneg _)))
+  have hfo_empty : ∀ {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbEmptyAt xStar φ →
+      dbEmptyAt xStar (fo φ) := fun {φ} hφ x y z D hs => by
+    by_cases hx : x = xStar
+    · simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte]
+      exact hφ xStar _ z D hs
+    · simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte,
+        compOLocalMat, LinearMap.comp_apply, decompLocalPairMat_apply]
+      have hz : ∀ u d₁, decompLocalPairMat (mat x)
+          (WithLp.toLp 2 fun q => φ (x, q.1, z, Function.update D x q.2)) (u, d₁) = 0 :=
+        fun u d₁ => by
+          rw [decompLocalPairMat_apply]
+          exact Finset.sum_eq_zero fun d₂ _ => by
+            rw [hφ x _ z (Function.update D x d₂) (by rwa [Function.update_of_ne (Ne.symm hx)]), mul_zero]
+      exact Finset.sum_eq_zero fun d₂ _ => by
+        cases d₂ with
+        | none => change mat x (D x) none * _ = 0; rw [xorLocal_apply_none, hz, mul_zero]
+        | some v => change mat x (D x) (some v) * _ = 0; rw [xorLocal_apply_some, hz, mul_zero]
+  have hloc_bad : ∀ x (χ : QState (BitVec m × Option (BitVec m))),
+      (∀ u v, Bad x v → χ (u, some v) = 0) →
+      ∀ u v, Bad x v → decompLocalPairMat (mat x) χ (u, some v) = 0 := by
+    intro x χ hχ u v hB; rw [decompLocalPairMat_apply]; refine Finset.sum_eq_zero fun d' _ => ?_
+    cases d' with
+    | none => rw [(hvan x v hB).1, zero_mul]
+    | some y' =>
+      by_cases hBy : Bad x y'
+      · rw [hχ u y' hBy, mul_zero]
+      · rw [(hvan x v hB).2 y' hBy, zero_mul]
+  have hfo_bad : ∀ {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad φ →
+      dbBadFree Bad (fo φ) := fun {φ} hφ x y z D ⟨x', v, hDx', hB⟩ => by
+    by_cases hx : x = xStar
+    · simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte]
+      exact hφ xStar _ z D ⟨x', v, hDx', hB⟩
+    · simp only [fo, progCompOMat, LinearMap.coe_mk, AddHom.coe_mk, hx, ↓reduceIte,
+        compOLocalMat, LinearMap.comp_apply]
+      by_cases hxx : x' = x
+      · subst hxx; rw [hDx']
+        refine hloc_bad x' _ (fun u v' hBv => ?_) y v hB
+        change (decompLocalPairMat (mat x')
+          (WithLp.toLp 2 fun q => φ (x', q.1, z, Function.update D x' q.2))) (u ^^^ v', some v') = 0
+        exact hloc_bad x' _ (fun u' v'' hBv' =>
+          hφ x' u' z (Function.update D x' (some v'')) ⟨x', v'', by simp, hBv'⟩) (u ^^^ v') v' hBv
+      · rw [decompLocalPairMat_apply]
+        have hz : ∀ u d₁, decompLocalPairMat (mat x)
+            (WithLp.toLp 2 fun q => φ (x, q.1, z, Function.update D x q.2)) (u, d₁) = 0 :=
+          fun u d₁ => by
+            rw [decompLocalPairMat_apply]
+            exact Finset.sum_eq_zero fun d₂ _ => by
+              rw [hφ x _ z (Function.update D x d₂) ⟨x', v, by rwa [Function.update_of_ne hxx], hB⟩,
+                mul_zero]
+        exact Finset.sum_eq_zero fun d₂ _ => by
+          cases d₂ with
+          | none => change mat x (D x) none * _ = 0; rw [xorLocal_apply_none, hz, mul_zero]
+          | some w => change mat x (D x) (some w) * _ = 0; rw [xorLocal_apply_some, hz, mul_zero]
+  have hlift_bad : ∀ (U : QState (MixedLivePurifiedReg (xiphosQDom T) (fun _ => m) W
+      (DecapQuery T) (U12Outcome T.Note) qD) →ₗ[ℂ]
+      QState (MixedLivePurifiedReg (xiphosQDom T) (fun _ => m) W
+        (DecapQuery T) (U12Outcome T.Note) qD))
+      {φ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad φ →
+      dbBadFree Bad (liftAdvOp (m := m) (liftRight2 U) φ) := by
+    intro U φ hφ a b' ws D hB
+    change (liftRight2 U (WithLp.toLp 2 fun t => φ (t.1, t.2.1, t.2.2, D))) (a, b', ws) = 0
+    have hz : (WithLp.toLp 2 fun t : _ × BitVec m × _ => φ (t.1, t.2.1, t.2.2, D)) = 0 := by
+      ext ⟨a', b'', ws'⟩; exact hφ a' b'' ws' D hB
+    rw [hz, map_zero]; rfl
+  have hblk_inv : ∀ r n hn {φ : ISt (T := T) (m := m) (qD := qD) (W := W)},
+      dbEmptyAt xStar φ → dbBadFree Bad φ →
+      dbEmptyAt xStar (mixedBlockOpAux2 A pv xStar H_rest fo hss₁ r n hn φ) ∧
+      dbBadFree Bad (mixedBlockOpAux2 A pv xStar H_rest fo hss₁ r n hn φ) ∧
+      mixedBlockOpAux2 A pv xStar H_rest fo hss₁ r n hn φ =
+        mixedBlockOpAux2 A pv xStar H_rest fo hss₂ r n hn φ := by
+    intro r n; induction n with
+    | zero => intro _ φ he hb; exact ⟨dbEmptyAt_liftAdvOp xStar _ he, hlift_bad _ hb, rfl⟩
+    | succ n ih =>
+      intro hn φ he hb
+      obtain ⟨he1, hb1, heq1⟩ := ih (Nat.le_of_succ_le hn) he hb
+      set ψ1 := mixedBlockOpAux2 A pv xStar H_rest fo hss₁ r n (Nat.le_of_succ_le hn) φ
+      have hstep_inv :
+          dbEmptyAt xStar (mixedOracleStep2 xStar H_rest fo hss₁ ((A.toInteractiveQAlg pv).sched r)[n] ψ1) ∧
+          dbBadFree Bad (mixedOracleStep2 xStar H_rest fo hss₁ ((A.toInteractiveQAlg pv).sched r)[n] ψ1) ∧
+          mixedOracleStep2 xStar H_rest fo hss₁ ((A.toInteractiveQAlg pv).sched r)[n] ψ1 =
+            mixedOracleStep2 xStar H_rest fo hss₂ ((A.toInteractiveQAlg pv).sched r)[n] ψ1 := by
+        unfold mixedOracleStep2
+        split_ifs
+        · have hrt_b : ∀ {χ : ISt (T := T) (m := m) (qD := qD) (W := W)}, dbBadFree Bad χ →
+              dbBadFree Bad (liftAdvOp (m := m) (routeTargetMixed (dom := xiphosQDom T)
+                (outBits := fun _ => m) (W := W) (Q := DecapQuery T) (Resp := U12Outcome T.Note)
+                (qD := qD) .H_FO rfl xStar) χ) := fun h _ _ _ D hB => h _ _ _ D hB
+          exact ⟨dbEmptyAt_liftAdvOp xStar _ (hfo_empty (dbEmptyAt_liftAdvOp xStar _ he1)),
+            hrt_b (hfo_bad (hrt_b hb1)), rfl⟩
+        · exact ⟨hpub_empty fun _ _ _ D hs => hpub_empty he1 _ _ _ D hs,
+            hpub_bad fun _ _ _ D hB => hpub_bad hb1 _ _ _ D hB, hhss_eq hb1⟩
+        · exact ⟨dbEmptyAt_liftAdvOp xStar _ he1, hlift_bad _ hb1, rfl⟩
+      obtain ⟨he2, hb2, heq2⟩ := hstep_inv
+      refine ⟨dbEmptyAt_liftAdvOp xStar _ he2, hlift_bad _ hb2, ?_⟩
+      simp only [mixedBlockOpAux2, LinearMap.comp_apply]
+      have : mixedBlockOpAux2 A pv xStar H_rest fo hss₁ r n (Nat.le_of_succ_le hn) φ =
+          mixedBlockOpAux2 A pv xStar H_rest fo hss₂ r n (Nat.le_of_succ_le hn) φ := heq1
+      rw [heq2, ← this]
+  have hst_inv : ∀ r (hr : r ≤ qD),
+      dbEmptyAt xStar (mixedStateAtAux2 A pv xStar H_rest fo hss₁ rec₁ init r hr) ∧
+      dbBadFree Bad (mixedStateAtAux2 A pv xStar H_rest fo hss₁ rec₁ init r hr) ∧
+      mixedStateAtAux2 A pv xStar H_rest fo hss₁ rec₁ init r hr =
+        mixedStateAtAux2 A pv xStar H_rest fo hss₂ rec₂ init r hr := by
+    have hinit_e : dbEmptyAt xStar init :=
+      dbEmptyAt_mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar
+    have hinit_b : dbBadFree Bad init := fun a b' ws D ⟨_, _, hDx', _⟩ => by
+      have hdne : D ≠ emptyDB (xiphosQDom T .H_FO) m := fun e => by subst e; simp [emptyDB] at hDx'
+      change mixedInitState (m := m) (A.toInteractiveQAlg pv) .H_FO xStar (a, b', ws, D) = 0
+      simp [mixedInitState, tensorDB_apply, QState.basis, hdne.symm]
+    intro r; induction r with
+    | zero => intro hr; exact hblk_inv _ _ _ hinit_e hinit_b
+    | succ r ih =>
+      intro hr
+      obtain ⟨he1, hb1, heq1⟩ := ih (Nat.le_of_succ_le hr)
+      have hre : dbEmptyAt xStar (rec₁ ⟨r, hr⟩ _) := fun _ _ ⟨_, _⟩ D hs => he1 _ _ _ D hs
+      have hrb : dbBadFree Bad (rec₁ ⟨r, hr⟩ _) := fun _ _ ⟨_, _⟩ D hB => hb1 _ _ _ D hB
+      obtain ⟨he2, hb2, heq2⟩ := hblk_inv ⟨r + 1, Nat.lt_succ_of_le hr⟩ _ (le_refl _) hre hrb
+      refine ⟨he2, hb2, ?_⟩
+      dsimp only [mixedStateAtAux2]
+      rw [heq2, hrec_eq ⟨r, hr⟩ he1 hb1, heq1]
+  exact (hst_inv qD (le_refl qD)).2.2
+
+/-- Key-partitioned weight assignment interpolating key `j` between `0` (good-only) and `1`
+(standard uniform). -/
+private noncomputable def hybridQ (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
+    (hPk : T.Pk → BitVec m) (Bad : (T.Msg × T.PkHash) → BitVec m → Prop) [DecidableRel Bad]
+    (wt : Fin M → ℝ) (x : T.Msg × T.PkHash) : ℝ :=
+  letI : DecidableEq T.PkHash := T.decEqPkHash
+  match (List.finRange M).find? (fun i => decide (cfg.codec.toPkHashEquiv (hPk (pubKeys i)) = x.2)) with
+  | none => 0
+  | some i => wt i * (((Finset.univ.filter (Bad x)).card : ℝ) / (2 ^ m : ℝ))
+
+private def wtPrefix (k : ℕ) : Fin M → ℝ := fun i => if i.val < k then 0 else 1
+
+private def wtStep (j : Fin M) (t : ℝ) : Fin M → ℝ := Function.update (wtPrefix j.val) j t
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+private theorem hybridQ_wtPrefix_zero (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
+    (hPk : T.Pk → BitVec m) (Bad : (T.Msg × T.PkHash) → BitVec m → Prop) [DecidableRel Bad]
+    (hbad_none : ∀ x, (∀ i : Fin M, cfg.codec.toPkHashEquiv (hPk (pubKeys i)) ≠ x.2) →
+      Finset.univ.filter (Bad x) = ∅)
+    (x : T.Msg × T.PkHash) :
+    decompMatParam (Finset.univ.filter (Bad x)) (hybridQ cfg pubKeys hPk Bad (wtPrefix 0) x) =
+      stdDecompMat m := by
+  unfold hybridQ
+  cases hf : (List.finRange M).find? (fun i =>
+      decide (cfg.codec.toPkHashEquiv (hPk (pubKeys i)) = x.2)) with
+  | none =>
+    have hnone : ∀ i : Fin M, cfg.codec.toPkHashEquiv (hPk (pubKeys i)) ≠ x.2 := fun i he => by
+      have := (List.find?_eq_none.mp hf) i (List.mem_finRange i)
+      simp [he] at this
+    rw [hbad_none x hnone, decompMatParam_eq_std_of_empty]
+  | some i =>
+    rw [show (List.finRange M).find?
+        (fun i => @decide (cfg.codec.toPkHashEquiv (hPk (pubKeys i)) = x.2) (T.decEqPkHash _ _)) =
+        some i from by convert hf]
+    dsimp only [wtPrefix]; rw [ite_eq_right (Nat.not_lt_zero _), one_mul]
+    exact decompMatParam_eq_std_of_eq_div _
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
+  [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem hybridQ_wtPrefix_full (cfg : HonestQromConfig T M m) (pubKeys : Fin M → T.Pk)
+    (hPk : T.Pk → BitVec m) (Bad : (T.Msg × T.PkHash) → BitVec m → Prop) [DecidableRel Bad]
+    (x : T.Msg × T.PkHash) :
+    hybridQ cfg pubKeys hPk Bad (wtPrefix M) x = 0 := by
+  unfold hybridQ
+  cases (List.finRange M).find? _ with
+  | none => rfl
+  | some i => simp [wtPrefix, i.isLt]
+
+omit [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+  [Fintype T.AeadCt] [Fintype T.Note] [Fintype T.Msg] [Fintype T.PkHash] [Fintype T.Seed]
+  [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret] [DecidableEq T.Msg]
+  [DecidableEq T.PkHash] [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk]
+  [DecidableEq T.CtHash] in
+private theorem hybridQ_find_of_noColl (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
+    (hPk : T.Pk → BitVec m) (hnc : pkHashNoColl cfg smp hPk) (j : Fin M)
+    {x : T.Msg × T.PkHash} (hx : x.2 = cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg j).2)) :
+    (List.finRange M).find?
+      (fun i => @decide (cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg i).2) = x.2)
+        (T.decEqPkHash _ _)) = some j := by
+  let _ : DecidableEq T.PkHash := T.decEqPkHash
+  let pred : Fin M → Bool := fun i => decide (cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg i).2) = x.2)
+  cases hf : (List.finRange M).find? pred with
+  | none =>
+    have := List.find?_eq_none.mp hf j (List.mem_finRange j)
+    simp [pred, hx] at this
+  | some i =>
+    have hi : cfg.codec.toPkHashEquiv (hPk (smp.pubKeys cfg i).2) = x.2 :=
+      of_decide_eq_true (List.find?_eq_some_iff_append.mp hf).1
+    have hji : i = j := hnc (hi.trans hx)
+    rw [hji]
+
+private theorem hybridQ_wtStep_zero (j : Fin M) :
+    wtStep (M := M) j 0 = wtPrefix (j.val + 1) := by
+  funext i; unfold wtStep wtPrefix
+  by_cases hij : i = j
+  · subst hij; simp
+  · rw [Function.update_of_ne hij]
+    have : i.val < j.val ↔ i.val < j.val + 1 := by
+      have : i.val ≠ j.val := fun e => hij (Fin.ext e)
+      omega
+    simp [this]
+
+private theorem hybridQ_wtStep_one (j : Fin M) :
+    wtStep (M := M) j 1 = wtPrefix j.val := by
+  funext i; unfold wtStep wtPrefix
+  by_cases hij : i = j
+  · subst hij; simp
+  · rw [Function.update_of_ne hij]
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Ct] [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- Single-key polynomial-method step bound: switching key `j` from `wt = 1` (standard `compO`)
+to `wt = 0` (good-only `compO`) changes the acceptance probability by at most
+`24 * (q_FO + q_ss) ^ 2 * εDfr`. -/
+private theorem perKey_goodCoins_step_le (cfg : HonestQromConfig T M m)
+    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) (smp : HonestSample T m)
+    (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (hnc : pkHashNoColl cfg smp hPk)
+    (ssFn : DB (T.Msg × T.PkHash) m → LiveSsTbl T m)
+    (resp : DecapQuery T → DB (T.Msg × T.PkHash) m → U12Outcome T.Note)
+    {εDfr : ℝ} (hε_pos : 0 < εDfr) (hε_lt1 : εDfr < 1)
+    [DecidableRel (BadFoEntry cfg smp.secretVec (fun j => (smp.pubKeys cfg j).2) hPk)]
+    (hbad_le : ∀ x, ((Finset.univ.filter
+        (BadFoEntry cfg smp.secretVec (fun j => (smp.pubKeys cfg j).2) hPk x)).card : ℝ) /
+      (2 ^ m : ℝ) ≤ εDfr)
+    (j : Fin M) :
+    let pubKeys := fun i => (smp.pubKeys cfg i).2
+    let Bad := BadFoEntry cfg smp.secretVec pubKeys hPk
+    let pv := honestView cfg smp b
+    let stOf (wt : Fin M → ℝ) := implCompStateMat
+      (fun x => decompMatParam (Finset.univ.filter (Bad x)) (hybridQ cfg pubKeys hPk Bad wt x))
+      cfg A b smp hCt hPk hQ ssFn resp
+    |measProb (implCompOutProj A pv) (stOf (wtPrefix j.val)) -
+      measProb (implCompOutProj A pv) (stOf (wtPrefix (j.val + 1)))| ≤
+      24 * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 * εDfr := by
+  intro pubKeys Bad pv stOf
+  let hPkJ := cfg.codec.toPkHashEquiv (hPk (pubKeys j))
+  let B (x : T.Msg × T.PkHash) := Finset.univ.filter (Bad x)
+  let matA (t : ℝ) (x : T.Msg × T.PkHash) := decompMatParam (B x) (hybridQ cfg pubKeys hPk Bad (wtStep j t) x)
+  let matP (t : ℝ) (x : T.Msg × T.PkHash) :=
+    if x.2 = hPkJ then decompMatPrimed (B x) (hybridQ cfg pubKeys hPk Bad (wtStep j t) x)
+    else matA t x
+  let matC (t : ℝ) (x : T.Msg × T.PkHash) :=
+    if x.2 = hPkJ then decompMatCoprimed (B x) (hybridQ cfg pubKeys hPk Bad (wtStep j t) x)
+    else matA t x
+  let sc (t : ℝ) (x : T.Msg × T.PkHash) (d : Option (BitVec m)) : ℝ :=
+    if x.2 = hPkJ then scaleFactorCoord (B x) (hybridQ cfg pubKeys hPk Bad (wtStep j t) x) d
+    else 1
+  have hB_lt_two : ∀ x, (B x).card < 2 ^ m := fun x => by
+    have h := (hbad_le x).trans_lt hε_lt1
+    have h2 : (0 : ℝ) < (2 ^ m : ℝ) := by positivity
+    exact_mod_cast (div_lt_one h2).mp h
+  have hG_ne : ∀ x, (Finset.univ \ B x).Nonempty := fun x => by
+    rw [Finset.nonempty_iff_ne_empty]; intro he
+    have hc : (B x).card = Fintype.card (BitVec m) := by
+      have := Finset.card_sdiff_add_card_eq_card (Finset.subset_univ (B x))
+      rw [he, Finset.card_empty, zero_add] at this; exact this
+    rw [card_bitVec] at hc; exact (hB_lt_two x).ne hc
+  have hq_Icc : ∀ t : ℝ, 0 ≤ t → t ≤ 1 / εDfr → ∀ x,
+      0 ≤ hybridQ cfg pubKeys hPk Bad (wtStep j t) x ∧
+      hybridQ cfg pubKeys hPk Bad (wtStep j t) x ≤ 1 := fun t ht0 ht1 x => by
+    have hcard_le : ((B x).card : ℝ) / (2 ^ m : ℝ) ≤ εDfr := hbad_le x
+    unfold hybridQ
+    cases (List.finRange M).find? _ with
+    | none => exact ⟨le_rfl, zero_le_one⟩
+    | some i =>
+      have hw : 0 ≤ wtStep j t i ∧ wtStep j t i ≤ 1 / εDfr := by
+        unfold wtStep wtPrefix
+        by_cases hij : i = j
+        · subst hij; simp [ht0, show t ≤ εDfr⁻¹ by simpa [one_div] using ht1]
+        · rw [Function.update_of_ne hij]
+          split_ifs
+          · exact ⟨le_rfl, by rw [one_div]; exact inv_nonneg.mpr hε_pos.le⟩
+          · exact ⟨zero_le_one, (one_le_div hε_pos).mpr hε_lt1.le⟩
+      refine ⟨mul_nonneg hw.1 (by positivity), ?_⟩
+      calc wtStep j t i * (((B x).card : ℝ) / (2 ^ m : ℝ))
+          ≤ (1 / εDfr) * εDfr := mul_le_mul hw.2 hcard_le (by positivity) (by positivity)
+        _ = 1 := by field_simp [hε_pos.ne']
+  have hq_Ioo_J : ∀ t : ℝ, 0 < t → t < 1 / εDfr → ∀ x, x.2 = hPkJ → (B x).Nonempty →
+      0 < hybridQ cfg pubKeys hPk Bad (wtStep j t) x ∧
+      hybridQ cfg pubKeys hPk Bad (wtStep j t) x < 1 := fun t ht0 ht1 x hx hBne => by
+    have hf := hybridQ_find_of_noColl cfg smp hPk hnc j hx
+    have hcard_pos : (0 : ℝ) < ((B x).card : ℝ) / (2 ^ m : ℝ) :=
+      div_pos (Nat.cast_pos.mpr hBne.card_pos) (by positivity)
+    have hcard_le : ((B x).card : ℝ) / (2 ^ m : ℝ) ≤ εDfr := hbad_le x
+    have hq_eq : hybridQ cfg pubKeys hPk Bad (wtStep j t) x =
+        t * (((B x).card : ℝ) / (2 ^ m : ℝ)) := by
+      unfold hybridQ; dsimp only [pubKeys] at hf ⊢; rw [hf]; simp [wtStep, B]
+    rw [hq_eq]
+    refine ⟨mul_pos ht0 hcard_pos, ?_⟩
+    calc t * (((B x).card : ℝ) / (2 ^ m : ℝ))
+        ≤ t * εDfr := mul_le_mul_of_nonneg_left hcard_le ht0.le
+      _ < (1 / εDfr) * εDfr := mul_lt_mul_of_pos_right ht1 hε_pos
+      _ = 1 := by field_simp [hε_pos.ne']
+  have hsc_pos : ∀ t : ℝ, 0 < t → t < 1 / εDfr → ∀ x d, 0 < sc t x d := fun t ht0 ht1 x d => by
+    dsimp only [sc]; split_ifs with hx
+    · by_cases hBne : (B x).Nonempty
+      · have hq := hq_Ioo_J t ht0 ht1 x hx hBne
+        exact scaleFactorCoord_pos (B x) hq.1 hq.2 d
+      · unfold scaleFactorCoord; simp [hBne]
+    · norm_num
+  have hmatA_indep : ∀ x, x.2 ≠ hPkJ → ∀ t₁ t₂, matA t₁ x = matA t₂ x := fun x hx t₁ t₂ => by
+    dsimp only [matA, hybridQ]
+    let pred : Fin M → Bool := fun i => @decide (cfg.codec.toPkHashEquiv (hPk (pubKeys i)) = x.2)
+      (T.decEqPkHash _ _)
+    cases hf : (List.finRange M).find? pred with
+    | none => rfl
+    | some i =>
+      have hi : cfg.codec.toPkHashEquiv (hPk (pubKeys i)) = x.2 :=
+        @of_decide_eq_true _ (T.decEqPkHash _ _) (List.find?_eq_some_iff_append.mp hf).1
+      have hne : i ≠ j := fun e => hx (by rw [← hi, e])
+      simp [wtStep, Function.update_of_ne hne]
+  have hdegP : ∀ x d₁ d₂, HasPolyDeg (if x.2 = hPkJ then 1 else 0) (fun t => matP t x d₁ d₂) := by
+    intro x d₁ d₂; dsimp only [matP]
+    by_cases hx : x.2 = hPkJ
+    · rw [ite_eq_left hx]; simp_rw [ite_eq_left hx]
+      have hf := hybridQ_find_of_noColl cfg smp hPk hnc j hx
+      have hq : ∀ t, hybridQ cfg pubKeys hPk Bad (wtStep j t) x =
+          (((B x).card : ℝ) / (2 ^ m : ℝ)) * t + 0 := fun t => by
+        unfold hybridQ; dsimp only [pubKeys] at hf ⊢; rw [hf]; simp [wtStep, B]; ring
+      simp_rw [hq]; exact decompMatPrimed_hasPolyDeg_linear (B x) _ 0 d₁ d₂
+    · rw [ite_eq_right hx]; simp_rw [ite_eq_right hx]
+      exact (HasPolyDeg.const (matA 0 x d₁ d₂)).congr fun t => by rw [hmatA_indep x hx 0 t]
+  have hdegC : ∀ x d₁ d₂, HasPolyDeg (if x.2 = hPkJ then 1 else 0) (fun t => matC t x d₁ d₂) := by
+    intro x d₁ d₂; dsimp only [matC]
+    by_cases hx : x.2 = hPkJ
+    · rw [ite_eq_left hx]; simp_rw [ite_eq_left hx]
+      have hf := hybridQ_find_of_noColl cfg smp hPk hnc j hx
+      have hq : ∀ t, hybridQ cfg pubKeys hPk Bad (wtStep j t) x =
+          (((B x).card : ℝ) / (2 ^ m : ℝ)) * t + 0 := fun t => by
+        unfold hybridQ; dsimp only [pubKeys] at hf ⊢; rw [hf]; simp [wtStep, B]; ring
+      simp_rw [hq]; exact decompMatCoprimed_hasPolyDeg_linear (B x) _ 0 d₁ d₂
+    · rw [ite_eq_right hx]; simp_rw [ite_eq_right hx]
+      exact (HasPolyDeg.const (matA 0 x d₁ d₂)).congr fun t => by rw [hmatA_indep x hx 0 t]
+  have hpub_sum : ∀ a : ImplPref T m qD W,
+      ((pubCoordList cfg pubKeys hPk (some (smp.challengeFoKey cfg hPk))).map
+        fun c => match c a with | none => 0 | some x => if x.2 = hPkJ then 1 else 0).sum ≤ 1 := by
+    intro a; unfold pubCoordList
+    rw [List.map_map]
+    have hle_ind : ∀ i : Fin M,
+        (match pubCoordFn cfg pubKeys hPk (some (smp.challengeFoKey cfg hPk)) i a with
+          | none => 0 | some x => if x.2 = hPkJ then 1 else 0) ≤ if i = j then 1 else 0 := fun i => by
+      dsimp only [pubCoordFn]
+      by_cases hs : some ((a.2.2.1.1 .H_ss).1.1, cfg.codec.toPkHashEquiv (hPk (pubKeys i))) =
+          some (smp.challengeFoKey cfg hPk)
+      · rw [ite_eq_left hs]; exact Nat.zero_le _
+      · rw [ite_eq_right hs]; dsimp only
+        by_cases hx : cfg.codec.toPkHashEquiv (hPk (pubKeys i)) = hPkJ
+        · rw [ite_eq_left hx, ite_eq_left (hnc hx)]
+        · rw [ite_eq_right hx]; exact Nat.zero_le _
+    have hsum_le : ((List.finRange M).map fun i =>
+        match pubCoordFn cfg pubKeys hPk (some (smp.challengeFoKey cfg hPk)) i a with
+          | none => 0 | some x => if x.2 = hPkJ then 1 else 0).sum ≤
+        ((List.finRange M).map fun i => if i = j then 1 else 0).sum := by
+      have hgen : ∀ (l : List (Fin M)) (f g : Fin M → ℕ), (∀ i, f i ≤ g i) →
+          (l.map f).sum ≤ (l.map g).sum := fun l f g hfg => by
+        induction l with
+        | nil => exact le_rfl
+        | cons x xs ih => simp only [List.map_cons, List.sum_cons]; exact Nat.add_le_add (hfg x) ih
+      exact hgen _ _ _ hle_ind
+    refine hsum_le.trans_eq ?_
+    have : ((List.finRange M).map fun i => if i = j then 1 else 0).sum =
+        ∑ i : Fin M, (if i = j then 1 else 0) := by
+      rw [← List.sum_toFinset _ (List.nodup_finRange M), List.toFinset_finRange]
+    exact this.trans (by simp)
+  let ψA (t : ℝ) := implCompStateMat (matA t) cfg A b smp hCt hPk hQ ssFn resp
+  let ψP (t : ℝ) := implCompStateMat (matP t) cfg A b smp hCt hPk hQ ssFn resp
+  let ψC (t : ℝ) := implCompStateMat (matC t) cfg A b smp hCt hPk hQ ssFn resp
+  let Mproj := implCompOutProj A pv
+  have hP_deg : ∀ s, HasPolyDeg (2 * (A.qRO .H_FO + A.qRO .H_ss)) (fun t => ψP t s) :=
+    implCompStateMat_hasPolyDeg hdegP (fun _ => by split_ifs <;> omega) cfg A b smp hCt hPk hQ
+      hpub_sum ssFn resp
+  have hC_deg : ∀ s, HasPolyDeg (2 * (A.qRO .H_FO + A.qRO .H_ss)) (fun t => ψC t s) :=
+    implCompStateMat_hasPolyDeg hdegC (fun _ => by split_ifs <;> omega) cfg A b smp hCt hPk hQ
+      hpub_sum ssFn resp
+  have hf_deg : HasPolyDeg (4 * (A.qRO .H_FO + A.qRO .H_ss))
+      (fun t => ∑ s : ImplBasis T m qD W, star (ψC t s) * Mproj (ψP t) s) := by
+    have hsum := HasPolyDeg.sum Finset.univ fun s _ =>
+      (hC_deg s).conj.mul (HasPolyDeg.linearMap Mproj hP_deg s)
+    exact hsum.mono (by omega)
+  obtain ⟨p, hp_deg, hp_ev⟩ := hf_deg.realPart_exists_poly
+  have h_eq_Ioo : ∀ t ∈ Set.Ioo (0 : ℝ) (1 / εDfr), p.eval t = measProb Mproj (ψA t) := by
+    rintro t ⟨ht0, ht1⟩
+    have hpos := hsc_pos t ht0 ht1
+    have hne : ∀ x d, sc t x d ≠ 0 := fun x d => (hpos x d).ne'
+    have hnone : ∀ x, sc t x none = 1 := fun x => by
+      dsimp only [sc]; split_ifs
+      · unfold scaleFactorCoord; split_ifs <;> rfl
+      · rfl
+    have hsimP : ∀ x d₁ d₂,
+        (sc t x d₁ : ℂ)⁻¹ * matA t x d₁ d₂ * (sc t x d₂ : ℂ) = matP t x d₁ d₂ := by
+      intro x d₁ d₂; dsimp only [sc, matP]
+      split_ifs with hx
+      · by_cases hBne : (B x).Nonempty
+        · have hq := hq_Ioo_J t ht0 ht1 x hx hBne
+          exact decompMatPrimed_sim (B x) hq.1 hq.2 d₁ d₂
+        · unfold scaleFactorCoord decompMatPrimed matA decompMatParam; simp [hBne]
+      · simp
+    have hsimC : ∀ x d₁ d₂,
+        (((sc t x d₁)⁻¹ : ℝ) : ℂ)⁻¹ * matA t x d₁ d₂ * (((sc t x d₂)⁻¹ : ℝ) : ℂ) = matC t x d₁ d₂ := by
+      intro x d₁ d₂; dsimp only [sc, matC]
+      split_ifs with hx
+      · by_cases hBne : (B x).Nonempty
+        · have hq := hq_Ioo_J t ht0 ht1 x hx hBne
+          simpa [Complex.ofReal_inv, inv_inv] using decompMatCoprimed_sim (B x) hq.1 hq.2 d₁ d₂
+        · have hsc1 : scaleFactorCoord (B x) (hybridQ cfg pubKeys hPk Bad (wtStep j t) x) d₁ = 1 ∧
+              scaleFactorCoord (B x) (hybridQ cfg pubKeys hPk Bad (wtStep j t) x) d₂ = 1 := by
+            unfold scaleFactorCoord; simp [hBne]
+          have hP1 : matA t x d₁ d₂ = stdDecompMat m d₁ d₂ := by
+            dsimp only [matA]; unfold decompMatParam; dsimp only; simp [hBne]
+          have hC1 : decompMatCoprimed (B x) (hybridQ cfg pubKeys hPk Bad (wtStep j t) x) d₁ d₂ =
+              stdDecompMat m d₁ d₂ := by
+            unfold decompMatCoprimed decompMatPrimed; dsimp only; simp [hBne, stdDecompMat_symm]
+          rw [hsc1.1, hsc1.2, hP1, hC1]; simp
+      · simp
+    have hM_proj : IsProj Mproj := implCompOutProj_isProj A pv
+    have hmeas_re : ∀ φ : ISt (T := T) (m := m) (qD := qD) (W := W),
+        measProb Mproj φ = (⟪φ, Mproj φ⟫_ℂ).re := fun φ => by
+      rw [measProb, norm_sq_eq_re_inner (𝕜 := ℂ), hM_proj.selfAdjoint, hM_proj.idem]; rfl
+    have hψP_eq : ψP t = dbScaleOp (fun x d => (sc t x d)⁻¹) (ψA t) :=
+      (implCompStateMat_dbScale_conj hne hnone hsimP cfg A b smp hCt hPk hQ ssFn resp).symm
+    have hψC_eq : ψC t = dbScaleOp (sc t) (ψA t) := by
+      have h := implCompStateMat_dbScale_conj (sc := fun x d => (sc t x d)⁻¹)
+        (fun x d => inv_ne_zero (hne x d)) (fun x => by simp [hnone x]) hsimC
+        cfg A b smp hCt hPk hQ ssFn resp
+      have hinv_eq : (fun x d => ((sc t x d)⁻¹)⁻¹) = sc t := by funext x d; exact inv_inv _
+      rw [hinv_eq] at h; exact h.symm
+    rw [hp_ev t, Complex.re_sum, hmeas_re, QState.inner_eq_sum, Complex.re_sum]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    rw [hψP_eq, dbScaleOp_comm_outProj A pv, hψC_eq, dbScaleOp_apply, dbScaleOp_apply]
+    have hprod : dbScale (fun x d => (sc t x d)⁻¹) s.2.2.2 = (dbScale (sc t) s.2.2.2)⁻¹ := by
+      unfold dbScale; exact Finset.prod_inv_distrib _
+    have hdne : (dbScale (sc t) s.2.2.2 : ℂ) ≠ 0 := by exact_mod_cast dbScale_ne_zero hne s.2.2.2
+    rw [hprod, Complex.ofReal_inv, star_mul', RCLike.star_def, Complex.conj_ofReal]
+    have hcancel : (dbScale (sc t) s.2.2.2 : ℂ) * starRingEnd ℂ (ψA t s) *
+        ((dbScale (sc t) s.2.2.2 : ℂ)⁻¹ * Mproj (ψA t) s) =
+        starRingEnd ℂ (ψA t s) * Mproj (ψA t) s := by field_simp [hdne]
+    exact congrArg Complex.re hcancel
+  have hcontA : ∀ s, Continuous fun t => ψA t s :=
+    implCompStateMat_continuous (fun x d₁ d₂ => decompMatParam_continuous (B x) (by
+      unfold hybridQ; cases (List.finRange M).find? _ with
+      | none => exact continuous_const
+      | some i =>
+        dsimp only [wtStep, wtPrefix]
+        by_cases hij : i = j
+        · subst hij; simp only [Function.update_self]; exact continuous_id.mul continuous_const
+        · simp only [Function.update_of_ne hij]; exact continuous_const) d₁ d₂)
+      cfg A b smp hCt hPk hQ ssFn resp
+  have hM_proj : IsProj Mproj := implCompOutProj_isProj A pv
+  have hcont_meas : Continuous fun t => measProb Mproj (ψA t) := by
+    have heq : (fun t => measProb Mproj (ψA t)) =
+        fun t => ∑ s : ImplBasis T m qD W, (star (ψA t s) * Mproj (ψA t) s).re :=
+      funext fun t => by
+        rw [measProb, norm_sq_eq_re_inner (𝕜 := ℂ), hM_proj.selfAdjoint, hM_proj.idem,
+          QState.inner_eq_sum]
+        exact Complex.re_sum _ _
+    rw [heq]
+    exact continuous_finsetSum _ fun s _ =>
+      Complex.continuous_re.comp ((continuous_star.comp (hcontA s)).mul
+        (continuous_linearMap_apply Mproj hcontA s))
+  have hcont_p : Continuous fun t => p.eval t := by
+    have heq : (fun t => p.eval t) = fun t => ∑ i ∈ Finset.range (p.natDegree + 1), p.coeff i * t ^ i :=
+      funext fun t => Polynomial.eval_eq_sum_range t
+    rw [heq]
+    exact continuous_finsetSum _ fun i _ => continuous_const.mul (continuous_pow i)
+  have h_eq_Icc : ∀ t ∈ Set.Icc (0 : ℝ) (1 / εDfr), p.eval t = measProb Mproj (ψA t) :=
+    Set.EqOn.of_subset_closure h_eq_Ioo hcont_p.continuousOn hcont_meas.continuousOn
+      Set.Ioo_subset_Icc_self (by rw [closure_Ioo (by positivity : (0 : ℝ) ≠ 1 / εDfr)])
+  have hbound : ∀ t : ℝ, 0 ≤ t → t ≤ 1 / εDfr → 0 ≤ p.eval t ∧ p.eval t ≤ 1 := by
+    intro t ht0 ht1
+    rw [h_eq_Icc t ⟨ht0, ht1⟩]
+    have hq := hq_Icc t ht0 ht1
+    refine ⟨measProb_nonneg _ _, measProb_le_one hM_proj (implCompStateMat_norm
+      (fun x => decompMatParam_symm (B x) _)
+      (fun x => star_decompMatParam (B x) _)
+      (fun x => decompMatParam_mul_self (B x) (hq x).1 (hq x).2)
+      cfg A b smp hCt hPk hQ ssFn resp).le⟩
+  have hstep := poly_step_bound_of_bounded hp_deg hε_pos hε_lt1.le hbound
+  have h0 : p.eval 0 = measProb Mproj (stOf (wtPrefix (j.val + 1))) := by
+    rw [h_eq_Icc 0 ⟨le_rfl, by positivity⟩]; dsimp only [ψA, matA, stOf]; rw [hybridQ_wtStep_zero]
+  have h1 : p.eval 1 = measProb Mproj (stOf (wtPrefix j.val)) := by
+    rw [h_eq_Icc 1 ⟨zero_le_one, (one_le_div hε_pos).mpr hε_lt1.le⟩]
+    dsimp only [ψA, matA, stOf]; rw [hybridQ_wtStep_one]
+  rw [h0, h1] at hstep
+  exact hstep.trans (le_of_eq (by push_cast; ring))
+
+omit [Fintype T.Seed] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Div] [DecidableEq T.Epk] in
+/-- Pointwise linear-in-`δ` bound between `implCompDiagState` and `implCompRecState`:
+`|measProb M ψ_diag - measProb M ψ_rec| ≤ 48 * M * (q_FO + q_ss) ^ 2 * εDfr`. -/
+private theorem impl_compDiag_rec_diff_goodCoins_le (cfg : HonestQromConfig T M m)
+    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) (smp : HonestSample T m)
+    (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m)
+    (hnc : pkHashNoColl cfg smp hPk)
+    (hcorr : cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) = smp.mStar)
+    {εDfr : ℝ} (hε_nn : 0 ≤ εDfr)
+    (hdfr_pt : ∀ (j : Fin M) (msg : T.Msg),
+      ((uniform T.FoRand).toOuterMeasure
+        {r : T.FoRand | cfg.alg.pkeDecrypt smp.secretVec
+          (cfg.alg.pkeEncrypt r (smp.pubKeys cfg j).2 msg) ≠ msg}).toReal ≤ εDfr) :
+    |measProb (implCompOutProj A (honestView cfg smp b))
+        (implCompDiagState cfg A b smp hCt hPk hQ) -
+      measProb (implCompOutProj A (honestView cfg smp b))
+        (implCompRecState cfg A b smp hCt hPk hQ)| ≤
+      48 * (M : ℝ) * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 * εDfr := by
+  let _ : ∀ x y, Decidable (BadFoEntry cfg smp.secretVec (fun j => (smp.pubKeys cfg j).2) hPk x y) :=
+    fun _ _ => Classical.propDecidable _
+  let pubKeys := fun j => (smp.pubKeys cfg j).2
+  let Bad := BadFoEntry cfg smp.secretVec pubKeys hPk
+  let pv := honestView cfg smp b
+  let xStar := smp.challengeFoKey cfg hPk
+  let qStar := smp.challengeQuery cfg b
+  let ctStarD := decapU12CtStarOracle cfg qStar (smp.kStar cfg) (smp.ssStar cfg) (smp.programHKdf cfg)
+  let ssReal := ssFnRealOpt cfg smp hCt hPk hQ
+  let ssRec := ssFnRecOpt cfg pubKeys (smp.challengeCt cfg) hCt hPk smp.hSs hQ
+    (some xStar) (some (smp.challengeSsKey cfg hCt, smp.ssStarBits))
+  let respDiag := decapRespDiag cfg smp qStar ctStarD hQ hPk (smp.programHKdf cfg)
+  let respRec := decapRespRec cfg pubKeys qStar ctStarD hQ hPk (smp.programHKdf cfg)
+  have hbad_none : ∀ x, (∀ i : Fin M, cfg.codec.toPkHashEquiv (hPk (pubKeys i)) ≠ x.2) →
+      Finset.univ.filter (Bad x) = ∅ := fun x hx => by
+    ext rB; simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.notMem_empty, iff_false]
+    rintro ⟨i, hi, _⟩; exact hx i hi
+  have hbad_le : ∀ x, ((Finset.univ.filter (Bad x)).card : ℝ) / (2 ^ m : ℝ) ≤ εDfr := fun x => by
+    have hcard_fo : Fintype.card T.FoRand = 2 ^ m := by
+      rw [← Fintype.card_congr cfg.codec.toFoRandEquiv, card_bitVec]
+    by_cases hex : ∃ j : Fin M, cfg.codec.toPkHashEquiv (hPk (pubKeys j)) = x.2
+    · rcases hex with ⟨j₀, hj₀⟩
+      have hsub : (Finset.univ.filter (Bad x)).card ≤
+          (Finset.univ.filter fun r : T.FoRand =>
+            cfg.alg.pkeDecrypt smp.secretVec (cfg.alg.pkeEncrypt r (pubKeys j₀) x.1) ≠ x.1).card := by
+        refine Finset.card_le_card_of_injOn cfg.codec.toFoRandEquiv (fun rB hr => ?_)
+          (fun _ _ _ _ h => cfg.codec.toFoRandEquiv.injective h)
+        rcases (Finset.mem_filter.mp hr).2 with ⟨j, hj, hfail⟩
+        have hjeq : j = j₀ := hnc (hj.trans hj₀.symm)
+        subst hjeq; exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, hfail⟩
+      have hfail_pmf : ((Finset.univ.filter fun r : T.FoRand =>
+            cfg.alg.pkeDecrypt smp.secretVec (cfg.alg.pkeEncrypt r (pubKeys j₀) x.1) ≠ x.1).card : ℝ) /
+            (Fintype.card T.FoRand : ℝ) =
+          ((uniform T.FoRand).toOuterMeasure
+            {r : T.FoRand | cfg.alg.pkeDecrypt smp.secretVec
+              (cfg.alg.pkeEncrypt r (pubKeys j₀) x.1) ≠ x.1}).toReal := by
+        rw [PMF.toOuterMeasure_apply, tsum_fintype,
+          ENNReal.toReal_sum fun _ _ => ne_top_of_le_ne_top ENNReal.one_ne_top
+            ((Set.indicator_le_self _ _ _).trans (PMF.coe_le_one _ _))]
+        have hsum_ind : ∑ r : T.FoRand,
+            (Set.indicator {r : T.FoRand | cfg.alg.pkeDecrypt smp.secretVec
+              (cfg.alg.pkeEncrypt r (pubKeys j₀) x.1) ≠ x.1} (uniform T.FoRand) r).toReal =
+          ∑ r ∈ Finset.univ.filter (fun r : T.FoRand =>
+              cfg.alg.pkeDecrypt smp.secretVec (cfg.alg.pkeEncrypt r (pubKeys j₀) x.1) ≠ x.1),
+            ((Fintype.card T.FoRand : ℝ)⁻¹) := by
+          rw [Finset.sum_filter]; refine Finset.sum_congr rfl fun r _ => ?_
+          by_cases hm : cfg.alg.pkeDecrypt smp.secretVec
+              (cfg.alg.pkeEncrypt r (pubKeys j₀) x.1) ≠ x.1 <;>
+            simp [Set.indicator, hm, uniform_apply]
+        rw [hsum_ind, Finset.sum_const, nsmul_eq_mul, div_eq_mul_inv]
+      rw [show (2 ^ m : ℝ) = (Fintype.card T.FoRand : ℝ) by rw [hcard_fo]; norm_cast]
+      exact (div_le_div_of_nonneg_right (Nat.cast_le.mpr hsub) (Nat.cast_nonneg _)).trans
+        (hfail_pmf.symm ▸ hdfr_pt j₀ x.1)
+    · push Not at hex; rw [hbad_none x hex, Finset.card_empty, Nat.cast_zero, zero_div]; exact hε_nn
+  by_cases hε0 : εDfr = 0
+  · subst hε0
+    have hno_bad : ∀ x v, ¬ Bad x v := fun x v hB => by
+      have h := hbad_le x
+      have hpos : (0 : ℝ) < ((Finset.univ.filter (Bad x)).card : ℝ) / (2 ^ m : ℝ) :=
+        div_pos (Nat.cast_pos.mpr (Finset.card_pos.mpr ⟨v, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hB⟩⟩))
+          (by positivity)
+      linarith
+    have heq : implCompDiagState cfg A b smp hCt hPk hQ =
+        implCompRecState cfg A b smp hCt hPk hQ := by
+      rw [show implCompDiagState cfg A b smp hCt hPk hQ =
+            implCompStateMat (fun _ => stdDecompMat m) cfg A b smp hCt hPk hQ ssReal respDiag
+            from (implCompStateMat_eq_std ..).symm,
+          show implCompRecState cfg A b smp hCt hPk hQ =
+            implCompStateMat (fun _ => stdDecompMat m) cfg A b smp hCt hPk hQ ssRec respRec
+            from (implCompStateMat_eq_std ..).symm]
+      exact implCompStateMat_diag_eq_rec_of_vanish cfg A b smp hCt hPk hQ hcorr
+        (fun x v hB => absurd hB (hno_bad x v))
+    rw [heq, sub_self, abs_zero, mul_zero]
+  by_cases hε1 : 1 ≤ εDfr
+  · by_cases hq0 : A.qRO .H_FO + A.qRO .H_ss = 0
+    · have h0 := impl_compDiag_rec_diff_le cfg A b smp hCt hPk hQ hnc hcorr hε_nn hdfr_pt
+      have hf : A.qRO .H_FO = 0 := by omega
+      have hs : A.qRO .H_ss = 0 := by omega
+      rw [hf, hs] at h0
+      simp only [Nat.cast_zero, zero_mul, mul_zero, zero_add] at h0
+      exact h0.trans (by positivity)
+    · have hM1 : (1 : ℝ) ≤ (M : ℝ) := by exact_mod_cast Fin.pos cfg.challengeIdx
+      have hq1 : (1 : ℝ) ≤ ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) := by
+        exact_mod_cast Nat.pos_of_ne_zero hq0
+      have hproj : IsProj (implCompOutProj A pv) := implCompOutProj_isProj A pv
+      have hnd : ‖implCompDiagState cfg A b smp hCt hPk hQ‖ = 1 := by
+        rw [implCompDiagState, mixedStateAtAux2_norm A _ _ _ (progCompO_isUnitary m _ _)
+          (implCompHssStepOpt_isUnitary _ _ _ _ _) (fun r => implRecUnitary_isUnitary _ _ _ r),
+          norm_mixedInitState_ihq]
+      have hnr : ‖implCompRecState cfg A b smp hCt hPk hQ‖ = 1 := by
+        rw [implCompRecState, mixedStateAtAux2_norm A _ _ _ (progCompO_isUnitary m _ _)
+          (implCompHssStepOpt_isUnitary _ _ _ _ _) (fun r => implRecUnitary_isUnitary _ _ _ r),
+          norm_mixedInitState_ihq]
+      have h1 := measProb_nonneg (implCompOutProj A pv) (implCompDiagState cfg A b smp hCt hPk hQ)
+      have h2 := measProb_le_one hproj hnd.le
+      have h3 := measProb_nonneg (implCompOutProj A pv) (implCompRecState cfg A b smp hCt hPk hQ)
+      have h4 := measProb_le_one hproj hnr.le
+      have habs : |measProb (implCompOutProj A pv) (implCompDiagState cfg A b smp hCt hPk hQ) -
+          measProb (implCompOutProj A pv) (implCompRecState cfg A b smp hCt hPk hQ)| ≤ 1 :=
+        abs_le.mpr ⟨by linarith, by linarith⟩
+      have hMq : (1 : ℝ) ≤ (M : ℝ) * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 := by
+        have hqsq : (1 : ℝ) ≤ ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 := by nlinarith
+        nlinarith
+      exact habs.trans (by nlinarith)
+  -- Main regime: `0 < εDfr < 1`.
+  have hε_pos : 0 < εDfr := lt_of_le_of_ne hε_nn (Ne.symm hε0)
+  have hε_lt1 : εDfr < 1 := lt_of_not_ge hε1
+  let matOf (wt : Fin M → ℝ) (x : T.Msg × T.PkHash) :=
+    decompMatParam (Finset.univ.filter (Bad x)) (hybridQ cfg pubKeys hPk Bad wt x)
+  let pD (k : ℕ) : ℝ := measProb (implCompOutProj A pv)
+    (implCompStateMat (matOf (wtPrefix k)) cfg A b smp hCt hPk hQ ssReal respDiag)
+  let pR (k : ℕ) : ℝ := measProb (implCompOutProj A pv)
+    (implCompStateMat (matOf (wtPrefix k)) cfg A b smp hCt hPk hQ ssRec respRec)
+  have hpD0 : pD 0 = measProb (implCompOutProj A pv) (implCompDiagState cfg A b smp hCt hPk hQ) := by
+    dsimp only [pD, matOf]
+    have hm : (fun x => decompMatParam (Finset.univ.filter (Bad x))
+        (hybridQ cfg pubKeys hPk Bad (wtPrefix 0) x)) = fun _ => stdDecompMat m :=
+      funext (hybridQ_wtPrefix_zero cfg pubKeys hPk Bad hbad_none)
+    rw [hm, implCompStateMat_eq_std]; rfl
+  have hpR0 : pR 0 = measProb (implCompOutProj A pv) (implCompRecState cfg A b smp hCt hPk hQ) := by
+    dsimp only [pR, matOf]
+    have hm : (fun x => decompMatParam (Finset.univ.filter (Bad x))
+        (hybridQ cfg pubKeys hPk Bad (wtPrefix 0) x)) = fun _ => stdDecompMat m :=
+      funext (hybridQ_wtPrefix_zero cfg pubKeys hPk Bad hbad_none)
+    rw [hm, implCompStateMat_eq_std]; rfl
+  have hmid : pD M = pR M := by
+    dsimp only [pD, pR, matOf]
+    refine congrArg (measProb (implCompOutProj A pv))
+      (implCompStateMat_diag_eq_rec_of_vanish cfg A b smp hCt hPk hQ hcorr fun x v hB => ?_)
+    rw [hybridQ_wtPrefix_full]
+    have hG_ne : (Finset.univ \ Finset.univ.filter (Bad x)).Nonempty := by
+      rw [Finset.nonempty_iff_ne_empty]; intro he
+      have hc : (Finset.univ.filter (Bad x)).card = Fintype.card (BitVec m) := by
+        have := Finset.card_sdiff_add_card_eq_card (Finset.subset_univ (Finset.univ.filter (Bad x)))
+        rw [he, Finset.card_empty, zero_add] at this; exact this
+      rw [card_bitVec] at hc
+      have h := (hbad_le x).trans_lt hε_lt1
+      rw [hc] at h; simp [show (2 ^ m : ℝ) ≠ 0 by positivity] at h
+    have hv := decompMatParam_zero_vanish_bad (Finset.univ.filter (Bad x)) hG_ne
+      (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hB⟩)
+    exact ⟨hv.1, fun y' hy' => hv.2 y' fun hm => hy' (Finset.mem_filter.mp hm).2⟩
+  let S : ℝ := 24 * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 * εDfr
+  have htel : ∀ (f : ℕ → ℝ), (∀ j : Fin M, |f j.val - f (j.val + 1)| ≤ S) →
+      |f 0 - f M| ≤ (M : ℝ) * S := fun f hf => by
+    have haux : ∀ k (hk : k ≤ M), |f 0 - f k| ≤ (k : ℝ) * S := by
+      intro k; induction k with
+      | zero => intro _; simp
+      | succ k ih =>
+        intro hk
+        calc |f 0 - f (k + 1)| ≤ |f 0 - f k| + |f k - f (k + 1)| := abs_sub_le _ _ _
+          _ ≤ (k : ℝ) * S + S := add_le_add (ih (Nat.le_of_succ_le hk)) (hf ⟨k, hk⟩)
+          _ = ((k + 1 : ℕ) : ℝ) * S := by push_cast; ring
+    exact haux M (le_refl M)
+  have hD := htel pD fun j =>
+    perKey_goodCoins_step_le cfg A b smp hCt hPk hQ hnc ssReal respDiag hε_pos hε_lt1 hbad_le j
+  have hR := htel pR fun j =>
+    perKey_goodCoins_step_le cfg A b smp hCt hPk hQ hnc ssRec respRec hε_pos hε_lt1 hbad_le j
+  rw [← hpD0, ← hpR0]
+  calc |pD 0 - pR 0| ≤ |pD 0 - pD M| + |pD M - pR 0| := abs_sub_le _ _ _
+    _ = |pD 0 - pD M| + |pR 0 - pR M| := by rw [hmid, abs_sub_comm (pR M) (pR 0)]
+    _ ≤ (M : ℝ) * S + (M : ℝ) * S := add_le_add hD hR
+    _ = 48 * (M : ℝ) * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 * εDfr := by
+        dsimp only [S]; ring
+
+omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
+  [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
+/-- **Hop G1f_diag → G1g_recorded (linear in `δ`):** eliminating `secretVec` from both `.H_ss` and
+`O_dec` via the per-key good-coins polynomial-method hybrid costs at most
+`pkeChallengeDfr cfg + 48 * M * (q_FO + q_ss) ^ 2 * εDfr`. -/
+private theorem impl_compDiag_to_compRecorded_goodCoins_prob_le (cfg : HonestQromConfig T M m)
+    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) {εDfr : ℝ}
+    (hdfr : PublishedKeyDfrBound cfg εDfr) :
+    |probImplCompDiag cfg A b - probImplCompRecorded cfg A b| ≤
+      pkeChallengeDfr cfg +
+        48 * (M : ℝ) * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 * εDfr := by
+  let _ : Fintype T.CtHash := T.fintypeCtHash; let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Fintype T.FoRand := T.fintypeFoRand
+  have hε_nn : 0 ≤ εDfr := hdfr.1
+  let Bbad : ℝ := 48 * (M : ℝ) * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 * εDfr
+  have hB_nn : 0 ≤ Bbad := by positivity
+  let G1 (smp : HonestSample T m) : ℝ :=
+    (∑ hCt : T.Ct → BitVec m, ∑ hPk : T.Pk → BitVec m,
+      if pkHashNoColl cfg smp hPk then
+        (∑ hQ : T.Ct → BitVec m,
+          measProb (implCompOutProj A (honestView cfg smp b))
+            (implCompDiagState cfg A b smp hCt hPk hQ)) / (Fintype.card (T.Ct → BitVec m) : ℝ)
+      else 0) / ((Fintype.card (T.Ct → BitVec m) : ℝ) * (Fintype.card (T.Pk → BitVec m) : ℝ))
+  let G2 (smp : HonestSample T m) : ℝ :=
+    (∑ hCt : T.Ct → BitVec m, ∑ hPk : T.Pk → BitVec m,
+      if pkHashNoColl cfg smp hPk then
+        (∑ hQ : T.Ct → BitVec m,
+          measProb (implCompOutProj A (honestView cfg smp b))
+            (implCompRecState cfg A b smp hCt hPk hQ)) / (Fintype.card (T.Ct → BitVec m) : ℝ)
+      else 0) / ((Fintype.card (T.Ct → BitVec m) : ℝ) * (Fintype.card (T.Pk → BitVec m) : ℝ))
+  have hnorm_init : ∀ smp hPk, ‖mixedInitState (m := m) (A.toInteractiveQAlg (honestView cfg smp b))
+      .H_FO (smp.challengeFoKey cfg hPk)‖ = 1 := fun smp hPk =>
+    norm_mixedInitState_ihq (A.toInteractiveQAlg (honestView cfg smp b)) (smp.challengeFoKey cfg hPk)
+  have hP_isProj : ∀ smp, IsProj (implCompOutProj A (honestView cfg smp b)) := fun smp =>
+    liftAdvOp_isProj (liftRight2_isProj (mixedPurifiedOutProj_isProj _))
+  have hG1 : ∀ smp, 0 ≤ G1 smp ∧ G1 smp ≤ 1 := fun smp =>
+    ⟨div_nonneg (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => by
+      split_ifs
+      · exact div_nonneg (Finset.sum_nonneg fun _ _ => measProb_nonneg _ _) (Nat.cast_nonneg _)
+      · exact le_rfl) (by positivity),
+     div_le_one_of_le₀ ((Finset.sum_le_sum fun hCt _ => Finset.sum_le_sum fun hPk _ =>
+      show (if pkHashNoColl cfg smp hPk then _ else 0) ≤ (1 : ℝ) by
+        split_ifs
+        · refine div_le_one_of_le₀ ((Finset.sum_le_sum fun hQ _ =>
+            measProb_le_one (hP_isProj smp)
+              (by rw [implCompDiagState, mixedStateAtAux2_norm A _ _ _ (progCompO_isUnitary m _ _)
+                    (implCompHssStepOpt_isUnitary _ _ _ _ _)
+                    (fun r => implRecUnitary_isUnitary _ _ _ r), hnorm_init])).trans_eq
+            (by simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one])) (by positivity)
+        · exact zero_le_one).trans_eq
+      (by simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one])) (by positivity)⟩
+  have hG2 : ∀ smp, 0 ≤ G2 smp ∧ G2 smp ≤ 1 := fun smp =>
+    ⟨div_nonneg (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => by
+      split_ifs
+      · exact div_nonneg (Finset.sum_nonneg fun _ _ => measProb_nonneg _ _) (Nat.cast_nonneg _)
+      · exact le_rfl) (by positivity),
+     div_le_one_of_le₀ ((Finset.sum_le_sum fun hCt _ => Finset.sum_le_sum fun hPk _ =>
+      show (if pkHashNoColl cfg smp hPk then _ else 0) ≤ (1 : ℝ) by
+        split_ifs
+        · refine div_le_one_of_le₀ ((Finset.sum_le_sum fun hQ _ =>
+            measProb_le_one (hP_isProj smp)
+              (by rw [implCompRecState, mixedStateAtAux2_norm A _ _ _ (progCompO_isUnitary m _ _)
+                    (implCompHssStepOpt_isUnitary _ _ _ _ _)
+                    (fun r => implRecUnitary_isUnitary _ _ _ r), hnorm_init])).trans_eq
+            (by simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one])) (by positivity)
+        · exact zero_le_one).trans_eq
+      (by simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one])) (by positivity)⟩
+  have hpt : ∀ smp, |G1 smp - G2 smp| ≤
+      (if cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) ≠ smp.mStar then (1 : ℝ) else 0) + Bbad := by
+    intro smp
+    by_cases hcorr : cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) = smp.mStar
+    · rw [ite_eq_right (not_not.mpr hcorr), zero_add]
+      have hCtpos : (0 : ℝ) < Fintype.card (T.Ct → BitVec m) := Nat.cast_pos.mpr Fintype.card_pos
+      have hPkpos : (0 : ℝ) < Fintype.card (T.Pk → BitVec m) := Nat.cast_pos.mpr Fintype.card_pos
+      dsimp only [G1, G2]; rw [← sub_div, abs_div, abs_of_pos (mul_pos hCtpos hPkpos)]
+      simp_rw [← Finset.sum_sub_distrib]
+      calc _ ≤ (∑ hCt, ∑ hPk, |(if pkHashNoColl cfg smp hPk then
+                (∑ hQ, measProb (implCompOutProj A (honestView cfg smp b))
+                  (implCompDiagState cfg A b smp hCt hPk hQ)) / (Fintype.card (T.Ct → BitVec m) : ℝ) else 0) -
+              (if pkHashNoColl cfg smp hPk then
+                (∑ hQ, measProb (implCompOutProj A (honestView cfg smp b))
+                  (implCompRecState cfg A b smp hCt hPk hQ)) / (Fintype.card (T.Ct → BitVec m) : ℝ) else 0)|) /
+              ((Fintype.card (T.Ct → BitVec m) : ℝ) * (Fintype.card (T.Pk → BitVec m) : ℝ)) :=
+            div_le_div_of_nonneg_right
+              ((Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun _ _ => Finset.abs_sum_le_sum_abs _ _))
+              (mul_pos hCtpos hPkpos).le
+        _ ≤ (∑ _hCt : T.Ct → BitVec m, ∑ _hPk : T.Pk → BitVec m, Bbad) /
+              ((Fintype.card (T.Ct → BitVec m) : ℝ) * (Fintype.card (T.Pk → BitVec m) : ℝ)) := by
+            refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun hCt _ => Finset.sum_le_sum fun hPk _ => ?_)
+              (mul_pos hCtpos hPkpos).le
+            split_ifs with hnc
+            · rw [← sub_div, ← Finset.sum_sub_distrib]
+              refine abs_avg_le_of_forall_abs_le _ Bbad fun hQ =>
+                impl_compDiag_rec_diff_goodCoins_le cfg A b smp hCt hPk hQ hnc hcorr hε_nn fun j msg => by
+                  have hd_top : pkeMaxKeyDfr cfg.alg smp.secretVec (smp.pubKeys cfg) ≠ ⊤ :=
+                    ne_top_of_le_ne_top ENNReal.one_ne_top <| iSup_le fun j' => iSup_le fun m' => by
+                      rw [PMF.toOuterMeasure_apply]
+                      exact (ENNReal.tsum_le_tsum fun r => Set.indicator_le_self _ _ r).trans_eq
+                        (uniform T.FoRand).tsum_coe
+                  exact (ENNReal.toReal_mono hd_top
+                    (pke_fail_prob_le_maxKeyDfr cfg.alg smp.secretVec (smp.pubKeys cfg) j msg)).trans
+                    (hdfr.2 smp.secretVec smp.rhoOf)
+            · simp only [sub_self, abs_zero]; exact hB_nn
+        _ = Bbad := by
+            simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+            field_simp [hCtpos.ne', hPkpos.ne']
+    · rw [ite_eq_left hcorr]
+      have h1 := hG1 smp; have h2 := hG2 smp
+      exact abs_le.mpr ⟨by linarith, by linarith⟩
+  have hsumm : ∀ F : HonestSample T m → ℝ, (∀ smp, 0 ≤ F smp ∧ F smp ≤ 1) →
+      Summable fun smp => (honestSampleDist cfg smp).toReal * F smp := fun F hF =>
+    (ENNReal.summable_toReal (ne_top_of_le_ne_top ENNReal.one_ne_top <|
+      (ENNReal.tsum_le_tsum fun smp => by
+        simpa using mul_le_mul_right (ENNReal.ofReal_le_one.mpr (hF smp).2)
+          (honestSampleDist cfg smp)).trans_eq (honestSampleDist cfg).tsum_coe)).congr fun smp => by
+      rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (hF smp).1]
+  have hP1 : ∑' smp, (honestSampleDist cfg smp).toReal = 1 := by
+    have h := ENNReal.tsum_toReal_eq fun smp =>
+      ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one (honestSampleDist cfg) smp)
+    rw [← h, (honestSampleDist cfg).tsum_coe, ENNReal.toReal_one]
+  have hfail_eq : ∑' smp, (honestSampleDist cfg smp).toReal *
+      (if cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) ≠ smp.mStar then (1 : ℝ) else 0) =
+      pkeChallengeDfr cfg := by
+    unfold pkeChallengeDfr honestSampleAvg
+    exact tsum_congr fun smp => by
+      congr 1
+      by_cases hm : cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) ≠ smp.mStar <;> simp [hm]
+  have hsf := hsumm (fun smp =>
+    if cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) ≠ smp.mStar then (1 : ℝ) else 0)
+    fun smp => by split_ifs <;> norm_num
+  have hsb : Summable fun smp => (honestSampleDist cfg smp).toReal * Bbad :=
+    (ENNReal.summable_toReal (by rw [(honestSampleDist cfg).tsum_coe]; exact ENNReal.one_ne_top)).mul_right Bbad
+  have hdiff_s := (hsumm G1 hG1).sub (hsumm G2 hG2)
+  unfold probImplCompDiag probImplCompRecorded honestSampleAvg
+  change |(∑' smp, (honestSampleDist cfg smp).toReal * G1 smp) -
+      (∑' smp, (honestSampleDist cfg smp).toReal * G2 smp)| ≤ _
+  rw [← (hsumm G1 hG1).tsum_sub (hsumm G2 hG2)]
+  calc |∑' smp, ((honestSampleDist cfg smp).toReal * G1 smp - (honestSampleDist cfg smp).toReal * G2 smp)|
+      ≤ ∑' smp, |(honestSampleDist cfg smp).toReal * (G1 smp - G2 smp)| := by
+          have h := norm_tsum_le_tsum_norm hdiff_s.norm
+          exact (le_of_eq (Real.norm_eq_abs _).symm).trans (h.trans_eq (tsum_congr fun smp => by
+            rw [Real.norm_eq_abs, ← mul_sub]))
+    _ = ∑' smp, (honestSampleDist cfg smp).toReal * |G1 smp - G2 smp| :=
+          tsum_congr fun smp => by rw [abs_mul, abs_of_nonneg ENNReal.toReal_nonneg]
+    _ ≤ ∑' smp, (honestSampleDist cfg smp).toReal *
+          ((if cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) ≠ smp.mStar then (1 : ℝ) else 0) + Bbad) :=
+          Summable.tsum_le_tsum (fun smp => mul_le_mul_of_nonneg_left (hpt smp) ENNReal.toReal_nonneg)
+            ((hdiff_s.congr fun smp => by rw [← mul_sub]).abs.congr fun smp => by
+              rw [abs_mul, abs_of_nonneg ENNReal.toReal_nonneg])
+            (by simpa only [mul_add] using hsf.add hsb)
+    _ = pkeChallengeDfr cfg + Bbad := by
+          simp_rw [mul_add]; rw [hsf.tsum_add hsb, hfail_eq, tsum_mul_right, hP1, one_mul]
+
+end GoodCoinsHybrid
+
+/-- Explicit per-bit error term for `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le`, replacing
+the `√(2 * εDfr)` term in `implicitHqPerBitBound` with the linear-in-`εDfr` good-coins hybrid
+bound `48 * M * (q_FO + q_ss) ^ 2 * εDfr`. -/
+noncomputable def implicitHqGoodCoinsPerBitBound (cfg : HonestQromConfig T M m)
+    (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
+      (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
+    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
+    (hqOwPos : 0 < A.qRO .H_FO + A.qRO .H_ss)
+    (εSpreadUnpub εSpread εDfr εFresh : ℝ) : ℝ :=
+  let Qct : ℕ := A.qRO .H_ct + 2 * (M + 1) * A.qRO .H_ss
+  (2 * ((A.qRO .H_div : ℝ) + (A.qRO .H_fb : ℝ)) / Real.sqrt (2 ^ m : ℝ) +
+      ((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ m : ℝ)) +
+    (qD : ℝ) * (2 * (M : ℝ) / (2 ^ m : ℝ) +
+      2 * ((A.qRO .H_pk : ℝ) + (A.qRO .H_FO : ℝ)) / Real.sqrt (2 ^ m : ℝ) + εSpreadUnpub) +
+    (pkeChallengeDfr cfg + 16 * (Qct : ℝ) ^ 3 / (2 ^ m : ℝ) +
+      144 * ((qD * (M + 1) : ℕ) : ℝ) / (2 ^ m : ℝ)) +
+    (pkeChallengeDfr cfg + ((M - 1 : ℕ) : ℝ) * εSpread + (qD : ℝ) * εSpread) +
+    (qD : ℝ) * εSpread +
+    2 * (qD : ℝ) * Real.sqrt (2 * εSpread) +
+    (pkeChallengeDfr cfg +
+      48 * (M : ℝ) * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) ^ 2 * εDfr) +
+    2 * ((A.qRO .H_FO + A.qRO .H_ss : ℕ) : ℝ) *
+      Real.sqrt ((((mlwrRealDist ((br.pke.keyCfg).ofSeeded br.genMat) M).bind fun inst =>
+        (uniform T.Msg).bind fun mStar => (uniform T.FoRand).bind fun rStar =>
+          ((implOwCpaAdversary cfg br.encodePk br.encodeCt A b hqOwPos).guess inst
+            (br.pke.encrypt (br.genMat (inst.1 cfg.challengeIdx)) (inst.2 cfg.challengeIdx)
+              (br.genSecret rStar) mStar)).map fun m' => decide (mStar = m')) true).toReal) +
+    (2 * (qD : ℝ) / (2 ^ m : ℝ) + (qD : ℝ) * εFresh +
+      10 * (A.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ)) +
+    (aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b) (implIntCtxtAdversary cfg A)).toReal +
+    (samplerDistAdvantage br.genSecret br.pke.encSecretDist
+      (implGame3GenSecretDist cfg br.pke br.genMat br.encodePk br.encodeCt A b)).toReal +
+    (mlwrAdvantage (br.pke.ofSeeded br.genMat).keyCfg M
+      (implGame34KeysDist cfg br.pke br.genMat br.encodePk br.encodeCt A b)).toReal +
+    (mlwrAdvantage (br.pke.ofSeeded br.genMat).encMlwrConfig 1
+      (implGame34CtDist cfg br.pke br.encodePk br.encodeCt A b)).toReal
+
+omit [Fintype Matrix] [Nonempty Matrix] in
+/-- **Implicit-`H_q(ct)` Multi-Key Xiphos IND-CCA2 + Berik U-12 Capstone (linear in `δ`).**
+Same hypotheses and game chain as `honest_implicit_hq_ind_cca2_u12_prob_le`, except Hop
+`G1f_diag → G1g_recorded` uses `impl_compDiag_to_compRecorded_goodCoins_prob_le`, replacing the
+`√(2 * εDfr)` term with `48 * M * (q_FO + q_ss) ^ 2 * εDfr`.
+
+Named assumptions: `hspreadUnpub` (`SeedAvgUnpubSpreadBound cfg εSpreadUnpub`), `hspread`
+(`PublishedKeySpreadBound cfg εSpread`), `hdfr` (`PublishedKeyDfrBound cfg εDfr`), `hfresh`
+(uniform upper bound `εFresh` on `aeadFreshAcceptProb`), and `hqOwPos` (at least one `.H_FO` or
+`.H_ss` query for the two-oracle O2H measurement). -/
+theorem honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le
+    (cfg : HonestQromConfig T M m)
+    (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
+      (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
+    (A : InteractiveXiphosQAdv T M m qD W)
+    (hqOwPos : 0 < A.qRO .H_FO + A.qRO .H_ss)
+    {εSpreadUnpub εSpread εDfr εFresh : ℝ}
+    (hspreadUnpub : SeedAvgUnpubSpreadBound cfg εSpreadUnpub)
+    (hspread : PublishedKeySpreadBound cfg εSpread)
+    (hdfr : PublishedKeyDfrBound cfg εDfr)
+    (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
+    |probHonestGame0 cfg A false - probHonestGame0 cfg A true| ≤
+      implicitHqGoodCoinsPerBitBound cfg br A false hqOwPos εSpreadUnpub εSpread εDfr εFresh +
+      implicitHqGoodCoinsPerBitBound cfg br A true hqOwPos εSpreadUnpub εSpread εDfr εFresh +
+      (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
+        (implAeadIndCpaAdv cfg br.encodePk br.encodeCt A)).toReal := by
+  have hbit : ∀ b : Bool,
+      |probHonestGame0 cfg A b - probImplG4Mlwr cfg A br.encodePk br.encodeCt b| ≤
+        implicitHqGoodCoinsPerBitBound cfg br A b hqOwPos εSpreadUnpub εSpread εDfr εFresh := fun b => by
+    have h0_1a : |probHonestGame0 cfg A b - probImplG1a cfg A b| ≤
+        2 * ((A.qRO .H_div : ℝ) + (A.qRO .H_fb : ℝ)) / Real.sqrt (2 ^ m : ℝ) +
+          ((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ m : ℝ) := impl_game0_to_game1a_prob_le cfg A b
+    have h1a_1b := impl_game1a_to_game1b_prob_le cfg A b hspreadUnpub
+    have h1b_1c : probImplG1b cfg A b = probImplG1c cfg A b := impl_game1b_to_game1c_eq cfg A b
+    have h1c_1d := impl_game1c_to_game1d_prob_le cfg A b
+    have h1d_1e := impl_game1d_to_game1e_prob_le cfg A b hspread
+    have h1e_1e' := impl_game1e_to_noXStar_prob_le cfg A b hspread
+    have h1e'_real := probImplG1eNoXStar_eq_compReal cfg A b
+    have hreal_diag := impl_compReal_to_compDiag_prob_le cfg A b hspread
+    have hdiag_rec := impl_compDiag_to_compRecorded_goodCoins_prob_le cfg A b hdfr
+    have hrec_2b := impl_compRecorded_to_game2b_ow_le cfg br A b hqOwPos
+    have h2b_2d := impl_game2b_to_game2d_prob_le cfg A b hfresh
+    have h2d_3 := impl_game2d_to_game3_intCtxt_le cfg A b
+    have h3_eq := probImplG3_eq_game3Gen cfg br A b
+    have h3_gs := impl_hop3_genSecret_prob_le cfg br.pke br.genMat br.genSecret br.encodePk
+      br.encodeCt A b
+    have h3_4 := impl_hop34_mlwr_prob_le cfg br.pke br.genMat br.encodePk br.encodeCt A b
+    rw [← h1b_1c] at h1c_1d
+    rw [← h1e'_real] at hreal_diag
+    rw [← h3_eq] at h3_gs
+    unfold implicitHqGoodCoinsPerBitBound
+    linarith [
+      abs_sub_le (probHonestGame0 cfg A b) (probImplG1a cfg A b) (probImplG1b cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplG1b cfg A b) (probImplG1d cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplG1d cfg A b) (probImplG1e cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplG1e cfg A b) (probImplG1eNoXStar cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplG1eNoXStar cfg A b) (probImplCompDiag cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplCompDiag cfg A b) (probImplCompRecorded cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplCompRecorded cfg A b) (probImplG2b cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplG2b cfg A b) (probImplG2dClean cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplG2dClean cfg A b) (probImplG3 cfg A b),
+      abs_sub_le (probHonestGame0 cfg A b) (probImplG3 cfg A b)
+        (probImplG3Mlwr cfg br.pke br.genMat br.encodePk br.encodeCt A b),
+      abs_sub_le (probHonestGame0 cfg A b)
+        (probImplG3Mlwr cfg br.pke br.genMat br.encodePk br.encodeCt A b)
+        (probImplG4Mlwr cfg A br.encodePk br.encodeCt b)]
+  have h4 : |probImplG4Mlwr cfg A br.encodePk br.encodeCt false -
+        probImplG4Mlwr cfg A br.encodePk br.encodeCt true| ≤
+      (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
+        (implAeadIndCpaAdv cfg br.encodePk br.encodeCt A)).toReal := by
+    rw [← impl_game4_aead_indCpa_prob_eq cfg br.encodePk br.encodeCt A false,
+      ← impl_game4_aead_indCpa_prob_eq cfg br.encodePk br.encodeCt A true]
+    exact aead_false_sub_true_toReal_le ⟨cfg.alg.aeadEncrypt⟩ _
+  have t2 := abs_sub_le (probHonestGame0 cfg A false)
+    (probImplG4Mlwr cfg A br.encodePk br.encodeCt true) (probHonestGame0 cfg A true)
+  rw [abs_sub_comm (probImplG4Mlwr cfg A br.encodePk br.encodeCt true)] at t2
+  linarith [hbit false, hbit true, h4,
+    abs_sub_le (probHonestGame0 cfg A false)
+      (probImplG4Mlwr cfg A br.encodePk br.encodeCt false)
+      (probImplG4Mlwr cfg A br.encodePk br.encodeCt true)]
+
 end Milestone4
 
 end ConcreteMilestone3b
@@ -15844,6 +18756,105 @@ theorem honest_implicit_hq_nondegenerate_qD1_inst :
     simp_rw [hzero, tsum_zero]
   exact ⟨by decide, by decide, hcdfr, hfresh,
     honest_implicit_hq_ind_cca2_u12_prob_le nondegCfg nondegBridge nondegAdv (by decide)
+      hspread_unpub hspread hdfr hfresh⟩
+
+/-- Structural `qD = 1` satisfiability witness for
+`honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le`: reuses `nondegCfg`, `nondegBridge`, and
+`nondegAdv` with `εDfr = 0` (so the `48 * M * (q_FO + q_ss) ^ 2 * εDfr` term vanishes). As with
+`honest_implicit_hq_nondegenerate_qD1_inst`, `nondegAdv` uses `LinearMap.id`, giving `|LHS| = 0`. -/
+theorem honest_implicit_hq_goodCoins_nondegenerate_qD1_inst :
+    0 < nondegAdv.qRO .H_FO + nondegAdv.qRO .H_ss ∧
+    |probHonestGame0 nondegCfg nondegAdv false - probHonestGame0 nondegCfg nondegAdv true| ≤
+      implicitHqGoodCoinsPerBitBound nondegCfg nondegBridge nondegAdv false (by decide)
+        (1 / 2) (1 / 2) 0 (1 / 2) +
+      implicitHqGoodCoinsPerBitBound nondegCfg nondegBridge nondegAdv true (by decide)
+        (1 / 2) (1 / 2) 0 (1 / 2) +
+      (aeadIndCpaAdvantage ⟨nondegCfg.alg.aeadEncrypt⟩
+        (implAeadIndCpaAdv nondegCfg nondegBridge.encodePk nondegBridge.encodeCt nondegAdv)).toReal := by
+  have hpke_corr : ∀ (s rho r msg : BitVec 1),
+      nondegAlg.pkeDecrypt s (nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg) = msg := by
+    decide
+  have hcard_bv1 : Fintype.card (BitVec 1) = 2 := by rw [card_bitVec]; decide
+  have hspread_unpub : SeedAvgUnpubSpreadBound nondegCfg (1 / 2) := by
+    intro s msg ct
+    have hinner : ∀ rho : BitVec 1,
+        (∑ r : BitVec 1,
+          if nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg = ct then (1 : ℝ) else 0) ≤ 1 := by
+      intro rho
+      have huniq : ∀ r₁ r₂ : BitVec 1,
+          nondegAlg.pkeEncrypt r₁ (nondegAlg.derivePk s rho) msg = ct →
+          nondegAlg.pkeEncrypt r₂ (nondegAlg.derivePk s rho) msg = ct → r₁ = r₂ := by
+        intro r₁ r₂ h1 h2
+        have e : rho ^^^ r₁ = rho ^^^ r₂ :=
+          (congrArg (fun x => x.2.1) h1).trans (congrArg (fun x => x.2.1) h2).symm
+        simpa [BitVec.xor_assoc] using congrArg (rho ^^^ ·) e
+      by_cases hex : ∃ r : BitVec 1, nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg = ct
+      · rcases hex with ⟨r₀, hr₀⟩
+        rw [Finset.sum_eq_single r₀]
+        · simp [hr₀]
+        · intro r _ hne; simp [show nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg ≠ ct from
+            fun h => hne (huniq r r₀ h hr₀)]
+        · simp
+      · push Not at hex
+        exact (Finset.sum_eq_zero fun r _ => by simp [hex r]).le.trans zero_le_one
+    have hsum : (∑ rho : BitVec 1, ∑ r : BitVec 1,
+        if nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg = ct then (1 : ℝ) else 0) ≤ 2 :=
+      (Finset.sum_le_sum fun rho _ => hinner rho).trans_eq (by simp [hcard_bv1])
+    have heq : (∑ rho : BitVec 1, ∑ r : BitVec 1,
+        @ite ℝ (nondegCfg.alg.pkeEncrypt r (nondegCfg.alg.derivePk s rho) msg = ct)
+          (nondegTypes.decEqCt _ _) 1 0) =
+      ∑ rho : BitVec 1, ∑ r : BitVec 1,
+        if nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg = ct then (1 : ℝ) else 0 :=
+      Finset.sum_congr rfl fun rho _ => Finset.sum_congr rfl fun r _ =>
+        if_congr Iff.rfl rfl rfl
+    change (∑ rho : BitVec 1, ∑ r : BitVec 1,
+        @ite ℝ (nondegCfg.alg.pkeEncrypt r (nondegCfg.alg.derivePk s rho) msg = ct)
+          (nondegTypes.decEqCt _ _) 1 0) /
+      ((Fintype.card (BitVec 1) : ℝ) * (Fintype.card (BitVec 1) : ℝ)) ≤ 1 / 2
+    rw [heq, show (Fintype.card (BitVec 1) : ℝ) * (Fintype.card (BitVec 1) : ℝ) = 4 by
+      rw [hcard_bv1]; norm_num]
+    linarith
+  have hspread : PublishedKeySpreadBound nondegCfg (1 / 2) := by
+    refine ⟨by norm_num, fun s rho _ msg ct => ?_⟩
+    have hcard_le : (Finset.univ.filter fun r : BitVec 1 =>
+        nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg = ct).card ≤ 1 := by
+      refine Finset.card_le_one.mpr fun r₁ h1 r₂ h2 => ?_
+      have e : rho ^^^ r₁ = rho ^^^ r₂ :=
+        (congrArg (fun x => x.2.1) (Finset.mem_filter.mp h1).2).trans
+          (congrArg (fun x => x.2.1) (Finset.mem_filter.mp h2).2).symm
+      simpa [BitVec.xor_assoc] using congrArg (rho ^^^ ·) e
+    change ((Finset.univ.filter fun r : BitVec 1 =>
+        nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg = ct).card : ℝ) /
+      (Fintype.card (BitVec 1) : ℝ) ≤ 1 / 2
+    rw [hcard_bv1]; norm_num
+    have hc : ((Finset.univ.filter fun r : BitVec 1 =>
+        nondegAlg.pkeEncrypt r (nondegAlg.derivePk s rho) msg = ct).card : ℝ) ≤ 1 := by
+      exact_mod_cast hcard_le
+    linarith
+  have hdfr : PublishedKeyDfrBound nondegCfg 0 := by
+    refine ⟨le_rfl, fun s rhoOf => ?_⟩
+    have hz : pkeMaxKeyDfr nondegAlg s
+        (fun j => (nondegCfg.diversifiers j, nondegAlg.derivePk s (rhoOf (nondegCfg.diversifiers j)))) = 0 := by
+      unfold pkeMaxKeyDfr; rw [show (0 : ENNReal) = ⊥ from rfl, iSup_eq_bot]; intro j
+      unfold pkeKeyDfr; rw [iSup_eq_bot]; intro msg
+      have hemp : {r : BitVec 1 |
+          nondegAlg.pkeDecrypt s (nondegAlg.pkeEncrypt r
+            (nondegAlg.derivePk s (rhoOf (nondegCfg.diversifiers j))) msg) ≠ msg} = ∅ := by
+        ext r; simp [hpke_corr]
+      simp [hemp]
+    change (pkeMaxKeyDfr nondegAlg s
+      (fun j => (nondegCfg.diversifiers j, nondegAlg.derivePk s (rhoOf (nondegCfg.diversifiers j))))).toReal ≤ 0
+    rw [hz, ENNReal.toReal_zero]
+  have hfresh : ∀ c : nondegTypes.AeadCt, aeadFreshAcceptProb nondegCfg.alg c ≤ (1 : ℝ) / 2 := by
+    intro ⟨d, p, mac⟩; unfold aeadFreshAcceptProb
+    have hfilt : (Finset.univ.filter fun k : BitVec 1 =>
+        (nondegAlg.aeadDecrypt k (d, p, mac)).isSome) = {mac} := by
+      ext k; simp [nondegAlg]; exact eq_comm
+    change ((Finset.univ.filter fun k : BitVec 1 =>
+        (nondegAlg.aeadDecrypt k (d, p, mac)).isSome).card : ℝ) / (Fintype.card (BitVec 1) : ℝ) ≤ 1 / 2
+    rw [hfilt, Finset.card_singleton, hcard_bv1]; norm_num
+  exact ⟨by decide,
+    honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le nondegCfg nondegBridge nondegAdv (by decide)
       hspread_unpub hspread hdfr hfresh⟩
 
 end NonDegenerateSanity

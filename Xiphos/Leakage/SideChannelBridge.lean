@@ -3,6 +3,7 @@ module
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.QROM.LiveCapstone
+public import Xiphos.QROM.ImplicitHq
 public import Xiphos.Security.UnifiedROM
 
 @[expose] public section
@@ -968,6 +969,76 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
   exact honest_live_qrom_ind_cca2_u12_prob_le cfg br
     (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A)
     msgEnum hqOwPos matchCap hMatchCap W12
+
+/-- **Witness-free interactive-QROM zero-leakage transfer theorem.**
+Any leakage-augmented quantum adversary observing the live `(stage1U12CT ...).2` trace on Honest
+Game 0 achieves zero extra advantage over `honest_implicit_hq_ind_cca2_u12_prob_le`, eliminating
+`LiveHop12Witness`, `liveSimOracleFull`, `hMatchCap`, `εTable13`, `εTable32`, and `hMsgComplete`.
+Still conditional on `Stage1LeafCTContracts` (external per-leaf CT assumptions) and the explicit
+spread/DFR/AEAD hypotheses of `honest_implicit_hq_ind_cca2_u12_prob_le`. -/
+theorem leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
+    {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
+    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
+    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
+    [Fintype CtTag] [Nonempty CtTag]
+    (cfg : HonestQromConfig T M m)
+    (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
+      (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
+    (contracts : Stage1LeafCTContracts T)
+    (A : InteractiveXiphosLeakQAdv T M m qD W)
+    (hqOwPos : 0 < (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_FO +
+      (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_ss)
+    {εSpreadUnpub εSpread εDfr εFresh : ℝ}
+    (hspreadUnpub : SeedAvgUnpubSpreadBound cfg εSpreadUnpub)
+    (hspread : PublishedKeySpreadBound cfg εSpread)
+    (hdfr : PublishedKeyDfrBound cfg εDfr)
+    (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
+    let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
+    |probHonestGame0Leak cfg contracts A false - probHonestGame0Leak cfg contracts A true| ≤
+      implicitHqPerBitBound cfg br A' false hqOwPos εSpreadUnpub εSpread εDfr εFresh +
+      implicitHqPerBitBound cfg br A' true hqOwPos εSpreadUnpub εSpread εDfr εFresh +
+      (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
+        (implAeadIndCpaAdv cfg br.encodePk br.encodeCt A')).toReal := by
+  rw [probHonestGame0Leak_eq_strip_aux cfg contracts A false,
+    probHonestGame0Leak_eq_strip_aux cfg contracts A true]
+  exact honest_implicit_hq_ind_cca2_u12_prob_le cfg br
+    (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A)
+    hqOwPos hspreadUnpub hspread hdfr hfresh
+
+/-- **Witness-free interactive-QROM zero-leakage transfer (linear-in-`δ` `goodCoins` bound).**
+Transfers `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le` directly to any leakage-augmented
+quantum adversary observing `(stage1U12CT ...).2`, eliminating `LiveHop12Witness`,
+`liveSimOracleFull`, `hMatchCap`, `εTable13`, `εTable32`, and `hMsgComplete`.
+Still conditional on `Stage1LeafCTContracts` (external per-leaf CT assumptions) and the explicit
+spread/DFR/AEAD hypotheses of `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le`. -/
+theorem leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
+    {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
+    [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
+    [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
+    [Fintype CtTag] [Nonempty CtTag]
+    (cfg : HonestQromConfig T M m)
+    (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
+      (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
+    (contracts : Stage1LeafCTContracts T)
+    (A : InteractiveXiphosLeakQAdv T M m qD W)
+    (hqOwPos : 0 < (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_FO +
+      (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_ss)
+    {εSpreadUnpub εSpread εDfr εFresh : ℝ}
+    (hspreadUnpub : SeedAvgUnpubSpreadBound cfg εSpreadUnpub)
+    (hspread : PublishedKeySpreadBound cfg εSpread)
+    (hdfr : PublishedKeyDfrBound cfg εDfr)
+    (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
+    let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
+    |probHonestGame0Leak cfg contracts A false - probHonestGame0Leak cfg contracts A true| ≤
+      implicitHqGoodCoinsPerBitBound cfg br A' false hqOwPos εSpreadUnpub εSpread εDfr εFresh +
+      implicitHqGoodCoinsPerBitBound cfg br A' true hqOwPos εSpreadUnpub εSpread εDfr εFresh +
+      (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
+        (implAeadIndCpaAdv cfg br.encodePk br.encodeCt A')).toReal := by
+  rw [probHonestGame0Leak_eq_strip_aux cfg contracts A false,
+    probHonestGame0Leak_eq_strip_aux cfg contracts A true]
+  exact honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le cfg br
+    (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A)
+    hqOwPos hspreadUnpub hspread hdfr hfresh
 
 end QromTransfer
 

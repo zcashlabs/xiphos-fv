@@ -44,6 +44,7 @@ public import Xiphos.QROM.FailureReduction
 public import Xiphos.QROM.UnpublishedAndIntegrity
 public import Xiphos.QROM.LiveCapstone
 public import Xiphos.QROM.ImplicitHq
+public import Xiphos.QROM.ImplicitHqPoly
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge
@@ -945,6 +946,25 @@ assert_axioms Xiphos.QROM.impl_hop34_mlwr_prob_le
 assert_axioms Xiphos.QROM.impl_game4_aead_indCpa_prob_eq
 assert_axioms Xiphos.QROM.honest_implicit_hq_ind_cca2_u12_prob_le
 assert_axioms Xiphos.QROM.honest_implicit_hq_nondegenerate_qD1_inst
+assert_axioms Xiphos.QROM.honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le
+assert_axioms Xiphos.QROM.honest_implicit_hq_goodCoins_nondegenerate_qD1_inst
+-- Zhandry 2q-Wise Polynomial Simulation & CollWeight Bridges for ImplicitHq (Xiphos/QROM/ImplicitHqPoly.lean; Tier 2)
+assert_axioms Xiphos.QROM.isIndPoly_g3_hDiv
+assert_axioms Xiphos.QROM.isIndPoly_g3_hFb
+assert_axioms Xiphos.QROM.isIndPoly_g3_hSs
+assert_axioms Xiphos.QROM.isIndPoly_g3_hKdf
+assert_axioms Xiphos.QROM.isIndPoly_g3_hQ
+assert_axioms Xiphos.QROM.isIndPoly_g3_hCt
+assert_axioms Xiphos.QROM.implSampleRunPoly_eq
+assert_axioms Xiphos.QROM.probImplG3_poly_eq
+assert_axioms Xiphos.QROM.probImplG3_eq_poly_expect
+assert_axioms Xiphos.QROM.implGame34KeysDistPoly_eq
+assert_axioms Xiphos.QROM.implGame34CtDistPoly_eq
+assert_axioms Xiphos.QROM.implAeadIndCpaAdvPoly_game_eq
+assert_axioms Xiphos.QROM.probImplG3_bitVecPolyOracle_eq
+assert_axioms Xiphos.QROM.abs_pmf_tsum_sub_ite_mask_collWeight_le
+assert_axioms Xiphos.QROM.kopis768_resampling_collWeight_error_bound
+assert_axioms Xiphos.QROM.kopis1024_resampling_collWeight_error_bound
 
 -- Stage-1 Constant-Time Leakage Supporting Lemmas & Adapters (Xiphos/Leakage/*.lean)
 assert_computable Xiphos.Leakage.symDecryptSelectMasked
@@ -987,3 +1007,5 @@ assert_axioms Xiphos.Leakage.kopis768_stage1_u12_isCT
 assert_axioms Xiphos.Leakage.kopis1024_stage1_u12_isCT
 assert_axioms Xiphos.Leakage.stripLeakAdv_queryBound
 assert_axioms Xiphos.Leakage.interactiveProbLeak_eq_strip
+assert_axioms Xiphos.Leakage.leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
+assert_axioms Xiphos.Leakage.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
