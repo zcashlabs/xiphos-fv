@@ -7,6 +7,7 @@ public import Xiphos.Kopis.Ring
 public import Xiphos.Kopis.PKE
 public import Xiphos.Kopis.Serialize
 public import Xiphos.Kopis.Spread
+public import Xiphos.Kopis.CollWeight
 public import Xiphos.Kopis.Bridge
 public import Xiphos.Kopis.DFR
 public import Xiphos.Spec
@@ -34,6 +35,7 @@ public import Xiphos.QROM.Capstones
 public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
 public import Xiphos.QROM.HonestExperiment
+public import Xiphos.QROM.Resampling
 public import Xiphos.QROM.MixedCompressed
 public import Xiphos.QROM.LocalValidation
 public import Xiphos.QROM.CandidateExtraction
@@ -486,6 +488,22 @@ assert_axioms Xiphos.Kopis.not_isSeededPkeGammaSpread_pkeEncryptFromNonce_of_pos
 assert_axioms Xiphos.Kopis.not_fixedKeySeededSpreadAssumptionA4_of_pos
 assert_axioms Xiphos.Kopis.not_admissible_zero_pk_of_admissibleKeySeededSpreadA4
 assert_axioms Xiphos.Kopis.kopis_admissible_seeded_spread_to_byte_hSpread
+-- Kopis Key-Averaged Coin-Collision Weight (Xiphos/Kopis/CollWeight.lean)
+assert_axioms Xiphos.Kopis.coinSpreadProb_eq_collProb
+assert_axioms Xiphos.Kopis.coinSpreadWeight_eq_collWeight
+assert_axioms Xiphos.Kopis.pairCollProb_le_avg_collProb
+assert_axioms Xiphos.Kopis.pairCollWeight_le_collWeight
+assert_axioms Xiphos.Kopis.collProb_le_of_isGammaSpread
+assert_axioms Xiphos.Kopis.collWeight_le_of_isSpread
+assert_axioms Xiphos.Kopis.collWeight_le_of_admissible_and_bad
+assert_axioms Xiphos.Kopis.kopis_collWeight_le_of_admissibleA4
+assert_axioms Xiphos.Kopis.kopis_collWeight_prob_le
+assert_axioms Xiphos.Kopis.kopis768_collWeight_error_bound
+assert_axioms Xiphos.Kopis.kopis1024_collWeight_error_bound
+assert_axioms Xiphos.Kopis.kopis768_pairCollWeight_error_bound
+assert_axioms Xiphos.Kopis.kopis1024_pairCollWeight_error_bound
+assert_axioms Xiphos.Kopis.kopis_collWeight_of_mlwr_error_bound
+assert_axioms Xiphos.Kopis.kopis1024_id_mat_vecBPrime_const
 assert_axioms Xiphos.Kopis.kopisIdealHkgKeyDist_eq_indep
 assert_axioms Xiphos.Kopis.kopis_idealHkg_to_modelKeyDist_le
 assert_axioms Xiphos.Kopis.compressToRTCoeff_sub_encodeMsgCoeff
@@ -769,6 +787,20 @@ assert_axioms Xiphos.QROM.abs_measProb_hybridRecord_le
 assert_axioms Xiphos.QROM.abs_measProb_extract_hybrid_le
 assert_axioms Xiphos.QROM.abs_measProb_extract_hybrid_spread_le
 assert_axioms Xiphos.QROM.extract_bound_le_gammaSpreadError
+-- Subset-Masked Resampling Triangle Helpers (Xiphos/QROM/Resampling.lean)
+assert_axioms Xiphos.QROM.absDiff_sum_ite_triangle_le
+assert_axioms Xiphos.QROM.absDiff_tsum_ite_triangle_le
+assert_axioms Xiphos.QROM.absDiff_sum_ite_mask_le
+assert_axioms Xiphos.QROM.absDiff_tsum_ite_mask_le
+assert_axioms Xiphos.QROM.pmf_absDiff_ite_triangle_le
+assert_axioms Xiphos.QROM.pmf_absDiff_ite_mask_le
+assert_axioms Xiphos.QROM.pmf_bind_absDiff_ite_triangle_le
+assert_axioms Xiphos.QROM.abs_pmf_tsum_sub_ite_triangle_le
+assert_axioms Xiphos.QROM.abs_pmf_tsum_sub_ite_mask_le
+assert_axioms Xiphos.QROM.abs_pmf_tsum_sub_of_goodCoins_le
+assert_axioms Xiphos.QROM.absDiff_resample_coord_le
+assert_axioms Xiphos.QROM.abs_pmf_resample_coord_le
+assert_axioms Xiphos.QROM.resampling_fin2_tight_example
 assert_axioms Xiphos.QROM.linear_recorded_round_diff_le
 assert_axioms Xiphos.QROM.RecordedHybridChain.hybrid_step_recorded_prob_le
 assert_axioms Xiphos.QROM.RecordedHybridChain.hybrid_telescope_nat_prob_le

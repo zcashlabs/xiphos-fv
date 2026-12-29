@@ -7,6 +7,7 @@ public import Xiphos.Kopis.Ring
 public import Xiphos.Kopis.PKE
 public import Xiphos.Kopis.Serialize
 public import Xiphos.Kopis.Spread
+public import Xiphos.Kopis.CollWeight
 public import Xiphos.Kopis.Bridge
 public import Xiphos.Kopis.DFR
 public import Xiphos.Spec
@@ -34,6 +35,7 @@ public import Xiphos.QROM.Capstones
 public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
 public import Xiphos.QROM.HonestExperiment
+public import Xiphos.QROM.Resampling
 public import Xiphos.QROM.MixedCompressed
 public import Xiphos.QROM.LocalValidation
 public import Xiphos.QROM.CandidateExtraction
