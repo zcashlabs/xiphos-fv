@@ -1,31 +1,38 @@
 # Part A Claims-Relabel Gate Record
 
 - **Base commit (`origin/main`):** `52ba33cf2417f3319453b4a9e8ec4ae4349e17ae` (`52ba33c`)
-- **Prose-only relabel commit:** `c715fa0b585db03d71099bfcfc0fa18fd7eff7c2` (`c715fa0`, 13 files, `+244 / -163`)
-- **Input review:** Astra 6.3 `TrustedDefs` review at `f2f2693` (`/tmp/astra-trusteddefs-review.md`: `0 CRIT, 5 HIGH G1–G5, 5 MED M1–M5+I1, 2 LOW D1–D2`)
-- **Branch note:** `wave13-joint-inhabitant` was **not** merged into `main`. This gate record commit adds only `docs/claims-relabel-gates.md` on top of `c715fa0`.
+- **Initial prose-only relabel commit:** `c715fa0b585db03d71099bfcfc0fa18fd7eff7c2` (`c715fa0`, 13 files, `+244 / -163`; gate record `e99726e`, Lean CI run [`52636783483`](https://github.com/zcashlabs/xiphos-fv/actions/runs/52636783483) succeeded)
+- **Committee follow-up prose-only commit:** `e517076c704d21ec70661fdc7c498262cbbcffec` (`e517076`, 10 files, `+140 / -118`; cumulative vs. `52ba33c`: 13 files, `+351 / -248` excluding this gate record)
+- **Input review:** Astra 6.3 `TrustedDefs` review at `f2f2693` (`/tmp/astra-trusteddefs-review.md`: `0 CRIT, 5 HIGH G1–G5, 6 MED [M1–M5 plus I1; header miscounted as 5], 2 LOW D1–D2`).
+- **Branch note:** `wave13-joint-inhabitant` was **not** merged into `main`.
 
 ## Scope Covered (Prose / Comments Only)
 
-- **G1:** Relabeled headline `IND-CCA2` / confidentiality claims to **selective hybrid confidentiality with adaptive post-challenge queries** (challenge fixed before queries; adaptive Phase 1 and standalone real-or-random KEM not formalized).
+- **G1:** Relabeled headline `IND-CCA2` / confidentiality claims to **selective hybrid confidentiality with adaptive post-challenge queries** (challenge fixed before queries; adaptive Phase 1 and standalone real-or-random KEM not formalized), including residual terminology in `Security/Model.lean` (`DecapQuery`) and `Security/UnifiedROM.lean`.
 - **G2:** Removed the anonymity claim from `Xiphos/Security/Game234.lean:918-921`; stated two-recipient ciphertext anonymity is an open endpoint.
-- **G3:** Documented QROM unlinkability equal-seed discarding (`ms0 = ms1` scored `0` in `probQromGuessNoColl`), wallet-`0` priority in `probQromGuessRaw`, fixed `baseTables`, and absence of a full shared-table collision game.
-- **G4:** Documented that QROM oracle schedule `sched` is fixed before the public view (only unitaries adapt).
-- **G5:** Documented projected `DecapQuery = (epk, aeadCt, ctX)`, fixed `checkNote` callback, total `kaAgree`, and unresolved wire-output parsing / pre-Stage-1 rejection / full replay rules.
-- **M4:** Added the positive-query premise `0 < qRO .H_FO + qRO .H_ss`, empty-`msgEnum` behavior, and `reducedLiveHop12_q0_witness_exists` mismatch beside legacy live/reduced aliases in `Xiphos/TrustedDefs.lean`.
-- **M5 / I1:** Clarified `Spec ↔ Model` / U-12 bridges are result-equality only (not CT or dummy-execution evidence) and that U-12 is experimental rather than draft-compliant.
-- **D1:** Indexed unaliased definitions (`UnifiedCcaAdversary`, `InteractiveXiphosQAdv`, `InteractiveSeededUnlinkQAdv`, `unlinkRomSeededTrueGuessGame`, `KopisCoeffTailBound`, `ReducedLiveHop12Witness`) in `TrustedDefs.lean` comments (no new `abbrev` decls, preserving comment-stripped byte-equality with `52ba33c`) and named `hfail`, `hTail0`, `hSam`, and `hfresh` beside composed bounds.
+- **G3:** Documented QROM unlinkability equal-seed discarding (`ms0 = ms1` scored `0` in `probQromGuessNoColl`), wallet-`0` priority in `probQromGuessRaw`, non-`H_div` tables and unprogrammed `H_div` rows fixed to `baseTables`, absence of a full shared-table collision game, and matrix-only concrete classical unlinkability capstones (`Capstones.lean:642-647,695-700`) consistently across `InteractiveQROM.lean`, `QROM/Capstones.lean`, `TrustedDefs.lean`, and `docs/wave{9,10}-status.md`.
+- **G4:** Documented that QROM oracle schedule `sched` is fixed before the public view (`initStateOf`, unitaries, `queryExtractOf`, and `outProjOf` may depend on view/transcript) across `InteractiveQROM.lean`, `QROM/Capstones.lean`, `TrustedDefs.lean`, and `docs/wave{10,11}-status.md`.
+- **G5:** Documented projected `DecapQuery = (epk, aeadCt, ctX)`, fixed `checkNote` callback, total `kaAgree`, and unresolved wire-output parsing / pre-Stage-1 rejection / full replay rules directly on `DecapQuery` as well as `TrustedDefs.lean` and `docs/wave{10,11}-status.md`.
+- **M4:** Added the positive-query premise `0 < qRO .H_FO + qRO .H_ss`, empty-`msgEnum` rejection, and `reducedLiveHop12_q0_witness_exists` (`qRO = 0`) mismatch beside legacy live, reduced, and leakage aliases in `Xiphos/TrustedDefs.lean` and in `docs/wave{10,12}-status.md`.
+- **M5 / I1:** Clarified `Spec ↔ Model` / Game 0 / U-12 bridges are result-equality only (`decapU12Game0Comp` fixed-table output is independent of fallback `z`; not CT or dummy-execution evidence) and that U-12 is experimental rather than draft-compliant on both 768 and 1024 capstones and `DeferredOrderDecap`.
+- **D1:** Indexed unaliased definitions (`UnifiedCcaAdversary`, `AdaptiveSeededUnlinkabilityAdversary`, `InteractiveXiphosQAdv`, `InteractiveSeededUnlinkQAdv`, `InteractiveSeededUnlinkEnv`, `probQromGuessNoColl`, `probQromGuessRaw`, `unlinkRomSeededTrueGuessGame`, `KopisCoeffTailBound`, `ReducedLiveHop12Witness`) in `TrustedDefs.lean` comments (no new `abbrev` decls, preserving comment-stripped byte-equality with `52ba33c`), fixed the `reduced_live_hop12_conditional_prob_le` theorem wording, and named `hfail`, `hTail0`, `hSam`, and `hfresh` beside composed bounds.
 - **D2:** Confirmed `2⁻¹³⁵` is documented as a conservative sufficient OW budget when `S < 1 − 2⁻⁰·⁵` (`a < (1 − S)² · 2⁻¹³⁴` for `S < 1`) in `docs/wave12-status.md:49,83`.
 
-## Gate Results on `c715fa0`
+## Explicitly Outside Part A (Open Follow-Ups)
+
+- **`M1–M3` (Wave 14 formalization):** Draft-faithful 3-key distinct-label unlinkability wrapper (`M1`), concrete exported configurations (`M2`), and private-coin averaging with explicit computational cost accounting (`M3`) require Lean code changes and remain open for Wave 14.
+- **Criterion 4 prose follow-ups (`C4-01..04`):** `docs/xiphos-security-analysis.md`, `docs/audit-report.md`, untouched internal module/theorem docstrings outside the 8 Part A `.lean` files (`ImplicitHq*`, `SpreadBridge`, `Game12`, `LiveCapstone`, `HonestExperiment`, `SideChannelBridge`, `TrustBoundary` tier headers), and upstream draft snapshots `docs/draft-str4d-*.md` (which remain design requirements with explicit disclaimers).
+
+## Gate Results on `e517076` (and Committee History on `e99726e`)
 
 | Gate / Skill | Result | Evidence |
 |---|---|---|
-| Prose-only diff vs. `52ba33c` (comment-stripped byte-equality) | **PASS** | `8/8` `.lean` files byte-identical (`Capstones`, `QROM/Capstones`, `QROM/InteractiveQROM`, `QROM/KopisTight`, `Security/Game234`, `Security/Model`, `Security/UnifiedROM`, `TrustedDefs`) |
-| `proof-comment-style` line width (`≤ 100` cols) & red-flag grep | **PASS** | `STYLE CHECK: PASS` (`0` added lines `> 100` cols, `0` red flags) |
+| Committee audit on `e99726e` (pre-follow-up) | **FIX-BEFORE-SIGN-OFF** | Astra `0/0/4/5`, Fable `0/0/4/9`, Carbon `0/1/3/3` (+ `C4-01..04`); prose/GFM only, `0 CRIT`, all fixed in `e517076` |
+| Prose-only diff vs. `52ba33c` (comment-stripped byte-equality) | **PASS** | `8/8` `.lean` files byte-identical (exact string/char-aware Lean lexer) |
+| `proof-comment-style` line width (`≤ 100` cols) & red-flag grep | **PASS** | `STYLE CHECK: PASS` (`0` added lines `> 100` cols, `0` red flags; `UnifiedROM.lean:70-72` wrapped before commit) |
 | `fv-preflight` | **PASS** | Zero code/proof/pin changes; `0` forbidden tokens; `0` deleted pins |
-| `spec-fidelity-audit` + independent `auditor` | **PASS** | `0 CRIT, 0 HIGH, 0 MED`; all 3 `LOW` polish nits fixed prior to commit `c715fa0` |
-| GFM rendering (`pandoc -f gfm -t html`) | **PASS** | `README.md`, `docs/wave{9,10,11,12}-status.md` all clean |
+| Independent `auditor` (swarm seq `63`) | **PASS** | `0 CRIT, 0 HIGH, 0 MED`; `2 LOW` nits (`UnifiedROM.lean:71` wrapped to `≤ 100` cols before commit; `wave9-status.md:22` historical snapshot note) |
+| Strict GFM table pipe-integrity check (`pandoc -f gfm -t html`) | **PASS** | `0` column mismatches / raw pipe splits across `README.md` and `docs/wave{9,10,11,12}-status.md` (fixed 7 pre-existing truncated rows at `wave9:24,90`, `wave10:69`, `wave11:27`, `wave12:34,35,86`) |
 | `lake build --wfail Xiphos MetaCheck CensusCheck` | **PASS** | `3,262` jobs, `0` errors, `0` warnings |
 | `./scripts/check_endpoint_census.sh` | **PASS** | `289 endpoint declaration(s), all pinned.` |
 | `./scripts/check_csimp_census.sh` | **PASS** | `0 csimp declaration(s), all covered.` |
