@@ -14,35 +14,49 @@ public import Mathlib.Tactic.Ring
 /-!
 # Zhandry `2q`-Wise Polynomial Instantiation for `ImplicitHq` and `Resampling`–`CollWeight` Bridges
 
-Connects `Xiphos.QROM.PolyOracle` directly to the secret-free Game 3 / Game 4 reductions of
-`Xiphos.QROM.ImplicitHq` (`implG3StateRaw`, `probImplG3`, `implSampleRun`, `implGame34KeysDist`,
-`implGame34CtDist`, and `implAeadIndCpaAdv`), and bridges `Xiphos.QROM.Resampling` with the
-unconditional Kopis collision-weight bounds of `Xiphos.Kopis.CollWeight`.
+Replaces all seven non-`H_FO` oracle tables across all six `Xiphos.QROM.ImplicitHq` reductions
+with independent `KWiseUniform` and explicit `bitVecPolyOraclePMF` distributions at zero loss,
+keeping `H_FO` compressed as `D_FO` for online recording. Also provides conditional averaging
+bridges between `Xiphos.QROM.Resampling` and the collision-weight bounds of
+`Xiphos.Kopis.CollWeight`.
 
-## What is here
+## Polynomial oracle replacement
 
-* `HasIndPolyStep` packages the degree bump of an oracle-dependent linear operator on `QState S`,
-  with closure under composition, constant linear operators, and `involUnitary` operators that read
-  the oracle table at a fixed point or `Fin n` tuple of points per basis state.
-* `isIndPoly_mixedStateAtAux2` lifts `HasIndPolyStep` through `mixedStateAtAux2`, establishing exact
-  `IsIndPoly` degrees in `implG3StateRaw` for 6 of the 7 auxiliary tables:
+* `HasIndPolyStep` packages the indicator-polynomial degree bump of an oracle-dependent linear
+  operator on `QState S`, with closure under composition, constant operators, and `involUnitary`
+  lookups (including `patchOnSet` helpers for pinning `M` published-key values).
+* The first section builds the 6-table Game 3/4 replacement (`implSampleRunPoly_eq`,
+  `probImplG3_poly_eq`, `probImplG3_eq_poly_expect`, `implGame34KeysDistPoly_eq`,
+  `implGame34CtDistPoly_eq`, `implAeadIndCpaAdvPoly_game_eq`, and `probImplG3_bitVecPolyOracle_eq`).
+* The complete 7-table lift adds `H_pk` (via `isIndPoly_g3_hPk` and `isIndPoly_g2bBefore_hPk_P`) and
+  covers exact indicator-polynomial degrees for both `implG3StateRaw` and `implG2bStateBeforeRaw`:
   - `H_div`: `2 * A.qRO .H_div`,
   - `H_fb`: `2 * A.qRO .H_fb`,
   - `H_ss`: `2 * A.qRO .H_ss`,
+  - `H_pk`: `2 * A.qRO .H_pk + M`,
   - `H_KDF`: `2 * (A.qRO .H_KDF + qD)`,
   - `H_q`: `2 * (A.qRO .H_ss + qD)`,
   - `H_ct`: `2 * (A.qRO .H_ct + M * A.qRO .H_ss)`.
-  (`H_pk` remains uniform because `pkHashNoCollPub` guards the expectation; `H_FO` is already
-  compressed.)
-* `implSampleRunPoly_eq` proves exact `PMF Bool` equality when replacing all 6 tables
-  simultaneously by independent `KWiseUniform` distributions, yielding exact `0`-loss equalities
-  `probImplG3_poly_eq`, `probImplG3_eq_poly_expect`, `implGame34KeysDistPoly_eq`,
-  `implGame34CtDistPoly_eq`, `implAeadIndCpaAdvPoly_game_eq`, and the concrete
-  `bitVecPolyOraclePMF` corollary `probImplG3_bitVecPolyOracle_eq`.
-* `abs_pmf_tsum_sub_ite_mask_collWeight_le` and
-  `kopis{768,1024}_resampling_collWeight_error_bound` combine `abs_pmf_tsum_sub_ite_mask_le` with
-  `CollWeight`. These bounds concern shared-`A` key-and-message-averaged collision weight under
-  uniform `A` and unseeded `cbdSecretPMF`; they do not discharge fixed-key seeded spreadness
+  `H_FO` stays compressed as `D_FO` because `none`/`some` tagging requires online recording.
+* `implBind7TablesAllPoly_eq_of_isIndPoly` lifts all seven tables simultaneously across all six
+  reductions with zero statistical loss: `implOwCpaAdversaryAllPoly_eq`,
+  `implIntCtxtAdversaryAllPoly_eq`, `implGame3GenSecretDistAllPoly_eq`,
+  `implGame34KeysDistAllPoly_eq`, `implGame34CtDistAllPoly_eq`, and
+  `implAeadIndCpaAdvAllPoly_adv_eq`, plus `implSampleRunAllPoly_eq` and the concrete
+  `bitVecPolyOraclePMF` capstones `honest_implicit_hq_poly_ind_cca2_u12_prob_le` and
+  `honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le`. Each `bitVecPolyOraclePMF` instantiation
+  assumes `m ≤ d*` and an injective domain encoding into `GaloisField 2 d*`.
+
+## `Resampling`–`CollWeight` bridges
+
+* `abs_pmf_tsum_sub_ite_mask_collWeight_le` and `kopis{768,1024}_resampling_collWeight_error_bound`
+  combine `abs_pmf_tsum_sub_ite_mask_le` with `CollWeight`, and
+  `kopis{768,1024}_collWeight_markov_badKey_le` derive Markov bad-key bounds.
+* `kopis{768,1024}_implSampleRun_bitVecPolyOracle_collWeight_bridge` are conditional averaging
+  lemmas: they accept arbitrary `pubOf`, `ctOf`, `cStarOf`, `F`, and `p` and assume a pointwise
+  collision comparison `hcoll` rather than instantiating Kopis resampling unconditionally. All
+  `CollWeight` bounds concern shared-`A` key-and-message-averaged collision weight under uniform `A`
+  and unseeded `cbdSecretPMF`; they do not discharge fixed-key seeded spreadness
   (`AdmissibleKeySeededSpreadAssumptionA4`).
 
 All proofs use standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`).
@@ -1794,8 +1808,9 @@ private theorem hasIndPolyStep_multiXor_patch {α : Type*} [Fintype α] [Decidab
 
 omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
-/-- Generic degree-bump helper for `implG3StateRaw` in `hPk` (`2 * A.qRO .H_pk + M`). -/
-private theorem isIndPoly_g3_hPk (cfg : HonestQromConfig T M m)
+/-- Indicator-polynomial degree bound for `implG3StateRaw` in `hPk` (`2 * A.qRO .H_pk + M`), masked
+by `pkHashNoCollPub`. -/
+theorem isIndPoly_g3_hPk (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W)
     (pubKeys : Fin M → T.Pk) (ctStar : T.Ct) (cStar : T.AeadCt)
     (hDiv : LiveDivTbl T m) (hCt : T.Ct → BitVec m) (hSs : LiveSsTbl T m)
@@ -4197,11 +4212,13 @@ theorem kopis1024_collWeight_markov_badKey_le (msgDist : PMF (Poly2 xiphos1024Pa
     hτ0 hτtop (kopis1024_collWeight_error_bound msgDist)
 
 omit [Fintype T.FoRand] in
-/-- **Kopis-768 `Resampling`–`CollWeight` bridge into `implSampleRunAllPoly` (`≤ 2 ^ (-1435)`).**
-Wires `kopis768_resampling_collWeight_error_bound` directly to the 7-oracle `bitVecPolyOraclePMF`
-Game 3 simulation `implSampleRunAllPoly` (and hence `implSampleRun` via
-`implSampleRunAllPoly_eq`). Concerns shared-`A` key-and-message-averaged collision weight under
-uniform `A` and unseeded `cbdSecretPMF`, not `AdmissibleKeySeededSpreadAssumptionA4`. -/
+/-- **Kopis-768 conditional averaging bridge into `implSampleRunAllPoly` (`≤ 2 ^ (-1435)`).**
+Conditional averaging lemma, not an unconditional Kopis resampling instantiation: for arbitrary
+`pubOf`, `ctOf`, `cStarOf`, `[0, 1]`-valued `F`, and predicate `p`, it assumes the pointwise
+comparison `hcoll` against `implSampleRunAllPoly` (taking `p := False` makes `hcoll` vacuous and
+the failure-probability term `1`). Rewrites `implSampleRunAllPoly` to `implSampleRun` via
+`implSampleRunAllPoly_eq` and applies `kopis768_resampling_collWeight_error_bound` (shared-`A`
+unseeded-CBD collision weight, not `AdmissibleKeySeededSpreadAssumptionA4`). -/
 theorem kopis768_implSampleRun_bitVecPolyOracle_collWeight_bridge
     (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
     {dDiv dCt dSs dFb dPk dKdf dQ : ℕ}
@@ -4273,9 +4290,10 @@ theorem kopis768_implSampleRun_bitVecPolyOracle_collWeight_bridge
     (fun ks hks => by simpa only [heq ks] using hcoll ks hks)
 
 omit [Fintype T.FoRand] in
-/-- **Kopis-1024 `Resampling`–`CollWeight` bridge into `implSampleRunAllPoly` (`≤ 2 ^ (-1717)`).**
-Same statement shape as `kopis768_implSampleRun_bitVecPolyOracle_collWeight_bridge` for
-`xiphos1024Params`. -/
+/-- **Kopis-1024 conditional averaging bridge into `implSampleRunAllPoly` (`≤ 2 ^ (-1717)`).**
+`kopis768_implSampleRun_bitVecPolyOracle_collWeight_bridge` specialized to `xiphos1024Params`; same
+conditional `hcoll` hypothesis (setting `p := False` makes `hcoll` vacuous and the failure term
+`1`). -/
 theorem kopis1024_implSampleRun_bitVecPolyOracle_collWeight_bridge
     (cfg : HonestQromConfig T M m) (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
     {dDiv dCt dSs dFb dPk dKdf dQ : ℕ}

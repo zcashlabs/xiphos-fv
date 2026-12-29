@@ -14,9 +14,9 @@ public import Mathlib.Tactic.Ring
 
 Wave 11's `honest_implicit_hq{,_goodCoins}_qD1_hyps_sat` use `LinearMap.id` (`|LHS| = 0`),
 `admissiblePk := fun _ => True`, `εBadKey = 0`, `εDfr = 0`, and `m = 1` (`RHS ≥ 233`). This
-module constructs a genuine, non-degenerate, active `qD = 1` witness and proves
-`0 < |LHS| ≤ RHS < 1` simultaneously for both `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le`
-and `honest_implicit_hq_ind_cca2_u12_prob_le`.
+module constructs an active `qD = 1` witness proving `1 / 32 < |LHS| ≤ RHS < 1 / 4` for
+`honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le` and `1 / 32 < |LHS| ≤ RHS < 1 / 2` for
+`honest_implicit_hq_ind_cca2_u12_prob_le`.
 
 ## Concrete instance
 * `M = 2`, `m = 32`, `qD = 1`, `W = Unit`, with all seven random-oracle counts equal to `1`
@@ -36,12 +36,15 @@ and `honest_implicit_hq_ind_cca2_u12_prob_le`.
   (`1 / 32 < |LHS| ≤ RHS < 1 / 2`).
 
 ## Scope and honest caveats
-The distinguishing signal passes strictly through `O_Dec^{U12}` via the `dq.ctX = ct*` forgery
-channel (which Berik U-12 prices through `aeadIntCtxtAdvantage`): `aeadIndCpaAdvantage = 0` for
-every adversary on `pt0, pt1`, and replacing `activeQuery` with `pv.challenge`
-(`activeNoDecapAdv`) collapses `|LHS|` to `0`. The block unitaries remain `LinearMap.id`, while
-all seven oracle queries, `queryExtractOf`, and `outProjOf` are active. All cardinalities are
-proved symbolically via `card_bitVec` and `Finset.card_bij` with no brute-force enumeration.
+All seven random-oracle queries execute in block `0`, `queryExtractOf` returns `activeQuery pv`, and
+`outProjOf` checks for `.note 1#1`, but the oracle answers are inert to acceptance (never read by
+unitaries, query extraction, or the output projector). `blockUnitariesOf` remains `LinearMap.id`.
+The distinguishing signal passes strictly through `O_Dec^{U12}` via the `dq.ctX = ct*` tweak-forgery
+channel (priced by `aeadIntCtxtAdvantage ≤ 1 / 16`): replacing `activeQuery` with `pv.challenge`
+(`activeNoDecapAdv`) collapses `|LHS|` to `0`. The toy OTP+MAC AEAD is hiding on `pt0, pt1`
+(`aeadIndCpaAdvantage = 0` for every adversary choosing equal diversifiers) while malleable under
+tweak flips on other queries. All cardinalities are proved symbolically via `card_bitVec` and
+`Finset.card_bij` with no brute-force enumeration.
 -/
 
 namespace Xiphos.QROM
@@ -2280,7 +2283,7 @@ theorem active_ow_prob_le (b : Bool) :
     ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ _)
   exact (ENNReal.toReal_mono hfin hbound).trans_eq hval
 
-/-! ## Numerical upper bounds (`RHS < 1`) and main non-vacuity theorems -/
+/-! ## Numerical upper bounds (`RHS < 1 / 4`, `RHS < 1 / 2`) and main non-vacuity theorems -/
 
 private theorem active_sqrt_pow32 : Real.sqrt (2 ^ 32 : ℝ) = (2 ^ 16 : ℝ) := by
   rw [show (2 ^ 32 : ℝ) = (2 ^ 16 : ℝ) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
@@ -2344,12 +2347,14 @@ private theorem active_perBit_badFo_lt (b : Bool) :
   norm_num at hint hsqrt_ow hsqrt_sp hsqrt_dfr ⊢
   linarith
 
-/-- **Active `qD = 1` good-coins non-vacuity test.** Jointly exercises
+/-- **Active `qD = 1` good-coins non-vacuity test.** Exercises
 `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le` on `activeCfg`, `activeBridge`, and `activeAdv`
-with all seven oracles queried once, an active `Decap` query distinct from `pv.challenge`, strictly
-interior nonzero DFR (`2 ^ (-20)`), strictly interior bad-key probability (`2047 / 1048576 ≤ 1 / 512`),
-mutation sensitivity (`activeNoDecapAdv` gives `|LHS| = 0`), zero AEAD IND-CPA advantage, and
-`1 / 32 < |LHS| ≤ RHS < 1` (with `active_perBit_goodCoins_lt` establishing `RHS < 1 / 4`). -/
+to prove `1 / 32 < |LHS| ≤ RHS < 1 / 4`, with all seven `qRO i = 1`,
+`activeQuery pv ≠ pv.challenge`, strictly interior `εDfr = 1 / 2 ^ 20` and
+`badPublishedKeyProb = 2047 / 1048576 ≤ 1 / 512`, mutation control `|LHS_noDecap| = 0`, and
+`aeadIndCpaAdvantage = 0`. Scope caveat (see module header): RO answers are inert to acceptance,
+`blockUnitariesOf = LinearMap.id`, and signal flows through the U-12 `dq.ctX = ct*` tweak-forgery
+channel priced by `aeadIntCtxtAdvantage ≤ 1 / 16`. -/
 theorem honest_implicit_hq_goodCoins_active_qD1_test :
     (∀ i : XiphosOracleId, activeAdv.qRO i = 1) ∧
     (∀ pv : PublicView activeTypes 2, activeQuery pv ≠ pv.challenge) ∧
@@ -2378,7 +2383,7 @@ theorem honest_implicit_hq_goodCoins_active_qD1_test :
     implicitHqGoodCoinsPerBitBound activeCfg activeBridge activeAdv true
       (1 / 2 ^ 32) (1 / 2 ^ 32) (1 / 512) (1 / 2 ^ 20) (1 / 2 ^ 16) +
     (aeadIndCpaAdvantage ⟨activeCfg.alg.aeadEncrypt⟩
-      (implAeadIndCpaAdv activeCfg activeBridge.encodePk activeBridge.encodeCt activeAdv)).toReal < 1 := by
+      (implAeadIndCpaAdv activeCfg activeBridge.encodePk activeBridge.encodeCt activeAdv)).toReal < 1 / 4 := by
   have hbadKey : badPublishedKeyProb activeCfg activeAdmissiblePk ≤ (1 : ℝ) / 512 := by
     rw [active_badPublishedKeyProb_eq]; norm_num
   have hcap := honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le activeCfg activeBridge activeAdv
@@ -2388,7 +2393,7 @@ theorem honest_implicit_hq_goodCoins_active_qD1_test :
       implicitHqGoodCoinsPerBitBound activeCfg activeBridge activeAdv true
         (1 / 2 ^ 32) (1 / 2 ^ 32) (1 / 512) (1 / 2 ^ 20) (1 / 2 ^ 16) +
       (aeadIndCpaAdvantage ⟨activeCfg.alg.aeadEncrypt⟩
-        (implAeadIndCpaAdv activeCfg activeBridge.encodePk activeBridge.encodeCt activeAdv)).toReal < 1 := by
+        (implAeadIndCpaAdv activeCfg activeBridge.encodePk activeBridge.encodeCt activeAdv)).toReal < 1 / 4 := by
     rw [active_aeadIndCpaAdvantage_eq_zero]
     linarith [active_perBit_goodCoins_lt false, active_perBit_goodCoins_lt true]
   exact ⟨activeAdv_qRO_eq_one, activeQuery_ne_challenge, activeAdmissiblePk_nontrivial,
@@ -2397,10 +2402,10 @@ theorem honest_implicit_hq_goodCoins_active_qD1_test :
     by norm_num, by norm_num, active_aeadIndCpaAdvantage_eq_zero,
     activeNoDecapAdv_lhs_eq_zero, active_lhs_gt_one_div_32, hcap, hlt⟩
 
-/-- **Active `qD = 1` `√(2 * εDfr)` non-vacuity test.** Jointly exercises
-`honest_implicit_hq_ind_cca2_u12_prob_le` on the same `activeCfg`, `activeBridge`, and `activeAdv`,
-establishing `1 / 32 < |LHS| ≤ RHS < 1` (with `active_perBit_badFo_lt` establishing `RHS < 1 / 2`)
-along with the same explicit non-vacuity conjuncts. -/
+/-- **Active `qD = 1` `√(2 * εDfr)` non-vacuity test.** Exercises
+`honest_implicit_hq_ind_cca2_u12_prob_le` on the same `activeCfg`, `activeBridge`, and `activeAdv`
+to prove `1 / 32 < |LHS| ≤ RHS < 1 / 2`, with the same conjuncts and scope caveats as
+`honest_implicit_hq_goodCoins_active_qD1_test`. -/
 theorem honest_implicit_hq_active_qD1_test :
     (∀ i : XiphosOracleId, activeAdv.qRO i = 1) ∧
     (∀ pv : PublicView activeTypes 2, activeQuery pv ≠ pv.challenge) ∧
@@ -2429,7 +2434,7 @@ theorem honest_implicit_hq_active_qD1_test :
     implicitHqPerBitBound activeCfg activeBridge activeAdv true
       (1 / 2 ^ 32) (1 / 2 ^ 32) (1 / 512) (1 / 2 ^ 20) (1 / 2 ^ 16) +
     (aeadIndCpaAdvantage ⟨activeCfg.alg.aeadEncrypt⟩
-      (implAeadIndCpaAdv activeCfg activeBridge.encodePk activeBridge.encodeCt activeAdv)).toReal < 1 := by
+      (implAeadIndCpaAdv activeCfg activeBridge.encodePk activeBridge.encodeCt activeAdv)).toReal < 1 / 2 := by
   have hbadKey : badPublishedKeyProb activeCfg activeAdmissiblePk ≤ (1 : ℝ) / 512 := by
     rw [active_badPublishedKeyProb_eq]; norm_num
   have hcap := honest_implicit_hq_ind_cca2_u12_prob_le activeCfg activeBridge activeAdv
@@ -2439,7 +2444,7 @@ theorem honest_implicit_hq_active_qD1_test :
       implicitHqPerBitBound activeCfg activeBridge activeAdv true
         (1 / 2 ^ 32) (1 / 2 ^ 32) (1 / 512) (1 / 2 ^ 20) (1 / 2 ^ 16) +
       (aeadIndCpaAdvantage ⟨activeCfg.alg.aeadEncrypt⟩
-        (implAeadIndCpaAdv activeCfg activeBridge.encodePk activeBridge.encodeCt activeAdv)).toReal < 1 := by
+        (implAeadIndCpaAdv activeCfg activeBridge.encodePk activeBridge.encodeCt activeAdv)).toReal < 1 / 2 := by
     rw [active_aeadIndCpaAdvantage_eq_zero]
     linarith [active_perBit_badFo_lt false, active_perBit_badFo_lt true]
   exact ⟨activeAdv_qRO_eq_one, activeQuery_ne_challenge, activeAdmissiblePk_nontrivial,
