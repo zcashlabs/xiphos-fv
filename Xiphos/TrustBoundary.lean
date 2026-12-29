@@ -127,7 +127,6 @@ assert_axioms Xiphos.Kopis.kopis_xiphosDecap_xiphosEncap_eq
 assert_axioms Xiphos.Kopis.kopis768_xiphosDecap_xiphosEncap_eq
 assert_axioms Xiphos.Kopis.kopis1024_xiphosDecap_xiphosEncap_eq
 assert_axioms Xiphos.Kopis.kopis_xiphosDecap_xiphosEncap_zero_secrets
-assert_axioms Xiphos.Kopis.kopis768_xiphosDecap_xiphosEncap_zero_secrets
 assert_axioms Xiphos.QROM.Capstones.xiphos768_qrom_bridge_eq
 assert_axioms Xiphos.QROM.Capstones.xiphos1024_qrom_bridge_eq
 assert_axioms Xiphos.QROM.Capstones.kopis768_qrom_spread_bridge
@@ -223,7 +222,7 @@ assert_computable Xiphos.Fixtures.RustVectors.nzSecS
 assert_computable Xiphos.Fixtures.RustVectors.nzSecSPrime
 assert_computable Xiphos.Fixtures.RustVectors.nzBridgeOracles
 
--- Machine-Checked Inhabitance & Counterexample-Defeating Regression Witnesses
+-- Machine-Checked Inhabitance, Structural Smoke-Test & Regression Witnesses
 -- (Xiphos/Meta/InhabitanceTests.lean)
 assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_unified_rom_ind_cca2_u12_inst
 assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_unified_rom_capstone_inst
@@ -234,6 +233,7 @@ assert_axioms Xiphos.Meta.InhabitanceTests.c1_live_hop12_inst
 assert_axioms Xiphos.Meta.InhabitanceTests.c1_honest_live_qrom_inst
 assert_axioms Xiphos.Meta.InhabitanceTests.c2_q_kdf_eq_zero
 assert_axioms Xiphos.Meta.InhabitanceTests.c2_simCandSsSet_card_le
+assert_axioms Xiphos.Meta.InhabitanceTests.c2_game25_vs_game275_gap_true
 assert_axioms Xiphos.Meta.InhabitanceTests.c2_live_game25_to_game275_inst
 assert_axioms Xiphos.Meta.InhabitanceTests.c2_live_game275_to_game3_inst
 assert_axioms Xiphos.Meta.InhabitanceTests.c2_probHonestGame3_eq_game3Gen_inst
@@ -245,6 +245,7 @@ assert_axioms Xiphos.Meta.InhabitanceTests.polyMulCT_nonzero_check
 assert_axioms Xiphos.Meta.InhabitanceTests.compressToR10CT_nonzero_check
 assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_stage1GameLeak_wired_eq
 assert_axioms Xiphos.Meta.InhabitanceTests.romWeak_leakage_augmented_rom_inst
+assert_axioms Xiphos.Meta.InhabitanceTests.canonicalWeakFfp_recorded_hybrid_q1_inst
 
 -- ============================================================================
 -- Tier 1 — Headline Security Theorems
@@ -259,6 +260,8 @@ assert_axioms Xiphos.Security.xiphos768_unified_rom_capstone
 assert_axioms Xiphos.Security.xiphos1024_unified_rom_capstone
 assert_axioms Xiphos.Capstones.xiphos768_unified_rom_capstone
 assert_axioms Xiphos.Capstones.xiphos1024_unified_rom_capstone
+assert_axioms Xiphos.Capstones.xiphos768_unified_rom_capstone_of_dfr
+assert_axioms Xiphos.Capstones.xiphos1024_unified_rom_capstone_of_dfr
 assert_axioms Xiphos.Capstones.xiphos768_u12_zero_s_leakage_capstone
 assert_axioms Xiphos.Capstones.xiphos1024_u12_zero_s_leakage_capstone
 assert_axioms Xiphos.Capstones.xiphos768_finite_security
@@ -267,6 +270,9 @@ assert_axioms Xiphos.Capstones.xiphos1024_finite_security
 -- Adaptive Classical-ROM Unlinkability
 assert_axioms Xiphos.Security.adaptive_unlinkability_prob_le
 assert_axioms Xiphos.Security.adaptive_unlinkability_matrix_mlwr_prob_le
+assert_axioms Xiphos.Security.adaptive_seeded_unlinkability_prob_le
+assert_axioms Xiphos.Security.unlink_seeded_true_decouple_prob_le
+assert_axioms Xiphos.Security.const_genMat_hides_seed_from_matrix_view
 assert_axioms Xiphos.Capstones.xiphos768_unlinkability_capstone
 assert_axioms Xiphos.Capstones.xiphos1024_unlinkability_capstone
 
@@ -285,6 +291,8 @@ assert_axioms Xiphos.QROM.Capstones.xiphos1024_qrom_finite_security
 -- Joint-H_div Interactive QROM Unlinkability
 assert_axioms Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le
 assert_axioms Xiphos.QROM.xiphos_interactive_qrom_unlinkability_raw_prob_le
+assert_axioms Xiphos.QROM.xiphos_interactive_qrom_seeded_unlinkability_prob_le
+assert_axioms Xiphos.QROM.xiphos_interactive_qrom_seeded_unlinkability_raw_prob_le
 assert_axioms Xiphos.QROM.Capstones.xiphos768_qrom_unlinkability_capstone
 assert_axioms Xiphos.QROM.Capstones.xiphos1024_qrom_unlinkability_capstone
 
@@ -298,6 +306,9 @@ assert_axioms Xiphos.Leakage.branching_closure_distinguishes_behind_botStage1
 assert_axioms Xiphos.Kopis.kopis_pke_decrypt_fail_prob_le_of_independence
 assert_axioms Xiphos.Kopis.kopis768_pke_decrypt_fail_prob_le_of_independence
 assert_axioms Xiphos.Kopis.kopis1024_pke_decrypt_fail_prob_le_of_independence
+assert_axioms Xiphos.Kopis.kopis_pke_union_bound_over_keys_fixed_msg
+assert_axioms Xiphos.Kopis.kopis768_pke_multi_key_fixed_msg_union_bound
+assert_axioms Xiphos.Kopis.kopis1024_pke_multi_key_fixed_msg_union_bound
 assert_axioms Xiphos.Kopis.kopis768_cbd_dfr_error_bound
 assert_axioms Xiphos.Kopis.kopis1024_cbd_dfr_error_bound
 assert_axioms Xiphos.Kopis.kopis768_chernoff_dfr_rom_bridge_error_bound
@@ -307,10 +318,13 @@ assert_axioms Xiphos.Kopis.kopis1024_chernoff_dfr_qrom_cliff_error_bound
 
 -- Single-file Audit Entrypoint Aliases (Xiphos/TrustedDefs.lean)
 assert_axioms Xiphos.TrustedDefs.xiphos_unified_rom_ind_cca2_u12_prob_le
+assert_axioms Xiphos.TrustedDefs.xiphos768_unified_rom_capstone_of_dfr
+assert_axioms Xiphos.TrustedDefs.xiphos1024_unified_rom_capstone_of_dfr
 assert_axioms Xiphos.TrustedDefs.xiphos768_unified_rom_capstone
 assert_axioms Xiphos.TrustedDefs.xiphos1024_unified_rom_capstone
 assert_axioms Xiphos.TrustedDefs.xiphos768_unlinkability_capstone
 assert_axioms Xiphos.TrustedDefs.xiphos1024_unlinkability_capstone
+assert_axioms Xiphos.TrustedDefs.adaptive_seeded_unlinkability_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_live_qrom_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.xiphos768_live_qrom_ind_cca2_u12_capstone
 assert_axioms Xiphos.TrustedDefs.xiphos1024_live_qrom_ind_cca2_u12_capstone
@@ -318,9 +332,17 @@ assert_axioms Xiphos.TrustedDefs.xiphos768_qrom_finite_security
 assert_axioms Xiphos.TrustedDefs.xiphos1024_qrom_finite_security
 assert_axioms Xiphos.TrustedDefs.xiphos768_hhm22_escapes_hhk17_cliff_capstone
 assert_axioms Xiphos.TrustedDefs.xiphos_interactive_qrom_unlinkability_prob_le
+assert_axioms Xiphos.TrustedDefs.xiphos_interactive_qrom_seeded_unlinkability_prob_le
 assert_axioms Xiphos.TrustedDefs.leakage_augmented_rom_ind_cca2_prob_le
 assert_axioms Xiphos.TrustedDefs.leakage_augmented_qrom_ind_cca2_prob_le
 assert_axioms Xiphos.TrustedDefs.canonical_mFfpNg_kopis_no_cliff
+assert_axioms Xiphos.TrustedDefs.not_fixedKeySeededSpreadAssumptionA4_of_pos
+assert_axioms Xiphos.TrustedDefs.legacy_liveHop12_kdf_mismatch_unsat
+assert_axioms Xiphos.TrustedDefs.legacy_liveHop12_coll_drop_unsat
+assert_axioms Xiphos.TrustedDefs.colliding_pke_simCandSsSet_ge_two
+assert_axioms Xiphos.TrustedDefs.const_genMat_hides_seed_from_matrix_view
+assert_axioms Xiphos.TrustedDefs.isCT_pure_accepts_secret_branch
+assert_axioms Xiphos.TrustedDefs.vacuous_empty_contracts_leak_nil
 
 -- ============================================================================
 -- Tier 2 — Supporting Lemmas & Computable Reductions
@@ -377,6 +399,9 @@ assert_computable Xiphos.Security.game12CcaReduction +choice
 
 -- Multi-Sample MLWR, Games 2 -> 3 -> 4 & Unlinkability (MLWR.lean, Game234.lean, Unlinkability.lean)
 assert_axioms Xiphos.Security.mlwr_oneshot_replace_keys_prob_le
+assert_axioms Xiphos.Security.mlwrAdvantage_ofSeeded_le
+assert_axioms Xiphos.Security.decapU12Game0Comp_runTables_eq_decapU12With
+assert_axioms Xiphos.Security.decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap
 assert_axioms Xiphos.Security.mKey_listOwCpa_prob_le
 assert_axioms Xiphos.Security.mKey_owCpa_prob_le
 assert_axioms Xiphos.Security.game23_hop_prob_le
@@ -457,6 +482,13 @@ assert_axioms Xiphos.Kopis.cbd8_max_prob_eq
 assert_axioms Xiphos.Kopis.cbd6_max_prob_eq
 assert_axioms Xiphos.Kopis.kopis_isGammaSpread_of_mlwr_bound
 assert_axioms Xiphos.Kopis.IsSeededPkeGammaSpread.gamma_le_256
+assert_axioms Xiphos.Kopis.pkeEncryptFromNonce_zero_pk_const
+assert_axioms Xiphos.Kopis.not_isSeededPkeGammaSpread_pkeEncryptFromNonce_of_pos
+assert_axioms Xiphos.Kopis.not_fixedKeySeededSpreadAssumptionA4_of_pos
+assert_axioms Xiphos.Kopis.not_admissible_zero_pk_of_admissibleKeySeededSpreadA4
+assert_axioms Xiphos.Kopis.kopis_admissible_seeded_spread_to_byte_hSpread
+assert_axioms Xiphos.Kopis.kopisIdealHkgKeyDist_eq_indep
+assert_axioms Xiphos.Kopis.kopis_idealHkg_to_modelKeyDist_le
 assert_axioms Xiphos.Kopis.compressToRTCoeff_sub_encodeMsgCoeff
 assert_axioms Xiphos.Kopis.compressToRT_sub_encodeMsgPoly
 assert_axioms Xiphos.Kopis.kopis_maskMsg_bijective
@@ -612,18 +644,15 @@ assert_axioms Xiphos.QROM.mFfpNgStopProbAt_prod_le
 assert_axioms Xiphos.QROM.mFfpNgGameIndProb_prod_le
 assert_axioms Xiphos.QROM.sum_ffp_le_ng_add_δInd
 assert_axioms Xiphos.QROM.recorded_hybrid_le_mFfpNg_δInd
+assert_axioms Xiphos.QROM.canonical_mFfpNg_no_cliff_of_mul_lt
 assert_axioms Xiphos.QROM.foEncRel_fiber_card_le
-assert_axioms Xiphos.QROM.closure_fo_hss_omits_pkh_binding
 assert_axioms Xiphos.QROM.pmfDist_toReal_eq_abs
 assert_axioms Xiphos.QROM.unlinkGuessGame_toReal_le
 assert_axioms Xiphos.QROM.Capstones.gamma_le_m_of_nonempty
 assert_axioms Xiphos.QROM.Capstones.gamma_le_256_of_isGammaSpread
 assert_computable Xiphos.QROM.legacyFixedKeyFfpOutputProj +choice
-assert_computable Xiphos.QROM.matchDbKey? +choice
 assert_computable Xiphos.QROM.findDbCandidate? +choice
 assert_computable Xiphos.QROM.simDecapU12FromDB +choice
-assert_computable Xiphos.QROM.findDivIndex? +choice
-assert_computable Xiphos.QROM.closureFoSimReduction +choice
 
 -- Kopis Discrete Chernoff/MGF CBD DFR Supporting Lemmas (Xiphos/Kopis/DFR.lean)
 assert_axioms Xiphos.Kopis.markov_prob_le
@@ -702,8 +731,6 @@ assert_computable Xiphos.QROM.decapQueryEquiv +choice
 assert_computable Xiphos.QROM.XiphosOracleCodec.toTables +choice
 assert_computable Xiphos.QROM.InteractiveXiphosQAdv.qRO +choice
 assert_computable Xiphos.QROM.InteractiveXiphosQAdv.toInteractiveQAlg +choice
-assert_computable Xiphos.QROM.InteractiveXiphosEnv.viewOf +choice
-assert_computable Xiphos.QROM.InteractiveXiphosEnv.realDecapOracle +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkQAdv.toInteractiveQAlg +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkEnv.oracle1 +choice
 assert_computable Xiphos.QROM.InteractiveUnlinkEnv.oracle01 +choice
@@ -753,6 +780,7 @@ assert_axioms Xiphos.QROM.ffp_corr_le_ng_add_ind
 assert_axioms Xiphos.QROM.sum_ffp_le_dist_adv_add_ind
 assert_axioms Xiphos.QROM.sum_ffp_le_ng_add_ind
 assert_axioms Xiphos.QROM.recorded_hybrid_le_mFfpNg_add_ind
+assert_axioms Xiphos.QROM.recorded_hybrid_le_mFfpNg_indBound
 assert_axioms Xiphos.QROM.dbRel_hit_interleaved_prob_le
 assert_axioms Xiphos.QROM.dbRel_hit_interleaved_min_prob_le
 assert_axioms Xiphos.QROM.dbRel_hit_interleaved_density_prob_le
@@ -790,12 +818,20 @@ assert_axioms Xiphos.QROM.diff_epk_guard_sampled_prob_le
 assert_axioms Xiphos.QROM.challenge_guard_prob_le
 assert_axioms Xiphos.QROM.live_hop1_extract_hybrid_prob_le
 assert_axioms Xiphos.QROM.live_hop12_zero_residual_prob_le
+assert_axioms Xiphos.QROM.honest_game2_to_noColl_prob_le
+assert_axioms Xiphos.QROM.diff_epk_guard_real_kdf_sampled_prob_le
+assert_axioms Xiphos.QROM.same_epk_guard_sampled_masked_prob_le
+assert_axioms Xiphos.QROM.live_game225_to_game25_ow_le
+assert_axioms Xiphos.QROM.liveOwStepBound_le_owCpa_sqrt
 assert_axioms Xiphos.QROM.live_game25_to_game275_prob_le
 assert_axioms Xiphos.QROM.live_game275_to_game3_prob_le
 assert_axioms Xiphos.QROM.live_hop3_genSecret_prob_le
 assert_axioms Xiphos.QROM.live_hop34_mlwr_prob_le
 assert_axioms Xiphos.QROM.live_game4_aead_indCpa_prob_eq
 assert_axioms Xiphos.QROM.ffp_and_ow_secret_free_check
+assert_axioms Xiphos.QROM.legacy_liveHop12_kdf_mismatch_unsat
+assert_axioms Xiphos.QROM.legacy_liveHop12_coll_drop_unsat
+assert_axioms Xiphos.QROM.colliding_pke_simCandSsSet_ge_two
 
 -- Stage-1 Constant-Time Leakage Supporting Lemmas & Adapters (Xiphos/Leakage/*.lean)
 assert_computable Xiphos.Leakage.symDecryptSelectMasked
@@ -810,6 +846,11 @@ assert_computable Xiphos.Leakage.stage1U12BranchingCT
 assert_axioms Xiphos.Leakage.IsCT.bind
 assert_axioms Xiphos.Leakage.IsCT.fixedLoop
 assert_axioms Xiphos.Leakage.not_isCT_of_branch_diff
+assert_axioms Xiphos.Leakage.isCT_pure_accepts_secret_branch
+assert_axioms Xiphos.Leakage.vacuous_empty_contracts_leak_nil
+assert_axioms Xiphos.Leakage.publicStage1Trace_length_ge_14
+assert_axioms Xiphos.Leakage.publicStage1Trace_noBranch
+assert_computable Xiphos.Leakage.AeadCTBundle.ofPoly1305Bytes
 assert_axioms Xiphos.Leakage.sym_decrypt_select_isCT
 assert_axioms Xiphos.Leakage.sym_decrypt_select_masked_isCT
 assert_axioms Xiphos.Leakage.sym_decrypt_select_val_eq_branching

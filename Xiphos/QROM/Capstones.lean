@@ -136,11 +136,14 @@ theorem kopis1024_qrom_spread_bridge
 
 /-- Exact two-bit statistical overhead of `LiveCapstone.honest_live_qrom_ind_cca2_u12_prob_le`
 at `m = 256`-bit oracle widths under `∀ i, qRO i ≤ qH`, including the tight HHM22
-`2 * (qD + 1) * δInd` independent-key failure term, `unpubDivError`, published key-hash and
-`H_ct` collision terms, and simulator classical `H_KDF` routing (`matchCap`). -/
+`2 * (qD + 1) * δInd` independent-key failure term, `unpubDivError`, symmetric Game 1 / Game 2
+published key-hash and Game `2 → 2.25` collision terms (`6 * M*(M-1)/2^256`), and simulator /
+real-`hKdf` `H_KDF` routing (`32 * qH / 2^128 + 2 * qD * matchCap / 2^256`).
+Does **not** bound `honestCtCollProb`, `liveOwStepBound`, AEAD, `mFfpNgBitGuessAdv`, `samplerDistAdvantage`,
+or MLWR terms (all of which remain in `compBit`). -/
 noncomputable def liveQromStatOverhead (M qH qD matchCap γ : ℕ) (δInd : ℝ) : ℝ :=
-  28 * (qH : ℝ) / (2 ^ 128 : ℝ) +
-    4 * ((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ 256 : ℝ) +
+  32 * (qH : ℝ) / (2 ^ 128 : ℝ) +
+    6 * ((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ 256 : ℝ) +
     4 * (qD : ℝ) * (M : ℝ) / (2 ^ 256 : ℝ) +
     2 * (qD : ℝ) * (matchCap : ℝ) / (2 ^ 256 : ℝ) +
     2 * (qD : ℝ) * ((2 : ℝ) ^ γ)⁻¹ +
@@ -180,8 +183,8 @@ theorem liveQromPerBitBound_256_le {T : XiphosTypes} {M qD qH γ matchCap : ℕ}
     (δInd ctCollTerm owTerm εGenSecret εMlwrKeys εMlwrCt : ℝ) :
     liveQromPerBitBound (γ := γ) cfg qRO pt intAdv εFresh ffpGm ffpAdv δInd
         ctCollTerm owTerm matchCap εGenSecret εMlwrKeys εMlwrCt ≤
-      (14 * (qH : ℝ) / (2 ^ 128 : ℝ) +
-        2 * ((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ 256 : ℝ) +
+      (16 * (qH : ℝ) / (2 ^ 128 : ℝ) +
+        3 * ((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ 256 : ℝ) +
         2 * (qD : ℝ) * (M : ℝ) / (2 ^ 256 : ℝ) +
         (qD : ℝ) * (matchCap : ℝ) / (2 ^ 256 : ℝ) +
         (qD : ℝ) * ((2 : ℝ) ^ γ)⁻¹ +
@@ -226,6 +229,7 @@ variable {T : XiphosTypes} {qD qH γ matchCap : ℕ}
   (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
     (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
   (A : InteractiveXiphosQAdv T (10 ^ 6) 256 qD W) (msgEnum : List T.Msg)
+  (hMsgComplete : ∀ msg : T.Msg, msg ∈ msgEnum)
   (hqOwPos : 0 < A.qRO .H_FO + A.qRO .H_ss)
   (hqRO : ∀ i, A.qRO i ≤ qH)
   (hMatchCap : ∀ (smp : HonestSample T 256) (hCt : T.Ct → BitVec 256) (hPk : T.Pk → BitVec 256)
@@ -235,12 +239,9 @@ variable {T : XiphosTypes} {qD qH γ matchCap : ℕ}
   (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
     (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
     (γ := γ) cfg A msgEnum b)
-  (hOwStep : ∀ b : Bool,
-    |probHonestGame225 cfg A msgEnum b - probHonestGame25 cfg A msgEnum b| ≤
-      liveOwStepBound cfg br A msgEnum b)
   (δInd : ℝ) (hδInd : ∀ b : Bool, (W12 b).δInd ≤ δInd)
 
-include hqOwPos hqRO hMatchCap hOwStep hδInd in
+include hMsgComplete hqOwPos hqRO hMatchCap hδInd in
 private theorem live_qrom_ind_cca2_u12_256_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
@@ -267,7 +268,8 @@ private theorem live_qrom_ind_cca2_u12_256_le :
   let _ : Fintype T.FoRand := T.fintypeFoRand; let _ : Nonempty T.FoRand := T.nonemptyFoRand
   let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
   let _ : Fintype T.Msg := T.fintypeMsg; let _ : Nonempty T.Msg := T.nonemptyMsg
-  have hmain := honest_live_qrom_ind_cca2_u12_prob_le cfg br A msgEnum hqOwPos matchCap hMatchCap W12 hOwStep
+  have hmain := honest_live_qrom_ind_cca2_u12_prob_le cfg br A msgEnum hMsgComplete hqOwPos
+    matchCap hMatchCap W12
   have h0 := liveQromPerBitBound_256_le (γ := γ) (matchCap := matchCap) cfg A.qRO hqRO
     (cfg.challengePt false) (W12 false).intCtxtAdv (W12 false).εFresh (W12 false).ffpGame (W12 false).ffpAdv
     (W12 false).δInd (honestCtCollProb cfg A msgEnum false) (liveOwStepBound cfg br A msgEnum false)
@@ -290,10 +292,12 @@ private theorem live_qrom_ind_cca2_u12_256_le :
   unfold liveQromStatOverhead
   nlinarith [show (0 : ℝ) ≤ (qD : ℝ) + 1 by positivity]
 
-include hqOwPos hqRO hMatchCap hOwStep hδInd in
-/-- **Xiphos-768 Live QROM IND-CCA2 + Berik U-12 Capstone (`M = 10 ^ 6`, `m = 256`).**
-Directly specializes `LiveCapstone.honest_live_qrom_ind_cca2_u12_prob_le`; instantiate `cfg` and
-`br` on concrete Kopis-768 configs when available. -/
+include hMsgComplete hqOwPos hqRO hMatchCap hδInd in
+/-- **Xiphos-768 Live QROM IND-CCA2 + Berik U-12 Capstone (`M = 10 ^ 6`, `m = 256`, CONDITIONAL).**
+Generic in `cfg`, `br`, and `δInd` (same underlying theorem `live_qrom_ind_cca2_u12_256_le` as
+`xiphos1024_live_qrom_ind_cca2_u12_capstone`, paired with `xiphos768_samples_eq`). Conditional on
+`W12`, `hMatchCap`, and `hMsgComplete`; `honestCtCollProb` and `liveOwStepBound` remain in `compBit`
+(not bounded by `liveQromStatOverhead`). -/
 theorem xiphos768_live_qrom_ind_cca2_u12_capstone :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
@@ -318,12 +322,14 @@ theorem xiphos768_live_qrom_ind_cca2_u12_capstone :
           (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
             (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt A msgEnum)).toReal :=
   ⟨xiphos768_samples_eq,
-    live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hqOwPos hqRO hMatchCap W12 hOwStep δInd hδInd⟩
+    live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hMsgComplete hqOwPos hqRO hMatchCap W12 δInd hδInd⟩
 
-include hqOwPos hqRO hMatchCap hOwStep hδInd in
-/-- **Xiphos-1024 Live QROM IND-CCA2 + Berik U-12 Capstone (`M = 10 ^ 6`, `m = 256`).**
-Directly specializes `LiveCapstone.honest_live_qrom_ind_cca2_u12_prob_le`; instantiate `cfg` and
-`br` on concrete Kopis-1024 configs when available. -/
+include hMsgComplete hqOwPos hqRO hMatchCap hδInd in
+/-- **Xiphos-1024 Live QROM IND-CCA2 + Berik U-12 Capstone (`M = 10 ^ 6`, `m = 256`, CONDITIONAL).**
+Generic in `cfg`, `br`, and `δInd` (same underlying theorem `live_qrom_ind_cca2_u12_256_le` as
+`xiphos768_live_qrom_ind_cca2_u12_capstone`, paired with `xiphos1024_samples_eq`). Conditional on
+`W12`, `hMatchCap`, and `hMsgComplete`; `honestCtCollProb` and `liveOwStepBound` remain in `compBit`
+(not bounded by `liveQromStatOverhead`). -/
 theorem xiphos1024_live_qrom_ind_cca2_u12_capstone :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
@@ -348,7 +354,7 @@ theorem xiphos1024_live_qrom_ind_cca2_u12_capstone :
           (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
             (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt A msgEnum)).toReal :=
   ⟨xiphos1024_samples_eq,
-    live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hqOwPos hqRO hMatchCap W12 hOwStep δInd hδInd⟩
+    live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hMsgComplete hqOwPos hqRO hMatchCap W12 δInd hδInd⟩
 
 end LiveCapstones
 
@@ -410,8 +416,8 @@ private theorem gammaSpreadError_even_split (qD qG k : ℕ) :
 
 /-- Checker for `liveQromStatOverhead (10 ^ 6) qH qD 1 (2 * k) ((2 ^ d)⁻¹) ≤ (2 ^ b)⁻¹`. -/
 private theorem liveQromStatOverhead_even_le (qH qD k d b : ℕ)
-    (h : 28 * (qH : ℝ) / (2 ^ 128 : ℝ) +
-      4 * (((10 ^ 6 : ℕ) : ℝ) * (((10 ^ 6 : ℕ) : ℝ) - 1)) / (2 ^ 256 : ℝ) +
+    (h : 32 * (qH : ℝ) / (2 ^ 128 : ℝ) +
+      6 * (((10 ^ 6 : ℕ) : ℝ) * (((10 ^ 6 : ℕ) : ℝ) - 1)) / (2 ^ 256 : ℝ) +
       4 * (qD : ℝ) * ((10 ^ 6 : ℕ) : ℝ) / (2 ^ 256 : ℝ) +
       2 * (qD : ℝ) * (1 : ℝ) / (2 ^ 256 : ℝ) +
       2 * (qD : ℝ) * (((2 : ℝ) ^ k)⁻¹ * ((2 : ℝ) ^ k)⁻¹) +
@@ -423,9 +429,12 @@ private theorem liveQromStatOverhead_even_le (qH qD k d b : ℕ)
   rw [gammaSpreadError_even_split, Nat.two_mul k, pow_add, mul_inv]
   simpa using h
 
-/-- **Headline Comparative Capstone: live HHM22 + DFMS22 escapes the naive HHK17 QROM DFR cliff
-for Xiphos-768 at `(qH = 2 ^ 64, qD = 2 ^ 40)`** using honest birthday-safe `γ ∈ {224, 240, 254, 255}`
-and the swapped-expectation `2 * (qD + 1) * δInd` term (`δInd = 2 ^ (-136)`). -/
+/-- **Headline Comparative Arithmetic Check (external parameters):**
+Evaluates `liveQromStatOverhead` vs the naive HHK17 formula `8 * qH ^ 2 * δ` at `(2 ^ 64, 2 ^ 40)`
+plugging in *external assumed parameters* `matchCap = 1`, `γ ∈ {224, 240, 254, 255}`, and
+`δInd = 2 ^ (-136)` (**not** proved for Kopis-768 in Lean; `Kopis/DFR.lean` derives only conditional
+single-key `2 ^ (-131)`). Excludes `compBit` (`honestCtCollProb`, `liveOwStepBound`, AEAD,
+`mFfpNgBitGuessAdv`, `samplerDistAdvantage`, MLWR, and `H_kg`). -/
 theorem xiphos768_hhm22_escapes_hhk17_cliff_capstone :
     (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹ = (2 ^ 5 : ℝ)⁻¹) ∧
     (2 * (((2 ^ 64 : ℕ) : ℝ) + 1) * (2 ^ 136 : ℝ)⁻¹ < (2 ^ 70 : ℝ)⁻¹) ∧
@@ -448,8 +457,14 @@ theorem xiphos768_hhm22_escapes_hhk17_cliff_capstone :
     by rw [hhhk]; exact hs240.trans_lt (by norm_num),
     by rw [hhhk]; exact hs255.trans_lt (by norm_num)⟩
 
-/-- **Xiphos-768 live QROM finite-security evaluations** (`M = 10 ^ 6`, `matchCap = 1`,
-`δInd = 2 ^ (-136)`, honest `γ ∈ {224, 240, 254, 255}`) at `(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`. -/
+/-- **Xiphos-768 live QROM statistical-overhead arithmetic checks (external parameter plugs):**
+Evaluates `liveQromStatOverhead` on *assumed* `M = 10 ^ 6`, `matchCap = 1`, `δInd = 2 ^ (-136)`
+(NOT proved for Kopis-768 in Lean), and `γ ∈ {224, 240, 254, 255}` at `(2 ^ 48, 2 ^ 32)` and
+`(2 ^ 64, 2 ^ 40)`. The `2 ^ (-77) / 2 ^ (-61)` conjuncts bound **only** the unlinkability
+statistical term `(2 ^ 256)⁻¹ + 4 * qH / 2 ^ 128`, and the `2 ^ (-37) / 2 ^ (-5)` conjuncts are
+pure evaluations of `8 * qH ^ 2 * 2 ^ (-136)`; all conjuncts **exclude** `compBit`
+(`honestCtCollProb`, `liveOwStepBound`, AEAD, `mFfpNgBitGuessAdv`, `samplerDistAdvantage`, MLWR,
+and `H_kg`). -/
 theorem xiphos768_qrom_finite_security :
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 224 (2 ^ 136 : ℝ)⁻¹ ≤ (2 ^ 26 : ℝ)⁻¹) ∧
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 240 (2 ^ 136 : ℝ)⁻¹ ≤ (2 ^ 34 : ℝ)⁻¹) ∧
@@ -474,8 +489,14 @@ theorem xiphos768_qrom_finite_security :
     by push_cast; norm_num, by push_cast; norm_num,
     xiphos768_qrom_dfr_q48_error_bound.1, xiphos768_qrom_dfr_q64_error_bound.1⟩
 
-/-- **Xiphos-1024 live QROM finite-security evaluations** (`M = 10 ^ 6`, `matchCap = 1`,
-`δInd = 2 ^ (-165)`, honest `γ ∈ {224, 240, 254, 255}`) at `(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`. -/
+/-- **Xiphos-1024 live QROM statistical-overhead arithmetic checks (external parameter plugs):**
+Evaluates `liveQromStatOverhead` on *assumed* `M = 10 ^ 6`, `matchCap = 1`, `δInd = 2 ^ (-165)`
+(NOT proved for Kopis-1024 in Lean), and `γ ∈ {224, 240, 254, 255}` at `(2 ^ 48, 2 ^ 32)` and
+`(2 ^ 64, 2 ^ 40)`. The `2 ^ (-77) / 2 ^ (-61)` conjuncts bound **only** the unlinkability
+statistical term `(2 ^ 256)⁻¹ + 4 * qH / 2 ^ 128`, and the `2 ^ (-66) / 2 ^ (-34)` conjuncts are
+pure evaluations of `8 * qH ^ 2 * 2 ^ (-165)`; all conjuncts **exclude** `compBit`
+(`honestCtCollProb`, `liveOwStepBound`, AEAD, `mFfpNgBitGuessAdv`, `samplerDistAdvantage`, MLWR,
+and `H_kg`). -/
 theorem xiphos1024_qrom_finite_security :
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 224 (2 ^ 165 : ℝ)⁻¹ ≤ (2 ^ 26 : ℝ)⁻¹) ∧
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 240 (2 ^ 165 : ℝ)⁻¹ ≤ (2 ^ 34 : ℝ)⁻¹) ∧

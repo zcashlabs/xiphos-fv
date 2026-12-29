@@ -14,10 +14,15 @@ Connects `Xiphos.Leakage.Stage1CT` directly to end-to-end Classical-ROM (`Unifie
 Interactive QROM (`LiveCapstone`) IND-CCA2 + Berik U-12 security theorems without uncoupled
 `actualLeak` / `hct` callbacks:
 
-* **Direct game-wired instrumentation**: `Stage1LeafCTContracts` holds only public-input-only leaf
-  primitive trace contracts (no secret keys, seeds, or oracle tables). `gameXiphosPrimitives`,
-  `gameNoteLayer`, and `gameStage1CTOps` wire those contracts to the game's live `XiphosAlg`,
-  secret tuple `(s, z, matSeed)`, and oracle tables `O`. `stage1GameLeak` is defined directly as
+* **Direct game-wired instrumentation (external per-leaf CT assumptions)**:
+  `Stage1LeafCTContracts` holds 14 **assumed** public-input-only leaf primitive trace contracts
+  (no secret keys, seeds, or oracle tables). Passing all-empty `[]` traces makes the composed
+  game leak `[]` (proved explicitly by `vacuous_empty_contracts_leak_nil`); Lean proves only
+  *compositional* non-interference, NOT that real Rust/LLVM leaf implementations match these
+  contracts or are non-empty (`Stage1LeafCTContracts.NonEmpty` / `BranchFree` express that
+  structural obligation). `gameXiphosPrimitives`, `gameNoteLayer`, and `gameStage1CTOps` wire
+  those contracts to the game's live `XiphosAlg`, secret tuple `(s, z, matSeed)`, and oracle
+  tables `O`. `stage1GameLeak` is defined directly as
   `(stage1U12CT (gameStage1CTOps ...) ⟨dq.ctX, dq.aeadCt, dq.epk⟩ ⟨()⟩).2`, with functional
   equivalence to `DeferredOrderStage1` and `decapU12With` (`stage1GameLeak_val_eq`,
   `stage1GameLeak_stage2_eq_decapU12With`). `Stage1LeafCTContracts.ofStage1CTOps` extracts exact
@@ -47,9 +52,14 @@ local instance instFintypeU12OutcomeSB (α : Type) [Fintype α] : Fintype (U12Ou
 
 /-! ## Public leaf-primitive CT contracts wired directly to `stage1U12CT` -/
 
-/-- Public-input-only constant-time trace contracts for the 14 primitive slots inside
+/-- **External per-leaf hardware/compiler CT assumptions** for the 14 primitive slots inside
 `Stage1CTOps`. None of these fields can observe secret keys, seeds, plaintexts, or oracle tables;
-they depend solely on the public query tuple `(ctX, aeadCt, epk)`. -/
+they depend solely on the public query tuple `(ctX, aeadCt, epk)`.
+
+**Honesty warning (CF-09):** `Stage1LeafCTContracts` accepts arbitrary public trace functions,
+including all-empty `fun _ _ _ => []` (`vacuous_empty_contracts_leak_nil`). Lean does **not** verify
+that compiled Rust/LLVM leaf implementations satisfy these contracts; the zero-leakage transfer
+theorems prove only *composition* conditioned on these external per-leaf assumptions. -/
 structure Stage1LeafCTContracts (T : XiphosTypes) where
   /-- Public all-zero masking plaintext used on failed AEAD decryption before `extractDiv`. -/
   zeroPlaintext : T.Plaintext
@@ -100,6 +110,76 @@ def publicStage1Trace {T : XiphosTypes} (contracts : Stage1LeafCTContracts T)
   (contracts.hFoTrace dq.ctX dq.aeadCt dq.epk ++
   (contracts.pkeEncryptTrace dq.ctX dq.aeadCt dq.epk ++
   contracts.ctEqCtTrace dq.ctX dq.aeadCt dq.epk))))))))))))
+
+/-- Degenerate `Stage1LeafCTContracts` with all 14 leaf trace contracts set to `[]`. -/
+def Stage1LeafCTContracts.empty {T : XiphosTypes} (zeroPlaintext : T.Plaintext) :
+    Stage1LeafCTContracts T where
+  zeroPlaintext := zeroPlaintext
+  expandSkTrace _ _ _ := []
+  pkeDecryptTrace _ _ _ := []
+  hCtTrace _ _ _ := []
+  hSsTrace _ _ _ := []
+  hFbTrace _ _ _ := []
+  kdfTrace _ _ _ := []
+  symDecryptTrace _ _ _ := []
+  extractDivTrace _ _ _ := []
+  hDivTrace _ _ _ := []
+  derivePkFromRhoTrace _ _ _ := []
+  hPkTrace _ _ _ := []
+  hFoTrace _ _ _ := []
+  pkeEncryptTrace _ _ _ := []
+  ctEqCtTrace _ _ _ := []
+
+/-- Structural non-vacuity predicate: every one of the 14 leaf trace contracts emits at least one
+observable event on every public query `(ctX, aeadCt, epk)`. -/
+def Stage1LeafCTContracts.NonEmpty {T : XiphosTypes} (c : Stage1LeafCTContracts T) : Prop :=
+  ∀ ct enc epk,
+    c.expandSkTrace ct enc epk ≠ [] ∧ c.pkeDecryptTrace ct enc epk ≠ [] ∧
+    c.hCtTrace ct enc epk ≠ [] ∧ c.hSsTrace ct enc epk ≠ [] ∧
+    c.hFbTrace ct enc epk ≠ [] ∧ c.kdfTrace ct enc epk ≠ [] ∧
+    c.symDecryptTrace ct enc epk ≠ [] ∧ c.extractDivTrace ct enc epk ≠ [] ∧
+    c.hDivTrace ct enc epk ≠ [] ∧ c.derivePkFromRhoTrace ct enc epk ≠ [] ∧
+    c.hPkTrace ct enc epk ≠ [] ∧ c.hFoTrace ct enc epk ≠ [] ∧
+    c.pkeEncryptTrace ct enc epk ≠ [] ∧ c.ctEqCtTrace ct enc epk ≠ []
+
+/-- Structural branch-freedom predicate: none of the 14 leaf trace contracts emits a `.branch`
+event on any public query `(ctX, aeadCt, epk)`. -/
+def Stage1LeafCTContracts.BranchFree {T : XiphosTypes} (c : Stage1LeafCTContracts T) : Prop :=
+  ∀ ct enc epk b,
+    LeakEvent.branch b ∉ c.expandSkTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.pkeDecryptTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.hCtTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.hSsTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.hFbTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.kdfTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.symDecryptTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.extractDivTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.hDivTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.derivePkFromRhoTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.hPkTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.hFoTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.pkeEncryptTrace ct enc epk ∧
+    LeakEvent.branch b ∉ c.ctEqCtTrace ct enc epk
+
+/-- Under `Stage1LeafCTContracts.NonEmpty`, the composed trace contains at least 14 events. -/
+theorem publicStage1Trace_length_ge_14 {T : XiphosTypes} {contracts : Stage1LeafCTContracts T}
+    (hne : contracts.NonEmpty) (dq : DecapQuery T) :
+    14 ≤ (publicStage1Trace contracts dq).length := by
+  have hlen {t : Trace} (h : t ≠ []) : 1 ≤ t.length :=
+    Nat.succ_le_of_lt (List.length_pos_of_ne_nil h)
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩ :=
+    hne dq.ctX dq.aeadCt dq.epk
+  simp only [publicStage1Trace, List.length_append]
+  linarith [hlen h1, hlen h2, hlen h3, hlen h4, hlen h5, hlen h6, hlen h7,
+            hlen h8, hlen h9, hlen h10, hlen h11, hlen h12, hlen h13, hlen h14]
+
+/-- Under `Stage1LeafCTContracts.BranchFree`, the composed trace emits zero `.branch` events. -/
+theorem publicStage1Trace_noBranch {T : XiphosTypes} {contracts : Stage1LeafCTContracts T}
+    (hbf : contracts.BranchFree) (dq : DecapQuery T) (b : Bool) :
+    LeakEvent.branch b ∉ publicStage1Trace contracts dq := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩ :=
+    hbf dq.ctX dq.aeadCt dq.epk b
+  simp [publicStage1Trace, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14]
 
 /-- Extract public-input-only `Stage1LeafCTContracts` from any concrete `Stage1CTOps` instance
 (such as `kopisStage1CTOps`, carrying the exact traces of its real returned `fixedLoop`
@@ -256,13 +336,27 @@ def stage1GameLeak {T : XiphosTypes} (alg : XiphosAlg T) (contracts : Stage1Leaf
     ⟨dq.ctX, dq.aeadCt, dq.epk⟩ ⟨()⟩).2
 
 /-- `stage1GameLeak` equals `publicStage1Trace contracts dq` independently of all secrets and
-oracle tables (proved directly from `stage1U12CT`, with no external `hct` assumption). -/
+oracle tables (proved directly from `stage1U12CT`, with no external `hct` assumption — though the
+14 leaf traces inside `contracts` remain external per-leaf assumptions). -/
 theorem stage1GameLeak_eq_publicStage1Trace {T : XiphosTypes} (alg : XiphosAlg T)
     (contracts : Stage1LeafCTContracts T) (s : T.SecretVec) (z matSeed : T.Seed)
     (O : (xiphosOracleSpec T).Tables) (ivkC : T.ClassicalIvk) (dq : DecapQuery T) :
     stage1GameLeak alg contracts s z matSeed O ivkC dq = publicStage1Trace contracts dq := by
   simp only [stage1GameLeak, stage1U12CT, gameStage1CTOps, publicStage1Trace, CTComp.bind_snd,
     Xiphos.Leakage.ctSelect, ctAndCT_snd, List.nil_append, List.append_nil]
+
+/-- **Vacuous-contract witness (CF-09).** Passing `Stage1LeafCTContracts.empty` (all `[]` leaf
+traces) makes both `publicStage1Trace` and `stage1GameLeak` identically `[]`. This demonstrates
+explicitly why `leakage_augmented_{rom,qrom}_ind_cca2_prob_le` must be read as a *compositional*
+reduction conditional on non-vacuous, externally audited leaf CT contracts. -/
+theorem vacuous_empty_contracts_leak_nil {T : XiphosTypes} (alg : XiphosAlg T)
+    (zeroPlaintext : T.Plaintext) (s : T.SecretVec) (z matSeed : T.Seed)
+    (O : (xiphosOracleSpec T).Tables) (ivkC : T.ClassicalIvk) (dq : DecapQuery T) :
+    publicStage1Trace (Stage1LeafCTContracts.empty zeroPlaintext) dq = [] ∧
+      stage1GameLeak alg (Stage1LeafCTContracts.empty zeroPlaintext) s z matSeed O ivkC dq = [] := by
+  refine ⟨rfl, ?_⟩
+  rw [stage1GameLeak_eq_publicStage1Trace]
+  rfl
 
 /-- `stage1GameLeak` agrees bit-for-bit with the trace of any concrete `Stage1CTOps` (such as
 `kopisStage1CTOps`) from which `contracts` was extracted. -/
@@ -829,6 +923,7 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
       (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
     (contracts : Stage1LeafCTContracts T)
     (A : InteractiveXiphosLeakQAdv T M m qD W) (msgEnum : List T.Msg)
+    (hMsgComplete : ∀ msg : T.Msg, msg ∈ msgEnum)
     (hqOwPos : 0 < (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_FO +
       (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_ss)
     (matchCap : ℕ)
@@ -838,11 +933,7 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
         matchCap)
     (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
       (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
-      (γ := γ) cfg (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A) msgEnum b)
-    (hOwStep : ∀ b : Bool,
-      let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
-      |probHonestGame225 cfg A' msgEnum b - probHonestGame25 cfg A' msgEnum b| ≤
-        liveOwStepBound cfg br A' msgEnum b) :
+      (γ := γ) cfg (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A) msgEnum b) :
     let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
@@ -868,7 +959,7 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
     probHonestGame0Leak_eq_strip_aux cfg contracts A true]
   exact honest_live_qrom_ind_cca2_u12_prob_le cfg br
     (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A)
-    msgEnum hqOwPos matchCap hMatchCap W12 hOwStep
+    msgEnum hMsgComplete hqOwPos matchCap hMatchCap W12
 
 end QromTransfer
 
@@ -879,7 +970,9 @@ variable {P : XiphosPrimitives} {SymKey EncCt Plaintext Tag Note : Type}
   (B : AeadCTBundle SymKey EncCt Plaintext Tag)
   (kdf : P.K → SymKey) (extractDiv : Plaintext → P.D)
 
-/-- Stage-1 Xiphos + Berik U-12 using **branching** AEAD decryption (`symDecryptBranching`). -/
+/-- Stage-1 Xiphos + Berik U-12 using **branching** AEAD decryption (`symDecryptBranching`).
+Uses traceless `ctEq` for the ciphertext equality check conservatively: even with a zero-trace
+ciphertext compare, branching AEAD already leaks `.branch true`. -/
 def stage1U12BranchingCT (_checkNote : Plaintext → Option Note) (sk : P.Sk) (ct : P.Ct)
     (cEnc : EncCt) : CTComp (Xiphos.U12.Stage1Outcome Plaintext) :=
   let exp := XiphosExpandSecretKey P sk

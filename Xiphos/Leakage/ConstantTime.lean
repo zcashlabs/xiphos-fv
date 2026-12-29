@@ -12,8 +12,11 @@ All definitions are computable and require no Mathlib imports.
 ## Scope and limitations
 
 `CTComp` is a **shallow trace model** for verifying algorithmic control-flow, indexing, and
-selection structure composed with explicit trusted leaf-primitive constant-time contracts.
-It is **not** a bytecode, AST, or compiler verifier: it cannot detect secret-dependent branches,
+selection structure composed with explicit external trusted leaf-primitive constant-time contracts.
+It tracks **only explicitly emitted `LeakEvent`s** (`branchIf`, `memLoad`, `emit`, `fixedLoop`).
+It is **not** a bytecode, AST, or compiler verifier: it cannot detect secret-dependent branches
+inside pure Lean/Gallina expressions passed to `CTComp.pure`, `IsCT.map`, `IsCT.ctSelect`,
+`IsCT.ctEq`, or `IsCT.ctAndCT` (see `isCT_pure_accepts_secret_branch`), nor can it detect branches,
 spills, or variable-time instructions introduced during Rust/LLVM compilation. Compiled-binary
 constant-time behavior is audited externally by the 15-configuration LLVM IR taint audit and
 Apple Silicon M5 Ultra `dudect`/`DIT` harnesses.
@@ -280,7 +283,9 @@ theorem ctEqBytes_snd {len : Nat} (a b : Vector UInt8 len) :
 
 /-! ## Non-interference predicate `IsCT` and compositional laws -/
 
-/-- **Constant-time non-interference.** The leakage trace of `f pub sec` depends solely on `pub`. -/
+/-- **Constant-time non-interference (shallow trace model).** The explicitly emitted leakage
+trace of `f pub sec` depends solely on `pub`. This does **not** constrain pure Lean/Gallina
+expressions inside the returned value (see `isCT_pure_accepts_secret_branch`). -/
 def IsCT {Pub Sec α : Type} (f : Pub → Sec → CTComp α) : Prop :=
   ∀ (pub : Pub) (sec₁ sec₂ : Sec), (f pub sec₁).2 = (f pub sec₂).2
 
@@ -315,7 +320,9 @@ theorem IsCT.comp_sec {Sec₁ Sec₂ : Type} {f : Pub → Sec₂ → CTComp α}
     (hf : IsCT f) (g : Pub → Sec₁ → Sec₂) :
     IsCT (fun pub sec => f pub (g pub sec)) :=
   fun pub sec₁ sec₂ => hf pub (g pub sec₁) (g pub sec₂)
-/-- `CTComp.pure` is constant-time. -/
+/-- `CTComp.pure` is trivially `IsCT` in the shallow trace model because it emits `[]`.
+**Scope warning (Fable H7):** `IsCT.pure` accepts arbitrary secret-dependent pure Lean/Gallina
+conditionals (see `isCT_pure_accepts_secret_branch`). -/
 theorem IsCT.pure (a : Pub → Sec → α) :
     IsCT (fun pub sec => CTComp.pure (a pub sec)) := fun _ _ _ => rfl
 /-- Emitting a public `LeakEvent` is constant-time. -/
@@ -362,7 +369,8 @@ theorem IsCT.ctSelectComp (cond : Pub → Sec → Bool) {whenTrue whenFalse : Pu
       Xiphos.Leakage.ctSelectComp (cond pub sec) (whenTrue pub sec) (whenFalse pub sec)) :=
   fun pub sec₁ sec₂ => by simp only [ctSelectComp_snd]; rw [ht pub sec₁ sec₂, hf pub sec₁ sec₂]
 
-/-- `ctEq` over secret values is constant-time. -/
+/-- **Traceless** `ctEq` over secret values is trivially `IsCT` because it emits `[]`.
+Prefer `ctEqBytes` for modeled byte-wise constant-time comparisons. -/
 theorem IsCT.ctEq [DecidableEq α] (a b : Pub → Sec → α) :
     IsCT (fun pub sec => Xiphos.Leakage.ctEq (a pub sec) (b pub sec)) := fun _ _ _ => rfl
 /-- `ctAndCT` over secret Booleans is constant-time. -/
@@ -439,6 +447,14 @@ theorem not_isCT_of_mem_event_diff {f : Pub → Sec → CTComp α}
     (pub : Pub) (sec₁ sec₂ : Sec) {e : LeakEvent}
     (h₁ : e ∈ (f pub sec₁).2) (h₂ : e ∉ (f pub sec₂).2) : ¬ IsCT f :=
   not_isCT_of_trace_ne pub sec₁ sec₂ fun heq => h₂ (heq ▸ h₁)
+
+/-- **Scope-boundary witness (Fable H7).** Because `IsCT` observes only explicitly emitted
+`LeakEvent`s in the shallow `CTComp` monad, a secret-dependent pure Lean/Gallina `if` wrapped in
+`CTComp.pure` satisfies `IsCT` vacuously. `IsCT` therefore does **not** certify absence of
+branching in uninstrumented pure expressions or compiled host code. -/
+theorem isCT_pure_accepts_secret_branch :
+    IsCT (fun (_ : Unit) (s : Bool) => CTComp.pure (if s then (1 : Nat) else 0)) :=
+  IsCT.pure (fun _ s => if s then 1 else 0)
 
 end IsCTLaws
 

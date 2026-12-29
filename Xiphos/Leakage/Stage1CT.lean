@@ -43,6 +43,7 @@ open Xiphos Xiphos.Kopis Xiphos.Spec Xiphos.U12
 /-- Operation tag for Kopis `PkeDecrypt`. -/ def opPkeDecrypt : Nat := 12
 /-- Operation tag for Kopis `derivePkFromRho`. -/ def opDerivePk : Nat := 13
 /-- Operation tag for Kopis `PkeEncrypt`. -/ def opPkeEncrypt : Nat := 14
+/-- Operation tag for Poly1305 authentication-tag comparison. -/ def opTagEq : Nat := 15
 
 /-- Emit a public-cost operation event and return pure value `x`. -/
 def emitPure {α : Type} (tag cost : Nat) (x : α) : CTComp α :=
@@ -51,7 +52,8 @@ def emitPure {α : Type} (tag cost : Nat) (x : α) : CTComp α :=
 /-! ## AEAD decryption: `symDecryptSelect` vs. `symDecryptBranching` -/
 
 /-- AEAD primitive bundle separating Poly1305 tag check from ChaCha20 stream decryption, with
-public cost models parameterized solely by `EncCt`. -/
+public cost models parameterized solely by `EncCt` and a traced, non-branching constant-time tag
+comparison `tagEqCT` (use `AeadCTBundle.ofPoly1305Bytes` for 16-byte tags backed by `ctEqBytes`). -/
 structure AeadCTBundle (SymKey EncCt Plaintext Tag : Type) where
   /-- Public timing cost of Poly1305 tag verification. -/ poly1305Cost : EncCt → Nat
   /-- Public timing cost of ChaCha20 stream decryption. -/ chacha20Cost : EncCt → Nat
@@ -60,6 +62,40 @@ structure AeadCTBundle (SymKey EncCt Plaintext Tag : Type) where
   /-- Unauthenticated ChaCha20 stream decryption under `k`. -/ chacha20Decrypt : SymKey → EncCt → Plaintext
   /-- Public all-zero fallback plaintext emitted on tag failure. -/ zeroPlaintext : Plaintext
   /-- Decidable equality on authentication tags. -/ decEqTag : DecidableEq Tag
+  /-- Instrumented traced constant-time authentication-tag equality check. -/
+  tagEqCT : EncCt → Tag → Tag → CTComp Bool
+  /-- Value agreement for `tagEqCT`. -/
+  tagEqCT_val : ∀ cEnc t₁ t₂, (tagEqCT cEnc t₁ t₂).1 = @decide (t₁ = t₂) (decEqTag t₁ t₂)
+  /-- Trace invariance for `tagEqCT`: trace depends solely on `cEnc`. -/
+  tagEqCT_ct : ∀ cEnc t₁ t₁' t₂ t₂', (tagEqCT cEnc t₁ t₂).2 = (tagEqCT cEnc t₁' t₂').2
+  /-- `tagEqCT` emits no `.branch` events. -/
+  tagEqCT_noBranch : ∀ cEnc t₁ t₂ b, LeakEvent.branch b ∉ (tagEqCT cEnc t₁ t₂).2
+
+/-- Construct an `AeadCTBundle` for 16-byte Poly1305 tags using traced byte-wise `ctEqBytes`. -/
+def AeadCTBundle.ofPoly1305Bytes {SymKey EncCt Plaintext : Type}
+    (poly1305Cost chacha20Cost : EncCt → Nat)
+    (computeTag : SymKey → EncCt → Vector UInt8 16)
+    (receivedTag : EncCt → Vector UInt8 16)
+    (chacha20Decrypt : SymKey → EncCt → Plaintext)
+    (zeroPlaintext : Plaintext) :
+    AeadCTBundle SymKey EncCt Plaintext (Vector UInt8 16) where
+  poly1305Cost; chacha20Cost; computeTag; receivedTag; chacha20Decrypt; zeroPlaintext
+  decEqTag := inferInstance
+  tagEqCT _ a b := ctEqBytes a b
+  tagEqCT_val _ a b := ctEqBytes_fst a b
+  tagEqCT_ct _ a a' b b' := (ctEqBytes_snd a b).trans (ctEqBytes_snd a' b').symm
+  tagEqCT_noBranch _ a b flag := by
+    rw [ctEqBytes_snd]
+    have hno : ∀ (k : Nat) (hk : k ≤ 16),
+        LeakEvent.branch flag ∉ fixedLoopTraceAux 16 (fun _ => []) k hk := by
+      intro k hk
+      induction k with
+      | zero => simp [fixedLoopTraceAux]
+      | succ k ih =>
+        simp only [fixedLoopTraceAux, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
+          not_or]
+        exact ⟨ih (Nat.le_of_succ_le hk), by simp⟩
+    exact hno 16 (Nat.le_refl 16)
 
 section Aead
 variable {SymKey EncCt Plaintext Tag : Type} (B : AeadCTBundle SymKey EncCt Plaintext Tag)
@@ -73,11 +109,11 @@ def aeadDecryptOf (k : SymKey) (cEnc : EncCt) : Option Plaintext :=
   if aeadTagValid B k cEnc then some (B.chacha20Decrypt k cEnc) else none
 
 /-- **Branchless AEAD decryption (`sym_decrypt_select`).** Runs Poly1305 and ChaCha20
-unconditionally, compares the tag via `ctEq`, and masks the plaintext via `ctSelect`. -/
+unconditionally, compares the tag via traced `B.tagEqCT`, and masks the plaintext via `ctSelect`. -/
 def symDecryptSelectMasked (k : SymKey) (cEnc : EncCt) : CTComp (Bool × Plaintext) :=
   CTComp.bind (emit (LeakEvent.varTimeOp opPoly1305 (B.poly1305Cost cEnc))) fun _ =>
   CTComp.bind (emit (LeakEvent.varTimeOp opChaCha20 (B.chacha20Cost cEnc))) fun _ =>
-  CTComp.bind (@ctEq Tag B.decEqTag (B.computeTag k cEnc) (B.receivedTag cEnc)) fun ok =>
+  CTComp.bind (B.tagEqCT cEnc (B.computeTag k cEnc) (B.receivedTag cEnc)) fun ok =>
   CTComp.bind (ctSelect ok (B.chacha20Decrypt k cEnc) B.zeroPlaintext) fun outPt =>
     CTComp.pure (ok, outPt)
 
@@ -85,15 +121,20 @@ def symDecryptSelectMasked (k : SymKey) (cEnc : EncCt) : CTComp (Bool × Plainte
 def symDecryptSelect (k : SymKey) (cEnc : EncCt) : CTComp (Option Plaintext) :=
   CTComp.bind (symDecryptSelectMasked B k cEnc) fun p => ctSelect p.1 (some p.2) none
 
-/-- Exact public leakage trace of `symDecryptSelect` / `symDecryptSelectMasked`. -/
+/-- Exact public leakage trace of `symDecryptSelect` / `symDecryptSelectMasked`, including the
+traced `B.tagEqCT` comparison trace evaluated at the public tag witness `B.receivedTag cEnc`. -/
 def symDecryptSelectTrace (cEnc : EncCt) : Trace :=
   [LeakEvent.varTimeOp opPoly1305 (B.poly1305Cost cEnc),
-   LeakEvent.varTimeOp opChaCha20 (B.chacha20Cost cEnc)]
+   LeakEvent.varTimeOp opChaCha20 (B.chacha20Cost cEnc)] ++
+    (B.tagEqCT cEnc (B.receivedTag cEnc) (B.receivedTag cEnc)).2
 
 /-- `symDecryptSelectMasked` always emits `symDecryptSelectTrace`. -/
 theorem symDecryptSelectMasked_snd (k : SymKey) (cEnc : EncCt) :
     (symDecryptSelectMasked B k cEnc).2 = symDecryptSelectTrace B cEnc := by
-  simp [symDecryptSelectMasked, symDecryptSelectTrace, emit, ctEq, ctSelect]
+  simp only [symDecryptSelectMasked, symDecryptSelectTrace, emit, ctSelect,
+    CTComp.bind_snd, CTComp.pure_snd, List.append_nil, List.nil_append, List.cons_append]
+  rw [B.tagEqCT_ct cEnc (B.computeTag k cEnc) (B.receivedTag cEnc)
+    (B.receivedTag cEnc) (B.receivedTag cEnc)]
 
 /-- `symDecryptSelect` always emits `symDecryptSelectTrace`. -/
 theorem symDecryptSelect_snd (k : SymKey) (cEnc : EncCt) :
@@ -112,14 +153,15 @@ theorem sym_decrypt_select_isCT : IsCT (fun cEnc k => symDecryptSelect B k cEnc)
 theorem symDecryptSelect_fst (k : SymKey) (cEnc : EncCt) :
     (symDecryptSelect B k cEnc).1 = aeadDecryptOf B k cEnc := by
   simp only [symDecryptSelect, symDecryptSelectMasked, aeadDecryptOf, aeadTagValid,
-    CTComp.bind_fst, ctEq_fst, ctSelect_fst, CTComp.pure_fst]
+    CTComp.bind_fst, B.tagEqCT_val, ctSelect_fst, CTComp.pure_fst]
   by_cases h : B.computeTag k cEnc = B.receivedTag cEnc <;> simp [h]
 
 /-- **Standard branching AEAD decryption (`sym_decrypt_branching`).** Models Rust
-`chacha20poly1305`: runs ChaCha20 only when the Poly1305 tag check succeeds. -/
+`chacha20poly1305`: runs Poly1305 and traced `B.tagEqCT`, then runs ChaCha20 only when the tag
+check succeeds. -/
 def symDecryptBranching (k : SymKey) (cEnc : EncCt) : CTComp (Option Plaintext) :=
   CTComp.bind (emit (LeakEvent.varTimeOp opPoly1305 (B.poly1305Cost cEnc))) fun _ =>
-  CTComp.bind (@ctEq Tag B.decEqTag (B.computeTag k cEnc) (B.receivedTag cEnc)) fun ok =>
+  CTComp.bind (B.tagEqCT cEnc (B.computeTag k cEnc) (B.receivedTag cEnc)) fun ok =>
   branchIf ok
     (CTComp.bind (emit (LeakEvent.varTimeOp opChaCha20 (B.chacha20Cost cEnc))) fun _ =>
       CTComp.pure (some (B.chacha20Decrypt k cEnc)))
@@ -130,24 +172,35 @@ theorem sym_decrypt_select_val_eq_branching (k : SymKey) (cEnc : EncCt) :
     (symDecryptSelect B k cEnc).1 = (symDecryptBranching B k cEnc).1 := by
   rw [symDecryptSelect_fst]
   simp only [symDecryptBranching, aeadDecryptOf, aeadTagValid,
-    CTComp.bind_fst, ctEq_fst, branchIf_fst, CTComp.pure_fst]
+    CTComp.bind_fst, B.tagEqCT_val, branchIf_fst, CTComp.pure_fst]
   by_cases h : B.computeTag k cEnc = B.receivedTag cEnc <;> simp [h]
 
 /-- Exact leakage trace of `symDecryptBranching` on a **valid** tag (executes ChaCha20). -/
 theorem symDecryptBranching_snd_valid (k : SymKey) (cEnc : EncCt)
     (hok : aeadTagValid B k cEnc = true) :
     (symDecryptBranching B k cEnc).2 =
-      [LeakEvent.varTimeOp opPoly1305 (B.poly1305Cost cEnc),
-       LeakEvent.branch true,
-       LeakEvent.varTimeOp opChaCha20 (B.chacha20Cost cEnc)] := by
-  simp only [symDecryptBranching, aeadTagValid] at hok ⊢; simp [hok, emit, ctEq, branchIf]
+      LeakEvent.varTimeOp opPoly1305 (B.poly1305Cost cEnc) ::
+        (B.tagEqCT cEnc (B.receivedTag cEnc) (B.receivedTag cEnc)).2 ++
+          [LeakEvent.branch true,
+           LeakEvent.varTimeOp opChaCha20 (B.chacha20Cost cEnc)] := by
+  simp only [symDecryptBranching, aeadTagValid] at hok ⊢
+  simp only [CTComp.bind_snd, emit, B.tagEqCT_val, hok, branchIf_true_snd, CTComp.pure_snd,
+    List.nil_append, List.append_nil, List.cons_append]
+  rw [B.tagEqCT_ct cEnc (B.computeTag k cEnc) (B.receivedTag cEnc)
+    (B.receivedTag cEnc) (B.receivedTag cEnc)]
 
 /-- Exact leakage trace of `symDecryptBranching` on an **invalid** tag (skips ChaCha20). -/
 theorem symDecryptBranching_snd_invalid (k : SymKey) (cEnc : EncCt)
     (hbad : aeadTagValid B k cEnc = false) :
     (symDecryptBranching B k cEnc).2 =
-      [LeakEvent.varTimeOp opPoly1305 (B.poly1305Cost cEnc), LeakEvent.branch false] := by
-  simp only [symDecryptBranching, aeadTagValid] at hbad ⊢; simp [hbad, emit, ctEq, branchIf]
+      LeakEvent.varTimeOp opPoly1305 (B.poly1305Cost cEnc) ::
+        (B.tagEqCT cEnc (B.receivedTag cEnc) (B.receivedTag cEnc)).2 ++
+          [LeakEvent.branch false] := by
+  simp only [symDecryptBranching, aeadTagValid] at hbad ⊢
+  simp only [CTComp.bind_snd, emit, B.tagEqCT_val, hbad, branchIf_false_snd, CTComp.pure_snd,
+    List.nil_append, List.cons_append]
+  rw [B.tagEqCT_ct cEnc (B.computeTag k cEnc) (B.receivedTag cEnc)
+    (B.receivedTag cEnc) (B.receivedTag cEnc)]
 
 /-- Predicate detecting whether a trace took the valid-tag ChaCha20 branch. -/
 def traceTookValidTagBranch (t : Trace) : Bool := t.contains (LeakEvent.branch true)
@@ -157,8 +210,11 @@ theorem branching_trace_has_branch_true_iff (k : SymKey) (cEnc : EncCt) :
     traceTookValidTagBranch (symDecryptBranching B k cEnc).2 = true ↔
       aeadTagValid B k cEnc = true := by
   cases h : aeadTagValid B k cEnc with
-  | true => simp [symDecryptBranching_snd_valid B k cEnc h, traceTookValidTagBranch]
-  | false => simp [symDecryptBranching_snd_invalid B k cEnc h, traceTookValidTagBranch]
+  | true =>
+    simp [symDecryptBranching_snd_valid B k cEnc h, traceTookValidTagBranch]
+  | false =>
+    have hnb := B.tagEqCT_noBranch cEnc (B.receivedTag cEnc) (B.receivedTag cEnc) true
+    simp [symDecryptBranching_snd_invalid B k cEnc h, traceTookValidTagBranch, hnb]
 
 /-- **General negative theorem.** Whenever valid and invalid keys exist for `cEnc`,
 `symDecryptBranching` is **not** constant-time. -/
@@ -167,14 +223,20 @@ theorem branching_aead_not_isCT_of_witness (cEnc : EncCt) (kGood kBad : SymKey)
     ¬ IsCT (fun c k => symDecryptBranching B k c) :=
   not_isCT_of_mem_event_diff cEnc kGood kBad (e := LeakEvent.branch true)
     (by rw [symDecryptBranching_snd_valid B kGood cEnc hGood]; simp)
-    (by rw [symDecryptBranching_snd_invalid B kBad cEnc hBad]; simp)
+    (by rw [symDecryptBranching_snd_invalid B kBad cEnc hBad];
+        simp [B.tagEqCT_noBranch cEnc (B.receivedTag cEnc) (B.receivedTag cEnc) true])
 
 end Aead
 
-/-- Concrete minimal witness bundle demonstrating `branching_aead_not_isCT`. -/
+/-- Concrete minimal witness bundle demonstrating `branching_aead_not_isCT`, using traced
+`emitPure opTagEq 16` for authentication-tag comparison. -/
 def toyAeadCTBundle : AeadCTBundle Bool Unit Unit Bool where
   poly1305Cost _ := 16; chacha20Cost _ := 64; computeTag k _ := k; receivedTag _ := true
   chacha20Decrypt _ _ := (); zeroPlaintext := (); decEqTag := inferInstance
+  tagEqCT _ a b := emitPure opTagEq 16 (decide (a = b))
+  tagEqCT_val _ _ _ := rfl
+  tagEqCT_ct _ _ _ _ _ := rfl
+  tagEqCT_noBranch _ _ _ _ := by simp [emitPure, emit]
 
 /-- **Concrete negative theorem (`branching_aead_not_isCT`).** Standard branching AEAD decryption
 is provably **not** constant-time. -/

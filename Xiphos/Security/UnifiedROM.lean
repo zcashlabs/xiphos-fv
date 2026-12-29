@@ -53,13 +53,22 @@ classical incoming viewing key `ivk_c` in `PublicView T M`.
 
 ## Residual assumptions and scope
 
-All bounds are classical-ROM reductions parameterized explicitly by Multi-Sample Decision-MLWR
-(`mlwrAdvantage` at `M` blocks and `1` block), one-time AEAD IND-CPA (`aeadIndCpaAdvantage`),
-one-ciphertext AEAD INT-CTXT (`aeadIntCtxtAdvantage`), unqueried-key AEAD integrity (`ε_aead`),
-Kopis honest DFR (`δ_DFR`), and Kopis ciphertext spreadness (`γ`). Full hybrid CCA2 with
-`dq.ctX = ct*` mathematically requires AEAD INT-CTXT (a malleable IND-CPA cipher fails Game 1 →
-Game 2 on `(epk*, c', ct*)`). Superposition QROM semantics remain outside the classical
-`MultiOracleComp` kernel.
+* **Selective challenge scope:** challenge plaintexts `(pt0, pt1)`, challenge diversifier index
+  `challengeIdx`, and classical ephemeral public key `epkStar` are fixed in `ucfg.cfg` before the
+  adversary receives the public view (not adaptively chosen by `A`).
+* **Independent key sampling vs deployed `H_kg`:** `unifiedGame0Dist` samples `s ← secretDist`,
+  `matSeed ← uniform`, and `z ← uniform` independently rather than invoking deployed `H_kg(sk)`
+  expansion (see `Xiphos.Kopis.Bridge.kopis_idealHkg_to_modelKeyDist_le` for the idealized-`H_kg`
+  bridge; pseudorandomness of deterministic `H_kg` remains an explicit residual assumption).
+* **Seed-visible MLWR:** `mlwrAdvantage ucfg.cfg.seededPke.keyCfg` exposes raw matrix seeds `rho_j`
+  to the distinguisher (`seededMlwrAdvantage`), which is distinct from matrix-only Decision-MLWR.
+* **Other residual terms:** `samplerDistAdvantage` (`genSecret` vs `encSecretDist`), one-time
+  AEAD IND-CPA (`aeadIndCpaAdvantage`), one-ciphertext AEAD INT-CTXT (`aeadIntCtxtAdvantage`),
+  unqueried-key AEAD integrity (`ε_aead`), key-averaged multi-key DFR (`𝔼[pkeMaxKeyDfr] ≤ δ_DFR` —
+  external assumption, not derived from `Kopis.DFR`'s single-key fixed-message bound), and
+  ciphertext spreadness (`γ`). Full hybrid CCA2 with `dq.ctX = ct*` mathematically requires AEAD
+  INT-CTXT (a malleable IND-CPA cipher fails Game 1 → Game 2 on `(epk*, c', ct*)`). Superposition
+  QROM semantics remain outside the classical `MultiOracleComp` kernel.
 -/
 
 namespace Xiphos.Security
@@ -939,10 +948,12 @@ variable {T : XiphosTypes} {EncSecret Matrix Sample CtU CtMask CtTag : Type}
 
 /-- **Real single-`matSeed` Unified Game 0** (`M`-diversifier Xiphos IND-CCA2 + Berik U-12):
 starts from the empty random-oracle log `[]`, samples `s`, a single `matSeed`, a single `z`, and
-`mStar`, derives all `M` diversified matrix seeds via `H_div(matSeed, d_j)`, evaluates the five
-challenge ROs, and runs `Model.decapU12Game0Comp` (`compileCcaGame0`), which queries
-`H_div(matSeed, d)` on both published and unpublished diversifiers and genuinely queries
-`H_fb(z, cth)` plus dummy `(H_div, H_pk, H_FO)` on AEAD failure. -/
+`mStar` independently (idealizing deployed `H_kg(sk)` expansion — see `Xiphos.Kopis.Bridge`),
+fixes selective challenge parameters `(pt0, pt1, challengeIdx, epkStar)` in `ucfg.cfg`, derives
+all `M` diversified matrix seeds via `H_div(matSeed, d_j)`, evaluates the five challenge ROs, and
+runs `Model.decapU12Game0Comp` (`compileCcaGame0`), which queries `H_div(matSeed, d)` on both
+published and unpublished diversifiers and genuinely queries `H_fb(z, cth)` plus dummy
+`(H_div, H_pk, H_FO)` on AEAD failure. -/
 noncomputable def unifiedGame0Dist
     (ucfg : UnifiedConfig T EncSecret Matrix Sample CtU CtMask CtTag M)
     (A : UnifiedCcaAdversary T M) (b : Bool) : PMF Bool :=
@@ -6642,10 +6653,12 @@ theorem unified_rom_capstone_of
 
 /-- **Abstract Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
 Polymorphic over any `UnifiedConfig` satisfying Xiphos-768 literals (`768,000,000` samples,
-`2^256`, key-averaged `δ_768 = 2⁻¹³⁶`, classical `ivk_c` exposed), with concrete ROM + DFR totals
-`≤ 2⁻⁸²` at `(2^48, 2^32)` and `≤ 2⁻⁶⁶` at `(2^64, 2^40)`. Selective challenge scope:
-`pt0, pt1, challengeIdx, epkStar` are fixed in `ucfg.cfg`. See `Xiphos.Capstones` for the
-concrete Kopis-768 specialization. Classical ROM only. -/
+`2^256`, external unproved key-averaged target `δ_768 = 2⁻¹³⁶`, classical `ivk_c` exposed).
+The final two conjuncts (`≤ 2⁻⁸²` at `(2^48, 2^32)` and `≤ 2⁻⁶⁶` at `(2^64, 2^40)`) are
+**config-independent arithmetic evaluations of the ROM + DFR terms alone**, excluding spreadness
+(`γ`), AEAD (`ε_aead`, IND-CPA, INT-CTXT), `genSecret`, and seed-visible MLWR terms.
+Selective challenge scope: `pt0, pt1, challengeIdx, epkStar` are fixed in `ucfg.cfg`.
+See `Xiphos.Capstones` for the concrete Kopis-768 specialization. Classical ROM only. -/
 theorem xiphos768_unified_rom_capstone
     (ucfg : UnifiedConfig T EncSecret Matrix Sample CtU CtMask CtTag (10 ^ 6))
     {γ ε_aead : ℝ≥0∞}
@@ -6680,10 +6693,12 @@ theorem xiphos768_unified_rom_capstone
 
 /-- **Abstract Xiphos-1024 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
 Specializes `unified_rom_capstone_of` to Xiphos-1024 literals (`1,024,000,000` samples, `2^256`,
-key-averaged `δ_1024 = 2⁻¹⁶⁵`, classical `ivk_c` exposed), with concrete ROM + DFR totals
-`≤ 2⁻¹¹¹` at `(2^48, 2^32)` and `≤ 2⁻⁹⁵` at `(2^64, 2^40)`. Selective challenge scope:
-`pt0, pt1, challengeIdx, epkStar` are fixed in `ucfg.cfg`. See `Xiphos.Capstones` for the
-concrete Kopis-1024 specialization. Classical ROM only. -/
+external unproved key-averaged target `δ_1024 = 2⁻¹⁶⁵`, classical `ivk_c` exposed).
+The final two conjuncts (`≤ 2⁻¹¹¹` at `(2^48, 2^32)` and `≤ 2⁻⁹⁵` at `(2^64, 2^40)`) are
+**config-independent arithmetic evaluations of the ROM + DFR terms alone**, excluding spreadness
+(`γ`), AEAD (`ε_aead`, IND-CPA, INT-CTXT), `genSecret`, and seed-visible MLWR terms.
+Selective challenge scope: `pt0, pt1, challengeIdx, epkStar` are fixed in `ucfg.cfg`.
+See `Xiphos.Capstones` for the concrete Kopis-1024 specialization. Classical ROM only. -/
 theorem xiphos1024_unified_rom_capstone
     (ucfg : UnifiedConfig T EncSecret Matrix Sample CtU CtMask CtTag (10 ^ 6))
     {γ ε_aead : ℝ≥0∞}

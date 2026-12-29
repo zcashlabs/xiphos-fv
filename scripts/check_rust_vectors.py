@@ -48,7 +48,9 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LEAN_FILE = REPO_ROOT / "Xiphos" / "Fixtures" / "RustVectors.lean"
 REF_ROOT = REPO_ROOT / "ref" / "xiphos-zcash-prototype"
+TRACKED_VECTORS_JSON = REPO_ROOT / "vectors" / "xiphos768.json"
 VECTORS_JSON = REF_ROOT / "vectors" / "xiphos768.json"
+PINNED_VECTORS_SHA256 = "a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7"
 KOPIS_SRC = REF_ROOT / "vendor" / "kopis" / "src"
 
 
@@ -557,14 +559,23 @@ def check_algebraic_vectors(lean_text: str, errors: list[str]) -> dict[str, Any]
     return parsed
 
 
-def check_against_ref(parsed: dict[str, Any], errors: list[str]) -> tuple[str, int, int]:
+def check_against_ref(
+    parsed: dict[str, Any], errors: list[str], vectors_json: Path = VECTORS_JSON
+) -> tuple[str, int, int]:
     """Cross-check pinned slices against vectors/xiphos768.json and vendor/kopis/src/."""
-    raw = VECTORS_JSON.read_bytes()
+    raw = vectors_json.read_bytes()
     actual_sha = hashlib.sha256(raw).hexdigest()
+    if actual_sha != PINNED_VECTORS_SHA256:
+        errors.append(
+            f"vectors/xiphos768.json SHA-256 mismatch against pinned script digest: "
+            f"expected {PINNED_VECTORS_SHA256}, disk has {actual_sha}"
+        )
     if actual_sha != parsed["sha256"]:
         errors.append(
             f"vectors/xiphos768.json SHA-256 drift: Lean pins {parsed['sha256']}, disk has {actual_sha}"
         )
+    if actual_sha != PINNED_VECTORS_SHA256 or actual_sha != parsed["sha256"]:
+        return actual_sha, 0, 0
 
     data = json.loads(raw)
     keygen_by_id = {entry["id"]: entry for entry in data["keygen"]}
@@ -678,9 +689,16 @@ def main() -> int:
     parser.add_argument(
         "--require-ref",
         action="store_true",
-        help="Exit non-zero if ref/xiphos-zcash-prototype/vectors/xiphos768.json is absent.",
+        help="Exit non-zero if the external reference vectors JSON file is absent.",
+    )
+    parser.add_argument(
+        "--vectors-json",
+        type=Path,
+        default=VECTORS_JSON,
+        help="Path to xiphos768.json (defaults to ref/xiphos-zcash-prototype/vectors/xiphos768.json).",
     )
     args = parser.parse_args()
+    vectors_json: Path = args.vectors_json
 
     if not LEAN_FILE.exists():
         print(f"ERROR: Lean vector module not found: {LEAN_FILE}", file=sys.stderr)
@@ -692,19 +710,25 @@ def main() -> int:
     check_trust_hygiene(lean_text, errors)
     parsed = check_algebraic_vectors(lean_text, errors)
 
-    if VECTORS_JSON.exists():
-        actual_sha, pk_count, ct_count = check_against_ref(parsed, errors)
+    if vectors_json.exists():
+        actual_sha, pk_count, ct_count = check_against_ref(parsed, errors, vectors_json)
+        rust_checked = (
+            "and checked vendor/kopis/src/{consts,pke,ser}.rs"
+            if all((KOPIS_SRC / f).exists() for f in ("consts.rs", "pke.rs", "ser.rs"))
+            else "(vendor/kopis/src/ absent; Rust source anchors NOT checked)"
+        )
         ref_status = (
-            f"ref/ present: verified vectors/xiphos768.json "
-            f"(SHA-256 {actual_sha}), round-tripped {pk_count} pks (992 B) and {ct_count} cts (1088 B), "
-            f"and checked vendor/kopis/src/{{consts,pke,ser}}.rs"
+            f"EXTERNAL-REF VERIFIED: {vectors_json} "
+            f"(SHA-256 {actual_sha}), round-tripped {pk_count} pks (992 B) and {ct_count} cts (1088 B) "
+            f"{rust_checked}"
         )
     else:
         if args.require_ref:
-            errors.append(f"--require-ref set, but {VECTORS_JSON} is absent")
+            errors.append(f"--require-ref set, but {vectors_json} is absent")
         ref_status = (
-            "ref/ absent (excluded from git via .gitignore): validated internal algebraic and "
-            "bit-packing consistency of Xiphos/Fixtures/RustVectors.lean against pinned Rust formulas"
+            f"SELF-CHECK ONLY (external reference {vectors_json} absent — ref/ is gitignored): "
+            "compared Xiphos/Fixtures/RustVectors.lean only against this script's Python "
+            "re-implementation of Kopis formulas; NOT verified against external Rust prototype vectors"
         )
 
     if errors:
@@ -713,7 +737,11 @@ def main() -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    print("OK: Xiphos/Fixtures/RustVectors.lean matches all Rust reference formulas.")
+    if vectors_json.exists():
+        print("OK: Xiphos/Fixtures/RustVectors.lean matches Python reference formulas and external vectors.")
+    else:
+        print("OK (SELF-CHECK ONLY): Xiphos/Fixtures/RustVectors.lean matches Python reference formulas.")
+        print("WARNING: external prototype vector file absent; pass --require-ref to fail closed in CI.", file=sys.stderr)
     print(f"    {ref_status}")
     return 0
 

@@ -25,7 +25,23 @@ Proves machine-checked DFR upper bounds for Kopis-768 (`≤ 2 ^ (-131)`) and Kop
 (`≤ 2 ^ (-159)`) under the independent-uniform rounding-error model matching `Xiphos.Kopis.PKE`
 and `Xiphos.Kopis.Ring` (Saber, <https://eprint.iacr.org/2018/230>; Kopis,
 <https://eprint.iacr.org/2026/2268>). Includes Markov/Chernoff inequalities, exact rational MGF
-evaluation, 256-coordinate union bounds, and ROM/HHK17 capstone bridges.
+evaluation, 256-coordinate union bounds, and fixed-message multi-key union bounds.
+
+## DFR quantity taxonomy (keep these four distinct)
+
+1. **Deterministic identity / rounding-error form** (`pkeNoiseQ_eq_shift_mul_pkeNoiseP`,
+   `pkeNoiseQ_coeff_eq_dfrLinearForm`, `pkeDecrypt_pkeEncrypt_eq_of_noiseQ_bounds`): proved
+   unconditionally.
+2. **Fixed-message single-key conditional bound** (`kopis{768,1024}_pke_decrypt_fail_prob_le_of_independence`:
+   `2 ^ (-131)` / `2 ^ (-159)`): proved conditional on `KopisDfrIndependenceAssumption` (CF-12).
+   A finite union bound over `M = 10 ^ 6` keys for a **fixed** message loses `~2 ^ 20`
+   (`2 ^ (-111)` / `2 ^ (-139)` in `kopis{768,1024}_pke_multi_key_fixed_msg_union_bound`).
+3. **Key-averaged max over `M` keys and messages** (`𝔼_{s,rho}[pkeMaxKeyDfr]` where
+   `pkeMaxKeyDfr = ⨆ j : Fin M, ⨆ m : Msg, Pr_r[Fail]`): used in `Xiphos.Security.UnifiedROM`
+   and `Xiphos.Capstones` with external targets `2 ^ (-136)` / `2 ^ (-165)`. **Not** proved from
+   (2) in Lean (the `⨆ j, ⨆ m` sits inside the expectation).
+4. **HHM22 fixed-candidate bound** (`∀ (j, m, r), Pr_sk[Fail] ≤ δ_ind` in
+   `Xiphos.QROM.FailingGracefully`): distinct from (2) and (3); external and unproved in Lean.
 -/
 
 namespace Xiphos.Kopis
@@ -998,7 +1014,9 @@ theorem kopis_pke_decrypt_fail_prob_le_of_independence (P : XiphosParams)
       funext fun ω => congrArg (kopisNoiseQExceeds P) (pkeNoiseQ_coeff_eq_dfrLinearForm P (matA ω) (secS ω) (secS' ω) m k)
     simpa only [heq] using h
 
-/-- **Kopis-768 PKE decryption-failure bridge (`≤ 2 ^ (-131)`) via `KopisDfrIndependenceAssumption`.** -/
+/-- **Kopis-768 PKE decryption-failure bridge (`≤ 2 ^ (-131)`, fixed-message single-key,
+conditional on `KopisDfrIndependenceAssumption`).** Does **not** bound `pkeMaxKeyDfr` or the
+external `2 ^ (-136)` key-averaged multi-key target used in `Xiphos.Capstones`. -/
 theorem kopis768_pke_decrypt_fail_prob_le_of_independence {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
     (matA : Ω → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
     (secS secS' : Ω → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
@@ -1014,7 +1032,9 @@ theorem kopis768_pke_decrypt_fail_prob_le_of_independence {Ω : Type*} [Fintype 
           (fun ω => kopisNoiseQExceeds xiphos768Params (kopisCoeffNoiseQ xiphos768Params ω)) ≤
         (2 ^ 131 : ℝ)⁻¹ from kopis768_cbd_dfr_error_bound.{0}.1)).trans_eq (ofReal_inv_two_pow 131)
 
-/-- **Kopis-1024 PKE decryption-failure bridge (`≤ 2 ^ (-159)`) via `KopisDfrIndependenceAssumption`.** -/
+/-- **Kopis-1024 PKE decryption-failure bridge (`≤ 2 ^ (-159)`, fixed-message single-key,
+conditional on `KopisDfrIndependenceAssumption`).** Does **not** bound `pkeMaxKeyDfr` or the
+external `2 ^ (-165)` key-averaged multi-key target used in `Xiphos.Capstones`. -/
 theorem kopis1024_pke_decrypt_fail_prob_le_of_independence {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
     (matA : Ω → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
     (secS secS' : Ω → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
@@ -1030,42 +1050,144 @@ theorem kopis1024_pke_decrypt_fail_prob_le_of_independence {Ω : Type*} [Fintype
           (fun ω => kopisNoiseQExceeds xiphos1024Params (kopisCoeffNoiseQ xiphos1024Params ω)) ≤
         (2 ^ 159 : ℝ)⁻¹ from kopis1024_cbd_dfr_error_bound.{0}.1)).trans_eq (ofReal_inv_two_pow 159)
 
-private theorem ennreal_chernoff_rom_sum_le {qH num dfrExp outExp : ℕ}
-    (hdfr : 2 * qH * 2 ^ (outExp + 1) ≤ 2 ^ dfrExp) (hrom : num * 2 ^ (outExp + 1) ≤ 2 ^ 256) :
-    2 * (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + (num : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
-  have hdiv : ∀ {a m k : ℕ}, a * 2 ^ k ≤ 2 ^ m → (a : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ m) ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ := fun {a m k} h => by
-    rw [ENNReal.div_le_iff_le_mul (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num)))]
-    calc (a : ℝ≥0∞) = ((2 : ℝ≥0∞) ^ k)⁻¹ * ((a : ℝ≥0∞) * (2 : ℝ≥0∞) ^ k) := by
-          rw [mul_comm (a : ℝ≥0∞), ← mul_assoc, ENNReal.inv_mul_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
-      _ ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ * ((2 : ℝ≥0∞) ^ m) := by gcongr; exact_mod_cast h
-  have ht1 : 2 * (qH : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ ≤ ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ := by
+/-- **Finite union bound over `M` keys for a fixed message `m`.**
+If each diversified key `j : Fin M` satisfies the single-key fixed-message bound `≤ δ_single`
+under `ν`, then the probability that **at least one** of the `M` keys fails on `m` is at most
+`M * δ_single`.
+
+**Scope note:** This does **not** bound `pkeMaxKeyDfr` (which puts `⨆ j : Fin M, ⨆ m : Msg`
+inside the expectation over `(s, rho)`). -/
+theorem kopis_pke_union_bound_over_keys_fixed_msg (P : XiphosParams) (M : ℕ)
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Fin M → Ω → MatR (ZMod P.q) P.n P.ℓ)
+    (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
+    (m : Poly2 P) {δ_single : ℝ≥0∞}
+    (hsingle : ∀ j : Fin M,
+      ν.toOuterMeasure {ω | pkeDecrypt P (secS ω)
+        (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA j ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      δ_single) :
+    ν.toOuterMeasure {ω | ∃ j : Fin M, pkeDecrypt P (secS ω)
+      (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA j ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      (M : ℝ≥0∞) * δ_single := by
+  have hset : {ω | ∃ j : Fin M, pkeDecrypt P (secS ω)
+      (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA j ω) (secS ω)) m (secS' ω)) ≠ m} =
+      ⋃ j : Fin M, {ω | pkeDecrypt P (secS ω)
+        (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA j ω) (secS ω)) m (secS' ω)) ≠ m} := by
+    ext ω; simp
+  rw [hset]
+  exact (MeasureTheory.measure_iUnion_le _).trans <| by
+    rw [tsum_fintype]
+    exact (Finset.sum_le_sum fun j _ => hsingle j).trans_eq (by simp [Finset.sum_const, nsmul_eq_mul])
+
+/-- **Kopis-768 fixed-message union bound over `M = 10 ^ 6` keys (`≤ 2 ^ (-111)`).**
+Loses `log₂(10 ^ 6) ≈ 20` bits compared to single-key `2 ^ (-131)` and requires
+`KopisDfrIndependenceAssumption` on each key `j`. Does **not** bound `pkeMaxKeyDfr` or `2 ^ (-136)`. -/
+theorem kopis768_pke_multi_key_fixed_msg_union_bound {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Fin (10 ^ 6) → Ω → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (secS secS' : Ω → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (m : Poly2 xiphos768Params)
+    (hInd : ∀ j : Fin (10 ^ 6), KopisDfrIndependenceAssumption xiphos768Params ν (matA j) secS secS' m) :
+    ν.toOuterMeasure {ω | ∃ j : Fin (10 ^ 6), pkeDecrypt xiphos768Params (secS ω)
+      (pkeEncryptFromNonce xiphos768Params
+        (pkeKeyGenFromSamples xiphos768Params (matA j ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      ((2 : ℝ≥0∞) ^ 111)⁻¹ := by
+  refine (kopis_pke_union_bound_over_keys_fixed_msg xiphos768Params (10 ^ 6) ν matA secS secS' m
+    fun j => kopis768_pke_decrypt_fail_prob_le_of_independence ν (matA j) secS secS' m (hInd j)).trans ?_
+  have h10 : ((10 ^ 6 : ℕ) : ℝ≥0∞) ≤ ((2 : ℝ≥0∞) ^ 20) := by exact_mod_cast (by norm_num : 10 ^ 6 ≤ 2 ^ 20)
+  calc ((10 ^ 6 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 131)⁻¹
+      ≤ ((2 : ℝ≥0∞) ^ 20) * ((2 : ℝ≥0∞) ^ 131)⁻¹ := by gcongr
+    _ = ((2 : ℝ≥0∞) ^ 111)⁻¹ := by
+        rw [show (2 : ℝ≥0∞) ^ 131 = (2 : ℝ≥0∞) ^ 20 * (2 : ℝ≥0∞) ^ 111 by rw [← pow_add],
+          ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num))),
+          ← mul_assoc, ENNReal.mul_inv_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
+
+/-- **Kopis-1024 fixed-message union bound over `M = 10 ^ 6` keys (`≤ 2 ^ (-139)`).**
+Loses `log₂(10 ^ 6) ≈ 20` bits compared to single-key `2 ^ (-159)` and requires
+`KopisDfrIndependenceAssumption` on each key `j`. Does **not** bound `pkeMaxKeyDfr` or `2 ^ (-165)`. -/
+theorem kopis1024_pke_multi_key_fixed_msg_union_bound {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Fin (10 ^ 6) → Ω → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (secS secS' : Ω → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (m : Poly2 xiphos1024Params)
+    (hInd : ∀ j : Fin (10 ^ 6), KopisDfrIndependenceAssumption xiphos1024Params ν (matA j) secS secS' m) :
+    ν.toOuterMeasure {ω | ∃ j : Fin (10 ^ 6), pkeDecrypt xiphos1024Params (secS ω)
+      (pkeEncryptFromNonce xiphos1024Params
+        (pkeKeyGenFromSamples xiphos1024Params (matA j ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      ((2 : ℝ≥0∞) ^ 139)⁻¹ := by
+  refine (kopis_pke_union_bound_over_keys_fixed_msg xiphos1024Params (10 ^ 6) ν matA secS secS' m
+    fun j => kopis1024_pke_decrypt_fail_prob_le_of_independence ν (matA j) secS secS' m (hInd j)).trans ?_
+  have h10 : ((10 ^ 6 : ℕ) : ℝ≥0∞) ≤ ((2 : ℝ≥0∞) ^ 20) := by exact_mod_cast (by norm_num : 10 ^ 6 ≤ 2 ^ 20)
+  calc ((10 ^ 6 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 159)⁻¹
+      ≤ ((2 : ℝ≥0∞) ^ 20) * ((2 : ℝ≥0∞) ^ 159)⁻¹ := by gcongr
+    _ = ((2 : ℝ≥0∞) ^ 139)⁻¹ := by
+        rw [show (2 : ℝ≥0∞) ^ 159 = (2 : ℝ≥0∞) ^ 20 * (2 : ℝ≥0∞) ^ 139 by rw [← pow_add],
+          ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num))),
+          ← mul_assoc, ENNReal.mul_inv_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
+
+/-- Exact numerator matching `Xiphos.Security.unifiedRomTailNum` (kept local to avoid importing
+`UnifiedROM.lean`). -/
+def unifiedRomTailNumLocal (qH qD M : ℕ) : ℕ :=
+  76 * qH + 56 * qD + 16 * qD * (3 * qH + qD + M) + 18 * qD * (qH + qD) +
+    20 * ((1 + qH + qD) * (qH + qD) / 2) + 44 * (M * (M - 1) / 2)
+
+private theorem ennreal_chernoff_unified_rom_sum_le {qH num dfrExp outExp : ℕ}
+    (hdfr : 2 * (1 + 8 * qH) * 2 ^ (outExp + 1) ≤ 2 ^ dfrExp)
+    (hrom : num * 2 ^ (outExp + 1) ≤ 2 ^ 256) :
+    2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ +
+        (num : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ outExp)⁻¹ := by
+  have hdiv : ∀ {a m k : ℕ}, a * 2 ^ k ≤ 2 ^ m → (a : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ m) ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ :=
+    fun {a m k} h => by
+      rw [ENNReal.div_le_iff_le_mul (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num)))]
+      calc (a : ℝ≥0∞) = ((2 : ℝ≥0∞) ^ k)⁻¹ * ((a : ℝ≥0∞) * (2 : ℝ≥0∞) ^ k) := by
+            rw [mul_comm (a : ℝ≥0∞), ← mul_assoc, ENNReal.inv_mul_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
+        _ ≤ ((2 : ℝ≥0∞) ^ k)⁻¹ * ((2 : ℝ≥0∞) ^ m) := by gcongr; exact_mod_cast h
+  have ht1 : 2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ ≤ ((2 : ℝ≥0∞) ^ (outExp + 1))⁻¹ := by
     simpa only [div_eq_mul_inv, Nat.cast_mul, Nat.cast_ofNat] using hdiv hdfr
   exact (add_le_add ht1 (hdiv hrom)).trans_eq <| by
     rw [pow_succ, ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num))),
       ← mul_add, ENNReal.inv_two_add_inv_two, mul_one]
 
-/-- **Kopis-768 classical-ROM capstone bridge using Chernoff DFR `2 ^ (-131)`** (`2 ^ (-81)` / `2 ^ (-65)`). -/
+/-- **Kopis-768 unified classical-ROM arithmetic check at single-key Chernoff DFR `2 ^ (-131)`**
+(`2 ^ (-77)` at `(2^48, 2^32, 10^6)`, `2 ^ (-61)` at `(2^64, 2^40, 10^6)`).
+Uses the current Wave 9 unified classical-ROM formula (`2 * (1 + 8 * qH) * δ + unifiedRomTailNum / 2^256`),
+replacing the stale Wave 1 `2 * qH * δ` expression.
+
+**Honesty note:** Pure arithmetic evaluation assuming a hypothetical `δ = 2 ^ (-131)`. Lean does
+**not** prove `𝔼[pkeMaxKeyDfr] ≤ 2 ^ (-131)` (nor `2 ^ (-136)`). -/
 theorem kopis768_chernoff_dfr_rom_bridge_error_bound :
-    (2 * ((2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 131)⁻¹ +
-        ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 81)⁻¹) ∧
-    (2 * ((2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 131)⁻¹ +
-        ((12 * 2 ^ 64 + 2 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 65)⁻¹) :=
-  ⟨ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num), ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num)⟩
+    (2 * ((1 + 8 * 2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 131)⁻¹ +
+        (unifiedRomTailNumLocal (2 ^ 48) (2 ^ 32) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+      ((2 : ℝ≥0∞) ^ 77)⁻¹) ∧
+    (2 * ((1 + 8 * 2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 131)⁻¹ +
+        (unifiedRomTailNumLocal (2 ^ 64) (2 ^ 40) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+      ((2 : ℝ≥0∞) ^ 61)⁻¹) :=
+  ⟨ennreal_chernoff_unified_rom_sum_le (by norm_num) (by norm_num [unifiedRomTailNumLocal]),
+   ennreal_chernoff_unified_rom_sum_le (by norm_num) (by norm_num [unifiedRomTailNumLocal])⟩
 
-/-- **Kopis-1024 classical-ROM capstone bridge using Chernoff DFR `2 ^ (-159)`** (`2 ^ (-109)` / `2 ^ (-93)`). -/
+/-- **Kopis-1024 unified classical-ROM arithmetic check at single-key Chernoff DFR `2 ^ (-159)`**
+(`2 ^ (-105)` at `(2^48, 2^32, 10^6)`, `2 ^ (-89)` at `(2^64, 2^40, 10^6)`).
+Uses the current Wave 9 unified classical-ROM formula (`2 * (1 + 8 * qH) * δ + unifiedRomTailNum / 2^256`),
+replacing the stale Wave 1 `2 * qH * δ` expression.
+
+**Honesty note:** Pure arithmetic evaluation assuming a hypothetical `δ = 2 ^ (-159)`. Lean does
+**not** prove `𝔼[pkeMaxKeyDfr] ≤ 2 ^ (-159)` (nor `2 ^ (-165)`). -/
 theorem kopis1024_chernoff_dfr_rom_bridge_error_bound :
-    (2 * ((2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 159)⁻¹ +
-        ((12 * 2 ^ 48 + 2 * 2 ^ 32 * (3 * 2 ^ 48 + 2 ^ 32 + 10 ^ 6) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 109)⁻¹) ∧
-    (2 * ((2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 159)⁻¹ +
-        ((12 * 2 ^ 64 + 2 * 2 ^ 40 * (3 * 2 ^ 64 + 2 ^ 40 + 10 ^ 6) : ℕ) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤ ((2 : ℝ≥0∞) ^ 93)⁻¹) :=
-  ⟨ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num), ennreal_chernoff_rom_sum_le (by norm_num) (by norm_num)⟩
+    (2 * ((1 + 8 * 2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 159)⁻¹ +
+        (unifiedRomTailNumLocal (2 ^ 48) (2 ^ 32) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+      ((2 : ℝ≥0∞) ^ 105)⁻¹) ∧
+    (2 * ((1 + 8 * 2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 159)⁻¹ +
+        (unifiedRomTailNumLocal (2 ^ 64) (2 ^ 40) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
+      ((2 : ℝ≥0∞) ^ 89)⁻¹) :=
+  ⟨ennreal_chernoff_unified_rom_sum_le (by norm_num) (by norm_num [unifiedRomTailNumLocal]),
+   ennreal_chernoff_unified_rom_sum_le (by norm_num) (by norm_num [unifiedRomTailNumLocal])⟩
 
-/-- **Kopis-768 naive-QROM HHK17 cliff using Chernoff DFR `2 ^ (-131)`** (`2 ^ (-32)` / `1`). -/
+/-- **Kopis-768 naive-QROM HHK17 formula evaluation at single-key Chernoff DFR `2 ^ (-131)`**
+(`2 ^ (-32)` / `1`). Pure arithmetic identity; does not prove multi-key `pkeMaxKeyDfr`. -/
 theorem kopis768_chernoff_dfr_qrom_cliff_error_bound :
     8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 131 : ℝ)⁻¹ = (2 ^ 32 : ℝ)⁻¹ ∧ 8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 131 : ℝ)⁻¹ = 1 :=
   ⟨by norm_num, by norm_num⟩
 
-/-- **Kopis-1024 naive-QROM HHK17 cliff using Chernoff DFR `2 ^ (-159)`** (`2 ^ (-60)` / `2 ^ (-28)`). -/
+/-- **Kopis-1024 naive-QROM HHK17 formula evaluation at single-key Chernoff DFR `2 ^ (-159)`**
+(`2 ^ (-60)` / `2 ^ (-28)`). Pure arithmetic identity; does not prove multi-key `pkeMaxKeyDfr`. -/
 theorem kopis1024_chernoff_dfr_qrom_cliff_error_bound :
     8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 159 : ℝ)⁻¹ = (2 ^ 60 : ℝ)⁻¹ ∧ 8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 159 : ℝ)⁻¹ = (2 ^ 28 : ℝ)⁻¹ :=
   ⟨by norm_num, by norm_num⟩

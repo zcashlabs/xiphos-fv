@@ -15,6 +15,11 @@ Formalizes the three reuse boundaries of batch decapsulation (`docs/draft-str4d-
 
 Proves exact trace and output equivalence to scalar `XiphosDecap`, shared Phase-1 invocation
 independence, mispaired-trial rejection, and cross-trial isolation.
+
+**Caller obligation (`InvId` freshness):** `batchPhase2Checked` rejects mismatched
+`(trialId, invId)` pairs when `inv₁ ≠ inv₂`, but uniqueness/freshness of `InvId` values across
+concurrent closure invocations sharing the same `(keyId, ctId)` is a **caller obligation** not
+enforced inside Lean.
 -/
 
 namespace Xiphos.Batch
@@ -62,7 +67,11 @@ structure TrialPhase1State (P : XiphosPrimitives) (KeyId CtId : Type) where
   /-- Fallback matrix seed `H_fb(z, cth)`. -/ dummyMatSeed : P.Seed
 
 /-- Explicit `(trialId, invId)` completion identity binding a closure result to both its
-Phase-1 trial `(keyId, ctId)` and its specific closure invocation `invId`. -/
+Phase-1 trial `(keyId, ctId)` and its specific closure invocation `invId`.
+
+**Caller obligation:** Callers must assign a fresh, distinct `InvId` to every concurrent closure
+invocation sharing the same `TrialId`. Lean proves rejection when `inv₁ ≠ inv₂` but does not
+enforce allocator freshness. -/
 abbrev CompletionId (KeyId CtId InvId : Type) : Type := TrialId KeyId CtId × InvId
 
 /-- Closure result tagged with the `CompletionId` `(trialId, invId)` whose invocation produced
@@ -100,7 +109,8 @@ def batchPhase2 (P : XiphosPrimitives) {KeyId CtId T : Type}
   (batchPhase2Trace P st inner).output
 
 /-- Identity-checked Phase 2: routes any mismatched `CompletionId` `(trialId, invId)` through
-`.err`, preventing both cross-trial mispairing and same-trial cross-invocation substitution. -/
+`.err`, preventing both cross-trial mispairing and same-trial cross-invocation substitution
+(assuming the caller supplies fresh, distinct `InvId` values per invocation). -/
 def batchPhase2Checked (P : XiphosPrimitives) {KeyId CtId InvId T : Type}
     [DecidableEq KeyId] [DecidableEq CtId] [DecidableEq InvId]
     (st : TrialPhase1State P KeyId CtId) (invId : InvId)

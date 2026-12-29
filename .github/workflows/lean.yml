@@ -4,11 +4,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: leanprover/lean-action@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
         with:
           build-args: "--wfail Xiphos MetaCheck CensusCheck"
-      - name: Endpoint census check
+      - name: Endpoint census check (name-marker based)
         run: ./scripts/check_endpoint_census.sh
       - name: Csimp census check
         run: ./scripts/check_csimp_census.sh
@@ -16,5 +16,5 @@ jobs:
         run: ./scripts/check_no_umbrella_imports.sh
       - name: Build coverage check
         run: ./scripts/check_build_coverage.sh
-      - name: Rust differential vector check
-        run: python3 scripts/check_rust_vectors.py
+      - name: Rust vector check (pinned snapshot vectors/xiphos768.json + SHA-256)
+        run: python3 scripts/check_rust_vectors.py --vectors-json vectors/xiphos768.json --require-ref

@@ -21,11 +21,25 @@ public import Xiphos.Kopis.Bridge
 # Concrete security capstones for Xiphos-768 and Xiphos-1024
 
 Specializes the classical-ROM, Decision-MLWR, AEAD IND-CPA, adaptive unlinkability, and Berik
-U-12 zero-`s` leakage reductions to concrete Kopis-768 / Kopis-1024 types at `M = 10^6`, 256-bit
-hashes/seeds (`2^256`), and Kopis key-averaged HHK17 DFRs `δ_768 = 2⁻¹³⁶`, `δ_1024 = 2⁻¹⁶⁵`.
-Residual assumptions (MLWR, AEAD, `genMat`/`genSecret` XOF pseudorandomness, key-averaged DFR,
-and spreadness) appear as explicit hypotheses or advantage terms; QROM figures are algebraic
-evaluations of published formulas from `QROMBounds`.
+U-12 zero-`s` leakage reductions to concrete Kopis-768 / Kopis-1024 types at `M = 10^6` and
+256-bit hashes/seeds (`2^256`).
+
+## Scope & residual assumptions
+
+* **Selective challenge scope:** `pt0, pt1, challengeIdx, epkStar` are fixed in `ucfg.cfg` before
+  the adversary receives the public view (not adaptively chosen).
+* **DFR targets are external assumptions:** `δ_768 = 2⁻¹³⁶` and `δ_1024 = 2⁻¹⁶⁵` for key-averaged
+  multi-key `𝔼_{s,rho}[pkeMaxKeyDfr]` are **not** proved in Lean (`Xiphos.Kopis.DFR` proves only
+  fixed-message single-key bounds `2⁻¹³¹` / `2⁻¹⁵⁹` conditional on
+  `KopisDfrIndependenceAssumption`, and `2⁻¹¹¹` / `2⁻¹³⁹` for fixed `m` via union bound over
+  `10^6` keys). Generic `dfrExp`-parameterized capstones are provided as
+  `xiphos{768,1024}_unified_rom_capstone_of_dfr`.
+* **Key expansion, MLWR, spreadness, and arithmetic conjuncts:** `unifiedGame0Dist` samples
+  `(s, matSeed, z)` independently (see `Xiphos.Kopis.Bridge.kopis_idealHkg_to_modelKeyDist_le`);
+  the unified capstones use **seed-visible** MLWR (`seededMlwrAdvantage`), distinct from
+  matrix-only MLWR; the `2⁻⁸² / 2⁻⁶⁶` and `2⁻¹¹¹ / 2⁻⁹⁵` conjuncts are **config-independent
+  arithmetic evaluations of the ROM + DFR terms alone**, excluding `γ`, AEAD, `genSecret`, and
+  MLWR terms; QROM figures are algebraic evaluations of published formulas from `QROMBounds`.
 -/
 
 namespace Xiphos.Capstones
@@ -291,16 +305,92 @@ noncomputable def kopis1024ByteMKeyPkeScheme :=
   kopisByteMKeyPkeScheme xiphos1024Params kopis1024Codec
     (cbdSecretPMF xiphos1024Params) (cbdSecretPMF xiphos1024Params)
 
+/-- **Concrete Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`,
+parametric DFR `2 ^ (-dfrExp)`).** Avoids hard-coding an unproved Kopis `pkeMaxKeyDfr` exponent:
+`dfrExp` is a parameter whose key-averaged multi-key DFR hypothesis `hDFR` remains an explicit
+external assumption. Selective challenge scope (`pt0, pt1, challengeIdx, epkStar` fixed in
+`ucfg.cfg`); independent `(s, matSeed, z)` sampling; seed-visible MLWR. Classical ROM only. -/
+theorem xiphos768_unified_rom_capstone_of_dfr
+    (T : XiphosTypes)
+    (hSecVec : T.SecretVec = VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (hSeedT : T.Seed = Bytes 32) (hMsgT : T.Msg = Bytes 32)
+    (_hDivT : T.Div = Bytes 11) (hPkT : T.Pk = Bytes xiphos768Params.pkSize)
+    (hCtT : T.Ct = Bytes xiphos768Params.ctSize)
+    (hSST : T.SharedSecret = Bytes 32) (hPkhT : T.PkHash = Bytes 32)
+    (hCthT : T.CtHash = Bytes 32) (_hFoT : T.FoRand = Bytes 32)
+    (ucfg : UnifiedConfig T
+      (VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (PolyT xiphos768Params) (PolyT xiphos768Params) (10 ^ 6))
+    (hKeyCfg : ∀ (A : MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+        (s : T.SecretVec),
+      ucfg.cfg.pke.keyCfg.roundProd A s =
+        kopis768MKeyPkeScheme.keyCfg.roundProd A (cast hSecVec s))
+    (hKeyDist : ∀ s : T.SecretVec,
+      ucfg.cfg.pke.keyCfg.secretDist s =
+        cbdSecretPMF xiphos768Params (cast hSecVec s))
+    (hEnc : ∀ A b s' (m : T.Msg),
+      ucfg.cfg.pke.encrypt A b s' m =
+        kopis768ByteMKeyPkeScheme.encrypt A b s' (cast hMsgT m))
+    (hEncPk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.encodePk rho b =
+        cast hPkT.symm (kopisEncodePk xiphos768Params kopis768Codec (cast hSeedT rho) b))
+    (hEncCt : ∀ ct,
+      ucfg.cfg.encodeCt ct =
+        cast hCtT.symm (kopisEncodeCt xiphos768Params kopis768Codec ct))
+    {dfrExp : ℕ} {γ ε_aead : ℝ≥0∞}
+    (hDFR : ∑' s : T.SecretVec, cbdSecretPMF xiphos768Params (cast hSecVec s) *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹)
+    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+      (uniform T.FoRand).toOuterMeasure {r | ucfg.cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ (c : T.AeadCt),
+      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
+    let totalBound : ℝ≥0∞ := unifiedCapTotal ucfg A qH qD dfrExp γ ε_aead
+    mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6) = 768000000 ∧
+      pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound ∧
+      (guessBitGame (unifiedGame0Dist ucfg A)) true ≤ (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * totalBound ∧
+      (∀ (s : T.SecretVec) (rho : T.Seed),
+        ucfg.cfg.alg.derivePk s rho =
+          cast hPkT.symm (kopisEncodePk xiphos768Params kopis768Codec (cast hSeedT rho)
+            (kopis768MKeyPkeScheme.keyCfg.roundProd (ucfg.cfg.genMat rho) (cast hSecVec s)))) ∧
+      (∀ (s : T.SecretVec) (rho : T.Seed) (r : T.FoRand) (m : T.Msg),
+        ucfg.cfg.alg.pkeEncrypt r (ucfg.cfg.alg.derivePk s rho) m =
+          cast hCtT.symm (kopisEncodeCt xiphos768Params kopis768Codec
+            (kopis768ByteMKeyPkeScheme.encrypt (ucfg.cfg.genMat rho)
+              (kopis768MKeyPkeScheme.keyCfg.roundProd (ucfg.cfg.genMat rho) (cast hSecVec s))
+              (ucfg.cfg.genSecret r) (cast hMsgT m)))) := by
+  have hcard {α : Type} [Fintype α] (h : α = Bytes 32) : Fintype.card α = 2 ^ 256 := by
+    subst h; exact card_bytes32
+  have hDFR' : ∑' s : T.SecretVec, ucfg.cfg.pke.keyCfg.secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ := by
+    simpa only [hKeyDist] using hDFR
+  have hbase := unified_rom_capstone_of ucfg
+    (hcard hSeedT) (hcard hMsgT) (hcard hSST) (hcard hPkhT) (hcard hCthT)
+    hDFR' hSpread hAead A hqRO hqD
+  refine ⟨xiphos768_samples_eq, hbase.1, hbase.2, ?_, ?_⟩
+  · intro s rho
+    rw [← ucfg.encodePk_roundProd s rho, hEncPk, hKeyCfg]
+  · intro s rho r m
+    rw [← ucfg.encodeCt_encrypt s rho r m, hEncCt, hEnc, hKeyCfg]
+
 /-- **Concrete Xiphos-768 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
-Pins concrete Kopis-768 types (`VecR`/`MatR`/`PolyT` over `xiphos768Params`, `Bytes 32` seeds and
-messages, `Bytes 11` diversifiers, `Bytes 992` public keys, `Bytes 1088` ciphertexts),
-`kopis768ByteMKeyPkeScheme` (wrapping `kopis768MKeyPkeScheme` via `deserializeElem1`),
-`kopisEncodePk`/`kopisEncodeCt` over `kopis768Codec`, and key-averaged HHK17 DFR `δ_768 = 2⁻¹³⁶`
-over `cbdSecretPMF xiphos768Params`. All type/scheme hypotheses are plain typed equalities (zero
-`HEq`) and are used to derive the concrete `alg.derivePk` and `alg.pkeEncrypt` wire-format
-identities in the conclusion. Explicitly assumes selective challenge scope (`pt0, pt1, challengeIdx,
-epkStar` are fixed in `ucfg.cfg`). Residual MLWR, AEAD, `genSecret` XOF pseudorandomness,
-key-averaged DFR, and spreadness terms remain explicit. Classical ROM only. -/
+Specializes `xiphos768_unified_rom_capstone_of_dfr` to the **external, unproved** key-averaged
+DFR target `δ_768 = 2⁻¹³⁶` (Lean's `Kopis.DFR` proves only fixed-message single-key `2⁻¹³¹`
+conditionally under `KopisDfrIndependenceAssumption`, not `𝔼[pkeMaxKeyDfr] ≤ 2⁻¹³⁶`).
+The final two conjuncts (`≤ 2⁻⁸²` / `≤ 2⁻⁶⁶`) are **config-independent arithmetic evaluations of
+the ROM + DFR terms alone**, excluding `γ`, AEAD, `genSecret`, and seed-visible MLWR terms.
+Explicitly assumes selective challenge scope (`pt0, pt1, challengeIdx, epkStar` fixed in
+`ucfg.cfg`). Classical ROM only. -/
 theorem xiphos768_unified_rom_capstone
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
@@ -380,16 +470,92 @@ theorem xiphos768_unified_rom_capstone
   · intro s rho r m
     rw [← ucfg.encodeCt_encrypt s rho r m, hEncCt, hEnc, hKeyCfg]
 
+/-- **Concrete Xiphos-1024 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`,
+parametric DFR `2 ^ (-dfrExp)`).** Avoids hard-coding an unproved Kopis `pkeMaxKeyDfr` exponent:
+`dfrExp` is a parameter whose key-averaged multi-key DFR hypothesis `hDFR` remains an explicit
+external assumption. Selective challenge scope (`pt0, pt1, challengeIdx, epkStar` fixed in
+`ucfg.cfg`); independent `(s, matSeed, z)` sampling; seed-visible MLWR. Classical ROM only. -/
+theorem xiphos1024_unified_rom_capstone_of_dfr
+    (T : XiphosTypes)
+    (hSecVec : T.SecretVec = VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (hSeedT : T.Seed = Bytes 32) (hMsgT : T.Msg = Bytes 32)
+    (_hDivT : T.Div = Bytes 11) (hPkT : T.Pk = Bytes xiphos1024Params.pkSize)
+    (hCtT : T.Ct = Bytes xiphos1024Params.ctSize)
+    (hSST : T.SharedSecret = Bytes 32) (hPkhT : T.PkHash = Bytes 32)
+    (hCthT : T.CtHash = Bytes 32) (_hFoT : T.FoRand = Bytes 32)
+    (ucfg : UnifiedConfig T
+      (VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (PolyT xiphos1024Params) (PolyT xiphos1024Params) (10 ^ 6))
+    (hKeyCfg : ∀ (A : MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+        (s : T.SecretVec),
+      ucfg.cfg.pke.keyCfg.roundProd A s =
+        kopis1024MKeyPkeScheme.keyCfg.roundProd A (cast hSecVec s))
+    (hKeyDist : ∀ s : T.SecretVec,
+      ucfg.cfg.pke.keyCfg.secretDist s =
+        cbdSecretPMF xiphos1024Params (cast hSecVec s))
+    (hEnc : ∀ A b s' (m : T.Msg),
+      ucfg.cfg.pke.encrypt A b s' m =
+        kopis1024ByteMKeyPkeScheme.encrypt A b s' (cast hMsgT m))
+    (hEncPk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.encodePk rho b =
+        cast hPkT.symm (kopisEncodePk xiphos1024Params kopis1024Codec (cast hSeedT rho) b))
+    (hEncCt : ∀ ct,
+      ucfg.cfg.encodeCt ct =
+        cast hCtT.symm (kopisEncodeCt xiphos1024Params kopis1024Codec ct))
+    {dfrExp : ℕ} {γ ε_aead : ℝ≥0∞}
+    (hDFR : ∑' s : T.SecretVec, cbdSecretPMF xiphos1024Params (cast hSecVec s) *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹)
+    (hSpread : ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
+      (uniform T.FoRand).toOuterMeasure {r | ucfg.cfg.alg.pkeEncrypt r pk m' = ct} ≤ γ)
+    (hAead : ∀ (c : T.AeadCt),
+      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
+    let totalBound : ℝ≥0∞ := unifiedCapTotal ucfg A qH qD dfrExp γ ε_aead
+    mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6) = 1024000000 ∧
+      pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤ totalBound ∧
+      (guessBitGame (unifiedGame0Dist ucfg A)) true ≤ (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * totalBound ∧
+      (∀ (s : T.SecretVec) (rho : T.Seed),
+        ucfg.cfg.alg.derivePk s rho =
+          cast hPkT.symm (kopisEncodePk xiphos1024Params kopis1024Codec (cast hSeedT rho)
+            (kopis1024MKeyPkeScheme.keyCfg.roundProd (ucfg.cfg.genMat rho) (cast hSecVec s)))) ∧
+      (∀ (s : T.SecretVec) (rho : T.Seed) (r : T.FoRand) (m : T.Msg),
+        ucfg.cfg.alg.pkeEncrypt r (ucfg.cfg.alg.derivePk s rho) m =
+          cast hCtT.symm (kopisEncodeCt xiphos1024Params kopis1024Codec
+            (kopis1024ByteMKeyPkeScheme.encrypt (ucfg.cfg.genMat rho)
+              (kopis1024MKeyPkeScheme.keyCfg.roundProd (ucfg.cfg.genMat rho) (cast hSecVec s))
+              (ucfg.cfg.genSecret r) (cast hMsgT m)))) := by
+  have hcard {α : Type} [Fintype α] (h : α = Bytes 32) : Fintype.card α = 2 ^ 256 := by
+    subst h; exact card_bytes32
+  have hDFR' : ∑' s : T.SecretVec, ucfg.cfg.pke.keyCfg.secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ := by
+    simpa only [hKeyDist] using hDFR
+  have hbase := unified_rom_capstone_of ucfg
+    (hcard hSeedT) (hcard hMsgT) (hcard hSST) (hcard hPkhT) (hcard hCthT)
+    hDFR' hSpread hAead A hqRO hqD
+  refine ⟨xiphos1024_samples_eq, hbase.1, hbase.2, ?_, ?_⟩
+  · intro s rho
+    rw [← ucfg.encodePk_roundProd s rho, hEncPk, hKeyCfg]
+  · intro s rho r m
+    rw [← ucfg.encodeCt_encrypt s rho r m, hEncCt, hEnc, hKeyCfg]
+
 /-- **Concrete Xiphos-1024 Unified Classical-ROM IND-CCA2 + Berik U-12 Capstone (`M = 10^6`).**
-Pins concrete Kopis-1024 types (`VecR`/`MatR`/`PolyT` over `xiphos1024Params`, `Bytes 32` seeds and
-messages, `Bytes 11` diversifiers, `Bytes 1312` public keys, `Bytes 1472` ciphertexts),
-`kopis1024ByteMKeyPkeScheme` (wrapping `kopis1024MKeyPkeScheme` via `deserializeElem1`),
-`kopisEncodePk`/`kopisEncodeCt` over `kopis1024Codec`, and key-averaged HHK17 DFR `δ_1024 = 2⁻¹⁶⁵`
-over `cbdSecretPMF xiphos1024Params`. All type/scheme hypotheses are plain typed equalities (zero
-`HEq`) and are used to derive the concrete `alg.derivePk` and `alg.pkeEncrypt` wire-format
-identities in the conclusion. Explicitly assumes selective challenge scope (`pt0, pt1, challengeIdx,
-epkStar` are fixed in `ucfg.cfg`). Residual MLWR, AEAD, `genSecret` XOF pseudorandomness,
-key-averaged DFR, and spreadness terms remain explicit. Classical ROM only. -/
+Specializes `xiphos1024_unified_rom_capstone_of_dfr` to the **external, unproved** key-averaged
+DFR target `δ_1024 = 2⁻¹⁶⁵` (Lean's `Kopis.DFR` proves only fixed-message single-key `2⁻¹⁵⁹`
+conditionally under `KopisDfrIndependenceAssumption`, not `𝔼[pkeMaxKeyDfr] ≤ 2⁻¹⁶⁵`).
+The final two conjuncts (`≤ 2⁻¹¹¹` / `≤ 2⁻⁹⁵`) are **config-independent arithmetic evaluations of
+the ROM + DFR terms alone**, excluding `γ`, AEAD, `genSecret`, and seed-visible MLWR terms.
+Explicitly assumes selective challenge scope (`pt0, pt1, challengeIdx, epkStar` fixed in
+`ucfg.cfg`). Classical ROM only. -/
 theorem xiphos1024_unified_rom_capstone
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
@@ -589,10 +755,11 @@ theorem rom_dfr_hop_sum_eq (qH qD M : ℕ) (δ : ℝ≥0∞) :
       (unifiedRomTailNum qH qD M : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) := by
   congr 1; simp only [Nat.cast_add, Nat.cast_mul, Nat.cast_one, Nat.cast_ofNat]; ring
 
-/-- **Xiphos-768 finite-security numerical bounds (`M = 10^6`, `δ_768 = 2⁻¹³⁶`, `2^256`).**
-Exact unified classical-ROM + key-averaged HHK17 DFR bound (`2(1 + 8 qH) δ + unifiedRomTailNum / 2^256`)
-is `≤ 2⁻⁸²` at `(2^48, 2^32)` and `≤ 2⁻⁶⁶` at `(2^64, 2^40)` (excluding residual MLWR/AEAD/spreadness
-and `genSecret` XOF terms); published QROM DFR formula evaluates to `2⁻³⁷` and `2⁻⁵`. -/
+/-- **Xiphos-768 config-independent finite-security arithmetic (`M = 10^6`, assumed `δ_768 = 2⁻¹³⁶`, `2^256`).**
+Pure arithmetic evaluation of `2(1 + 8 qH) δ + unifiedRomTailNum / 2^256` (`≤ 2⁻⁸²` at
+`(2^48, 2^32)` and `≤ 2⁻⁶⁶` at `(2^64, 2^40)`) and the published QROM DFR formula (`2⁻³⁷`, `2⁻⁵`).
+**Excludes** spreadness (`γ`), AEAD (`ε_aead`, IND-CPA, INT-CTXT), `genSecret`, and MLWR terms,
+and assumes the external unproved DFR target `δ_768 = 2⁻¹³⁶` (not derived by `Xiphos.Kopis.DFR`). -/
 theorem xiphos768_finite_security :
     (2 * ((1 + 8 * 2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹ +
         (unifiedRomTailNum (2 ^ 48) (2 ^ 32) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤
@@ -609,10 +776,11 @@ theorem xiphos768_finite_security :
    xiphos768_qrom_dfr_q48_error_bound.2.2,
    xiphos768_qrom_dfr_q64_error_bound.2.2⟩
 
-/-- **Xiphos-1024 finite-security numerical bounds (`M = 10^6`, `δ_1024 = 2⁻¹⁶⁵`, `2^256`).**
-Exact unified classical-ROM + key-averaged HHK17 DFR bound (`2(1 + 8 qH) δ + unifiedRomTailNum / 2^256`)
-is `≤ 2⁻¹¹¹` at `(2^48, 2^32)` and `≤ 2⁻⁹⁵` at `(2^64, 2^40)` (excluding residual MLWR/AEAD/spreadness
-and `genSecret` XOF terms); published QROM DFR formula evaluates to `2⁻⁶⁶` and `2⁻³⁴`. -/
+/-- **Xiphos-1024 config-independent finite-security arithmetic (`M = 10^6`, assumed `δ_1024 = 2⁻¹⁶⁵`, `2^256`).**
+Pure arithmetic evaluation of `2(1 + 8 qH) δ + unifiedRomTailNum / 2^256` (`≤ 2⁻¹¹¹` at
+`(2^48, 2^32)` and `≤ 2⁻⁹⁵` at `(2^64, 2^40)`) and the published QROM DFR formula (`2⁻⁶⁶`, `2⁻³⁴`).
+**Excludes** spreadness (`γ`), AEAD (`ε_aead`, IND-CPA, INT-CTXT), `genSecret`, and MLWR terms,
+and assumes the external unproved DFR target `δ_1024 = 2⁻¹⁶⁵` (not derived by `Xiphos.Kopis.DFR`). -/
 theorem xiphos1024_finite_security :
     (2 * ((1 + 8 * 2 ^ 48 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹ +
         (unifiedRomTailNum (2 ^ 48) (2 ^ 32) (10 ^ 6) : ℝ≥0∞) / ((2 : ℝ≥0∞) ^ 256) ≤

@@ -62,7 +62,14 @@ def draftUnlinkabilityDiversifiers {Div : Type*} (d0 d1 dStar : Div)
   dStar_ne_d1 := fun _ => h1
 
 /-- Adversary's view in the `M`-key unlinkability game: `M` diversified public keys from `sk_0`,
-`M` diversified public keys from `sk_1`, and one challenge public key `(A*, b*)` from `sk_b`. -/
+`M` diversified public keys from `sk_1`, and one challenge public key `(A*, b*)` from `sk_b`.
+
+**Wire-PK note (CF-06 / CF-10):** When instantiated with `Matrix = T.Seed`, this is the
+transmitted wire public-key view `(ρ, b)` (matching `Kopis/Bridge.lean`'s `kopisEncodePk`). When
+instantiated with an expanded matrix type `Matrix`, it models the strictly weaker *matrix-only*
+view `(genMat ρ, b)` that hides `ρ` (see `const_genMat_hides_seed_from_matrix_view`). Use
+`AdaptiveSeededUnlinkabilityAdversary` / `adaptive_seeded_unlinkability_prob_le` for the wire-PK
+`(ρ, b)` classical-ROM theorem. -/
 abbrev UnlinkabilityView (Matrix Sample : Type*) (M : ℕ) :=
   MLWRInstance Matrix Sample M × MLWRInstance Matrix Sample M × (Matrix × Sample)
 
@@ -509,8 +516,9 @@ theorem unlinkDivInitLog_outside_badKeys {T : XiphosTypes} {M : ℕ}
     obtain ⟨j, -, rfl⟩ := List.mem_map.mp h1
     exact hx (Or.inr ⟨divs.d1 j, rfl⟩)
 
-/-- Assemble an `UnlinkabilityView` from two `(M + 1)`-block seeded MLWR instances and bit `b`,
-expanding each seed `rho` through `genMat`. -/
+/-- Assemble a *matrix-only* `UnlinkabilityView` from two `(M + 1)`-block seeded MLWR instances
+and bit `b`, expanding each seed `rho` through `genMat` (hiding `rho` itself; cf.
+`const_genMat_hides_seed_from_matrix_view`). -/
 def unlinkViewFromSeededPair {Seed Matrix Sample : Type*} {M : ℕ}
     (genMat : Seed → Matrix)
     (inst0 inst1 : MLWRInstance Seed Sample (M + 1)) (b : Bool) :
@@ -518,6 +526,22 @@ def unlinkViewFromSeededPair {Seed Matrix Sample : Type*} {M : ℕ}
   unlinkViewFromPair
     (fun j => genMat (inst0.1 j), inst0.2)
     (fun j => genMat (inst1.1 j), inst1.2) b
+
+/-- **CF-06 / CF-10 separation lemma (constant `genMat`).** When `genMat` is constant
+(`∀ ρ, genMat ρ = m₀`), the matrix-only view `unlinkViewFromSeededPair` erases all seed
+information (mapping distinct challenge seeds `r₀ ≠ r₁` with identical `Sample` vectors to the
+exact same view), whereas the wire public-key view `unlinkViewFromPair` exposes the challenge
+seed directly and distinguishes them. -/
+theorem const_genMat_hides_seed_from_matrix_view {Seed Matrix Sample : Type*} {M : ℕ}
+    (m₀ : Matrix) (r₀ r₁ : Seed) (hr : r₀ ≠ r₁) (u : Fin (M + 1) → Sample) (b : Bool) :
+    let instA : MLWRInstance Seed Sample (M + 1) := (fun _ => r₀, u)
+    let instB : MLWRInstance Seed Sample (M + 1) := (fun _ => r₁, u)
+    unlinkViewFromSeededPair (fun _ => m₀) instA instA b =
+      unlinkViewFromSeededPair (fun _ => m₀) instB instB b ∧
+    unlinkViewFromPair instA instA b ≠ unlinkViewFromPair instB instB b := by
+  refine ⟨by cases b <;> rfl, fun h => hr ?_⟩
+  have hstar := congrArg (fun v => v.2.2.1) h
+  cases b <;> simpa [unlinkViewFromPair] using hstar
 
 /-- **Real adaptive classical-ROM `M`-key unlinkability game.** Samples independent `s0, s1`,
 independent root seeds `ms0, ms1 ← uniform T.Seed`, independent `(M + 1)`-block seed tuples
@@ -779,7 +803,12 @@ theorem adaptive_unlinkability_prob_le {T : XiphosTypes}
 /-- **Adaptive classical-ROM `M`-key unlinkability (matrix-uniform MLWR + `ε_genMat` form).**
 Composes `adaptive_unlinkability_prob_le` with `mlwrAdvantage_ofSeeded_le` on both `(M + 1)`-block
 MLWR hops, leaving standard matrix-uniform `(M + 1)`-block Decision-MLWR advantages, explicit
-`genMatDistAdvantage` XOF terms, and the adaptive `H_div` + `ms0 = ms1` bound. -/
+`genMatDistAdvantage` XOF terms, and the adaptive `H_div` + `ms0 = ms1` bound.
+
+**Honesty note (CF-06 / CF-10):** This theorem applies to the *matrix-only* view `(genMat ρ, b)`
+which hides `ρ` behind `genMat`. For the transmitted wire public-key view `(ρ, b)` (matching
+`kopisEncodePk`), use `adaptive_seeded_unlinkability_prob_le`, which reduces to seeded
+Decision-MLWR (`cfg.ofSeeded genMat`). -/
 theorem adaptive_unlinkability_matrix_mlwr_prob_le {T : XiphosTypes}
     {Secret Matrix Sample : Type*} [Fintype Matrix] [Nonempty Matrix]
     [Fintype Sample] [Nonempty Sample] {M : ℕ}
@@ -870,5 +899,687 @@ theorem adaptive_unlinkability_matrix_mlwr_prob_le {T : XiphosTypes}
            D1mat.run (A1, u)))) +
         (2 * (A.q .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed := by gcongr
     _ = _ := by ac_rfl
+
+/-! ## Wire public-key `(ρ, b)` adaptive classical-ROM unlinkability (`H_div`-first, CF-06/CF-10) -/
+
+/-- Adaptive adversary in the classical-ROM `M`-key unlinkability game receiving the transmitted
+wire public-key view `UnlinkabilityView T.Seed Sample M` (pairs `(ρ, b)`, matching
+`kopisEncodePk`). -/
+structure AdaptiveSeededUnlinkabilityAdversary (T : XiphosTypes) (Sample : Type*) (M : ℕ) where
+  /-- Computation producing the adversary's guess bit from wire-PK `view` and oracle access. -/
+  run : UnlinkabilityView T.Seed Sample M → MultiOracleComp (xiphosOracleSpec T) Bool
+  /-- Per-oracle query budget valid on every view. -/
+  q : XiphosOracleId → ℕ
+  /-- Query budget certificate. -/
+  queryBound : ∀ view, (run view).QueryBound q
+
+/-- Wrap an `AdaptiveSeededUnlinkabilityAdversary` into a plain `UnlinkabilityAdversary` running
+against fresh lazy random oracles starting from `[]`. -/
+noncomputable def AdaptiveSeededUnlinkabilityAdversary.toPlain {T : XiphosTypes}
+    {Sample : Type*} {M : ℕ} (A : AdaptiveSeededUnlinkabilityAdversary T Sample M) :
+    UnlinkabilityAdversary T.Seed Sample M where
+  run view := ((A.run view).runRandom []).map Prod.fst
+
+/-- Query `H_div(ms, d j)` sequentially for `j = 0, ..., k - 1`, returning `Fin k → T.Seed`.
+When evaluated from a shared lazy random-oracle log, repeated `(ms, d)` queries automatically
+return identical seeds (correctly modeling the `ms0 = ms1` collision event). -/
+def queryDivTuple {T : XiphosTypes} (ms : T.Seed) :
+    (k : ℕ) → (Fin k → T.Div) → MultiOracleComp (xiphosOracleSpec T) (Fin k → T.Seed)
+  | 0, _ => .pure Fin.elim0
+  | k + 1, d =>
+    queryDivTuple ms k (Fin.init d) >>= fun pref =>
+      .query .H_div (ms, d (Fin.last k)) fun r =>
+        .pure (Fin.snoc pref r)
+
+/-- Exact eager/lazy equivalence for `queryDivTuple` on fresh injective `(ms, d j)` keys: the
+output distribution equals sampling `rho ← uniform (Fin k → T.Seed)` and running `f rho` from any
+log `target rho` agreeing with `(ms, d j) ↦ rho j` and matching `log` elsewhere. -/
+theorem runRandom_queryDivTuple_fst_eq {T : XiphosTypes} {α : Type} (ms : T.Seed) :
+    ∀ (k : ℕ) (d : Fin k → T.Div) (_hd : Function.Injective d)
+      (log : (xiphosOracleSpec T).Log)
+      (_hfresh : ∀ j : Fin k, log.dlookup ⟨.H_div, (ms, d j)⟩ = none)
+      (f : (Fin k → T.Seed) → MultiOracleComp (xiphosOracleSpec T) α)
+      (target : (Fin k → T.Seed) → (xiphosOracleSpec T).Log)
+      (_ht_in : ∀ rho j, (target rho).dlookup ⟨.H_div, (ms, d j)⟩ = some (rho j))
+      (_ht_out : ∀ rho x, (∀ j, x ≠ ⟨.H_div, (ms, d j)⟩) →
+        (target rho).dlookup x = log.dlookup x),
+      ((queryDivTuple ms k d >>= f).runRandom log).map Prod.fst =
+        ((uniform (Fin k → T.Seed)).bind fun rho => (f rho).runRandom (target rho)).map Prod.fst
+  | 0, d, _, log, _, f, target, _, ht_out => by
+    have hcard : Fintype.card (Fin 0 → T.Seed) = 1 := by simp
+    have hcongr : ((f Fin.elim0).runRandom log).map Prod.fst =
+        ((f Fin.elim0).runRandom (target Fin.elim0)).map Prod.fst :=
+      runRandom_fst_congr _ fun x => (ht_out Fin.elim0 x (fun j => Fin.elim0 j)).symm
+    have huniq (rho : Fin 0 → T.Seed) : rho = Fin.elim0 := funext fun j => Fin.elim0 j
+    simp only [queryDivTuple, Bind.bind, MultiOracleComp.bind]
+    rw [hcongr, PMF.map_bind]
+    ext a
+    rw [PMF.bind_apply, tsum_eq_single Fin.elim0]
+    · simp only [uniform_apply, hcard, Nat.cast_one, inv_one, one_mul]
+    · intro rho hne; exact absurd (huniq rho) hne
+  | k + 1, d, hd, log, hfresh, f, target, ht_in, ht_out => by
+    have hd_init : Function.Injective (Fin.init d) := fun i j h => by
+      have := hd (by simpa [Fin.init] using h)
+      exact Fin.castSucc_injective k this
+    have hfresh_init : ∀ j : Fin k, log.dlookup ⟨.H_div, (ms, Fin.init d j)⟩ = none :=
+      fun j => hfresh j.castSucc
+    let extLog (pref : Fin k → T.Seed) : (xiphosOracleSpec T).Log :=
+      ((List.finRange k).map fun j => ⟨⟨.H_div, (ms, Fin.init d j)⟩, pref j⟩) ++ log
+    have hnd_pref (pref : Fin k → T.Seed) :
+        (((List.finRange k).map fun j =>
+          (⟨⟨.H_div, (ms, Fin.init d j)⟩, pref j⟩ :
+            Σ x : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range x.1))).NodupKeys := by
+      change (((List.finRange k).map fun j =>
+        (⟨⟨.H_div, (ms, Fin.init d j)⟩, pref j⟩ :
+          Σ x : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range x.1))).keys.Nodup
+      rw [List.keys, List.map_map]
+      exact (List.nodup_finRange k).map fun i j h =>
+        hd_init (Prod.mk.inj (eq_of_heq (Sigma.mk.inj h).2)).2
+    have h_ext_in (pref : Fin k → T.Seed) (j : Fin k) :
+        (extLog pref).dlookup ⟨.H_div, (ms, Fin.init d j)⟩ = some (pref j) := by
+      have hmem : (⟨⟨.H_div, (ms, Fin.init d j)⟩, pref j⟩ :
+          Σ x : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range x.1) ∈
+          (List.finRange k).map fun i => ⟨⟨.H_div, (ms, Fin.init d i)⟩, pref i⟩ :=
+        List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩
+      dsimp only [extLog]; rw [List.dlookup_append]
+      rw [dlookup_of_mem_nodup (hnd_pref pref) hmem]; rfl
+    have h_ext_out (pref : Fin k → T.Seed) (x : (xiphosOracleSpec T).Query)
+        (hx : ∀ j : Fin k, x ≠ ⟨.H_div, (ms, Fin.init d j)⟩) :
+        (extLog pref).dlookup x = log.dlookup x := by
+      have hnone : (((List.finRange k).map fun i =>
+          (⟨⟨.H_div, (ms, Fin.init d i)⟩, pref i⟩ :
+            Σ y : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range y.1))).dlookup x = none := by
+        rw [List.dlookup_eq_none]
+        intro hmem; rw [List.keys, List.map_map] at hmem
+        obtain ⟨j, -, hj⟩ := List.mem_map.mp hmem
+        exact hx j hj.symm
+      dsimp only [extLog]; rw [List.dlookup_append, hnone]; rfl
+    have hlast_ne : ∀ j : Fin k,
+        (⟨.H_div, (ms, d (Fin.last k))⟩ : (xiphosOracleSpec T).Query) ≠
+          ⟨.H_div, (ms, Fin.init d j)⟩ := fun j heq => by
+      have hdeq : d (Fin.last k) = d j.castSucc :=
+        (Prod.mk.inj (eq_of_heq (Sigma.mk.inj heq).2)).2
+      exact Fin.castSucc_ne_last j (hd hdeq).symm
+    have hassoc : (queryDivTuple ms (k + 1) d >>= f) =
+        (queryDivTuple ms k (Fin.init d) >>= fun pref =>
+          .query .H_div (ms, d (Fin.last k)) fun r => f (Fin.snoc pref r)) := by
+      change (MultiOracleComp.bind (MultiOracleComp.bind (queryDivTuple ms k (Fin.init d)) fun pref =>
+          .query .H_div (ms, d (Fin.last k)) fun r => .pure (Fin.snoc pref r)) f) = _
+      have hba : ∀ {α β γ : Type} (c : MultiOracleComp (xiphosOracleSpec T) α)
+          (g : α → MultiOracleComp (xiphosOracleSpec T) β)
+          (h : β → MultiOracleComp (xiphosOracleSpec T) γ),
+          MultiOracleComp.bind (MultiOracleComp.bind c g) h =
+            MultiOracleComp.bind c (fun a => MultiOracleComp.bind (g a) h) := by
+        intro α β γ c g h
+        induction c with
+        | pure a => rfl
+        | query i t k ih => simp only [MultiOracleComp.bind]; congr 1; funext r; exact ih r
+      rw [hba]; rfl
+    rw [hassoc]
+    rw [runRandom_queryDivTuple_fst_eq ms k (Fin.init d) hd_init log hfresh_init
+      (fun pref => .query .H_div (ms, d (Fin.last k)) fun r => f (Fin.snoc pref r))
+      extLog h_ext_in h_ext_out]
+    have hstep (pref : Fin k → T.Seed) :
+        ((MultiOracleComp.query .H_div (ms, d (Fin.last k)) fun r => f (Fin.snoc pref r)).runRandom
+          (extLog pref)).map Prod.fst =
+        ((uniform T.Seed).bind fun r => (f (Fin.snoc pref r)).runRandom (target (Fin.snoc pref r))).map
+          Prod.fst := by
+      have hnone : (extLog pref).dlookup ⟨.H_div, (ms, d (Fin.last k))⟩ = none := by
+        rw [h_ext_out pref _ hlast_ne]; exact hfresh (Fin.last k)
+      rw [runRandom_query_none (spec := xiphosOracleSpec T) (h := hnone), PMF.map_bind, PMF.map_bind]
+      refine congrArg ((uniform T.Seed).bind ·) (funext fun r => runRandom_fst_congr _ fun x => ?_)
+      by_cases hxlast : x = ⟨.H_div, (ms, d (Fin.last k))⟩
+      · subst hxlast
+        simp [ht_in (Fin.snoc pref r) (Fin.last k), Fin.snoc_last]
+      · rw [dlookup_cons_ne' hxlast]
+        by_cases hxinit : ∃ j : Fin k, x = ⟨.H_div, (ms, Fin.init d j)⟩
+        · obtain ⟨j, rfl⟩ := hxinit
+          rw [h_ext_in pref j]
+          exact ((ht_in (Fin.snoc pref r) j.castSucc).trans (congrArg some (Fin.snoc_castSucc ..))).symm
+        · push Not at hxinit
+          rw [h_ext_out pref x hxinit, ht_out (Fin.snoc pref r) x fun j =>
+            Fin.lastCases hxlast hxinit j]
+    simp only [PMF.map_bind]
+    have hrew := congrArg ((uniform (Fin k → T.Seed)).bind ·) (funext hstep)
+    simp only [PMF.map_bind] at hrew
+    rw [hrew]
+    have hsplit := congrArg (·.bind fun p : (Fin k → T.Seed) × T.Seed =>
+        ((f (Fin.snoc p.1 p.2)).runRandom (target (Fin.snoc p.1 p.2))).map Prod.fst)
+      (uniform_fin_succ_split (M := k) (α := T.Seed))
+    simp only [PMF.bind_map, Function.comp_def, Fin.snoc_init_self, PMF.bind_bind] at hsplit
+    exact hsplit.symm
+
+/-- Build a wire public-key `UnlinkabilityView T.Seed Sample M` directly from `(s0, s1)`,
+`(rho0, rho1, rhoStar)`, and challenge bit `b`. -/
+def seededViewOfRhos {Secret Seed Matrix Sample : Type*} {M : ℕ}
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : Seed → Matrix)
+    (s0 s1 : Secret) (rho0 rho1 : Fin M → Seed) (rhoStar : Seed) (b : Bool) :
+    UnlinkabilityView Seed Sample M :=
+  ((rho0, fun j => cfg.roundProd (genMat (rho0 j)) s0),
+   (rho1, fun j => cfg.roundProd (genMat (rho1 j)) s1),
+   (rhoStar, cfg.roundProd (genMat rhoStar) (if b then s1 else s0)))
+
+/-- **True `H_div`-first adaptive classical-ROM `M`-key unlinkability game (wire PK `(ρ, b)`).**
+Samples `s0, s1`, `b`, and root seeds `ms0, ms1 ← uniform T.Seed`, then derives `rho0`, `rho1`,
+and `rhoStar` directly by querying the shared lazy random oracle `H_div` from the empty log `[]`.
+In particular, when `ms0 = ms1` and `divs.d0 j = divs.d1 k`, `rho0 j = rho1 k` agrees verbatim
+(resolving the equal-root collision gap in Astra HIGH-7). -/
+noncomputable def unlinkRomSeededTrueGuessGame {T : XiphosTypes}
+    {Secret Matrix Sample : Type*} {M : ℕ}
+    (divs : UnlinkabilityDiversifiers T.Div M)
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : T.Seed → Matrix)
+    (A : AdaptiveSeededUnlinkabilityAdversary T Sample M) : PMF Bool :=
+  cfg.secretDist.bind fun s0 =>
+    cfg.secretDist.bind fun s1 =>
+      (uniform Bool).bind fun b =>
+        (uniform T.Seed).bind fun ms0 =>
+          (uniform T.Seed).bind fun ms1 =>
+            let comp : MultiOracleComp (xiphosOracleSpec T) Bool :=
+              queryDivTuple ms0 M divs.d0 >>= fun rho0 =>
+              queryDivTuple ms1 M divs.d1 >>= fun rho1 =>
+              .query .H_div (if b then ms1 else ms0, divs.dStar) fun rhoStar =>
+                A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b) >>=
+                  fun b' => .pure (decide (b' = b))
+            (comp.runRandom []).map Prod.fst
+
+/-- **Pre-programmed `(ρ, b)` adaptive classical-ROM unlinkability game** (independent `inst0`,
+`inst1`, pre-programmed `unlinkDivInitLog`). Agrees identically with
+`unlinkRomSeededTrueGuessGame` whenever `ms0 ≠ ms1` (`unlink_seeded_true_to_decoupled_prob_le`). -/
+noncomputable def unlinkRomSeededRealGuessGame {T : XiphosTypes}
+    {Secret Matrix Sample : Type*} {M : ℕ}
+    (divs : UnlinkabilityDiversifiers T.Div M)
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : T.Seed → Matrix)
+    (A : AdaptiveSeededUnlinkabilityAdversary T Sample M) : PMF Bool :=
+  (mlwrRealDist (cfg.ofSeeded genMat) (M + 1)).bind fun inst0 =>
+    (mlwrRealDist (cfg.ofSeeded genMat) (M + 1)).bind fun inst1 =>
+      (uniform Bool).bind fun b =>
+        let rho0 := Fin.init inst0.1
+        let rho1 := Fin.init inst1.1
+        let rhoStar := if b then inst1.1 (Fin.last M) else inst0.1 (Fin.last M)
+        let view := unlinkViewFromPair inst0 inst1 b
+        (uniform T.Seed).bind fun ms0 =>
+          (uniform T.Seed).bind fun ms1 =>
+            (((A.run view).runRandom
+              (unlinkDivInitLog divs ms0 ms1 rho0 rho1 rhoStar b)).map fun y =>
+                decide (y.1 = b))
+
+/-- **Decoupled wire-PK `(ρ, b)` classical-ROM unlinkability game** (adversary runs against the
+empty lazy random-oracle log `[]`). -/
+noncomputable def unlinkRomSeededDecoupledGuessGame {T : XiphosTypes}
+    {Secret Matrix Sample : Type*} {M : ℕ}
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : T.Seed → Matrix)
+    (A : AdaptiveSeededUnlinkabilityAdversary T Sample M) : PMF Bool :=
+  (mlwrRealDist (cfg.ofSeeded genMat) (M + 1)).bind fun inst0 =>
+    (mlwrRealDist (cfg.ofSeeded genMat) (M + 1)).bind fun inst1 =>
+      (uniform Bool).bind fun b =>
+        (((A.run (unlinkViewFromPair inst0 inst1 b)).runRandom []).map fun y => decide (y.1 = b))
+
+/-- Exact equality between the `H_div`-first `queryDivTuple` execution and the pre-programmed
+`unlinkDivInitLog` execution whenever `ms0 ≠ ms1`. -/
+theorem unlinkRomSeededTrue_inner_eq_initLog {T : XiphosTypes}
+    {Secret Matrix Sample : Type*} {M : ℕ}
+    (divs : UnlinkabilityDiversifiers T.Div M)
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : T.Seed → Matrix)
+    (A : AdaptiveSeededUnlinkabilityAdversary T Sample M)
+    (s0 s1 : Secret) (b : Bool) {ms0 ms1 : T.Seed} (hms : ms0 ≠ ms1) :
+    ((queryDivTuple ms0 M divs.d0 >>= fun rho0 =>
+      queryDivTuple ms1 M divs.d1 >>= fun rho1 =>
+      .query .H_div (if b then ms1 else ms0, divs.dStar) fun rhoStar =>
+        A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b) >>=
+          fun b' => .pure (decide (b' = b))).runRandom []).map Prod.fst =
+    (uniform (Fin M → T.Seed)).bind fun rho0 =>
+      (uniform (Fin M → T.Seed)).bind fun rho1 =>
+        (uniform T.Seed).bind fun rhoStar =>
+          ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b)).runRandom
+            (unlinkDivInitLog divs ms0 ms1 rho0 rho1 rhoStar b)).map fun y => decide (y.1 = b) := by
+  let log0 (rho0 : Fin M → T.Seed) : (xiphosOracleSpec T).Log :=
+    (List.finRange M).map fun j => ⟨⟨.H_div, (ms0, divs.d0 j)⟩, rho0 j⟩
+  have hnd0 (rho0 : Fin M → T.Seed) : (log0 rho0).NodupKeys := by
+    change (log0 rho0).keys.Nodup; rw [List.keys, List.map_map]
+    exact (List.nodup_finRange M).map fun i j h =>
+      divs.d0_injective (Prod.mk.inj (eq_of_heq (Sigma.mk.inj h).2)).2
+  have hlog0_in (rho0 : Fin M → T.Seed) (j : Fin M) :
+      (log0 rho0).dlookup ⟨.H_div, (ms0, divs.d0 j)⟩ = some (rho0 j) :=
+    dlookup_of_mem_nodup (hnd0 rho0) (List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩)
+  have hlog0_out (rho0 : Fin M → T.Seed) (x : (xiphosOracleSpec T).Query)
+      (hx : ∀ j, x ≠ ⟨.H_div, (ms0, divs.d0 j)⟩) :
+      (log0 rho0).dlookup x = ([] : (xiphosOracleSpec T).Log).dlookup x := by
+    rw [List.dlookup_nil, List.dlookup_eq_none]
+    intro hmem; rw [List.keys, List.map_map] at hmem
+    obtain ⟨j, -, hj⟩ := List.mem_map.mp hmem
+    exact hx j hj.symm
+  rw [runRandom_queryDivTuple_fst_eq ms0 M divs.d0 divs.d0_injective []
+    (fun _ => List.dlookup_nil _) _ log0 hlog0_in hlog0_out]
+  simp only [PMF.map_bind]
+  refine congrArg ((uniform (Fin M → T.Seed)).bind ·) (funext fun rho0 => ?_)
+  let log1 (rho1 : Fin M → T.Seed) : (xiphosOracleSpec T).Log :=
+    ((List.finRange M).map fun j => ⟨⟨.H_div, (ms1, divs.d1 j)⟩, rho1 j⟩) ++ log0 rho0
+  have hnd1_part (rho1 : Fin M → T.Seed) :
+      (((List.finRange M).map fun j =>
+        (⟨⟨.H_div, (ms1, divs.d1 j)⟩, rho1 j⟩ :
+          Σ x : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range x.1))).NodupKeys := by
+    change (((List.finRange M).map fun j =>
+      (⟨⟨.H_div, (ms1, divs.d1 j)⟩, rho1 j⟩ :
+        Σ x : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range x.1))).keys.Nodup
+    rw [List.keys, List.map_map]
+    exact (List.nodup_finRange M).map fun i j h =>
+      divs.d1_injective (Prod.mk.inj (eq_of_heq (Sigma.mk.inj h).2)).2
+  have hms1_fresh (j : Fin M) : (log0 rho0).dlookup ⟨.H_div, (ms1, divs.d1 j)⟩ = none := by
+    rw [hlog0_out rho0 _ fun k heq => hms.symm (Prod.mk.inj (eq_of_heq (Sigma.mk.inj heq).2)).1]
+    exact List.dlookup_nil _
+  have hlog1_in (rho1 : Fin M → T.Seed) (j : Fin M) :
+      (log1 rho1).dlookup ⟨.H_div, (ms1, divs.d1 j)⟩ = some (rho1 j) := by
+    have hmem : (⟨⟨.H_div, (ms1, divs.d1 j)⟩, rho1 j⟩ :
+        Σ x : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range x.1) ∈
+        (List.finRange M).map fun i => ⟨⟨.H_div, (ms1, divs.d1 i)⟩, rho1 i⟩ :=
+      List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩
+    dsimp only [log1]; rw [List.dlookup_append]
+    rw [dlookup_of_mem_nodup (hnd1_part rho1) hmem]; rfl
+  have hlog1_out (rho1 : Fin M → T.Seed) (x : (xiphosOracleSpec T).Query)
+      (hx : ∀ j, x ≠ ⟨.H_div, (ms1, divs.d1 j)⟩) :
+      (log1 rho1).dlookup x = (log0 rho0).dlookup x := by
+    have hnone : (((List.finRange M).map fun i =>
+        (⟨⟨.H_div, (ms1, divs.d1 i)⟩, rho1 i⟩ :
+          Σ y : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range y.1))).dlookup x = none := by
+      rw [List.dlookup_eq_none]
+      intro hmem; rw [List.keys, List.map_map] at hmem
+      obtain ⟨j, -, hj⟩ := List.mem_map.mp hmem
+      exact hx j hj.symm
+    dsimp only [log1]; rw [List.dlookup_append, hnone]; rfl
+  rw [runRandom_queryDivTuple_fst_eq ms1 M divs.d1 divs.d1_injective (log0 rho0)
+    hms1_fresh _ log1 hlog1_in hlog1_out]
+  simp only [PMF.map_bind]
+  refine congrArg ((uniform (Fin M → T.Seed)).bind ·) (funext fun rho1 => ?_)
+  have hstar_fresh : (log1 rho1).dlookup ⟨.H_div, (if b then ms1 else ms0, divs.dStar)⟩ = none := by
+    have hne1 : ∀ j : Fin M,
+        (⟨.H_div, (if b then ms1 else ms0, divs.dStar)⟩ : (xiphosOracleSpec T).Query) ≠
+          ⟨.H_div, (ms1, divs.d1 j)⟩ := fun j heq =>
+      divs.dStar_ne_d1 j (Prod.mk.inj (eq_of_heq (Sigma.mk.inj heq).2)).2
+    have hne0 : ∀ j : Fin M,
+        (⟨.H_div, (if b then ms1 else ms0, divs.dStar)⟩ : (xiphosOracleSpec T).Query) ≠
+          ⟨.H_div, (ms0, divs.d0 j)⟩ := fun j heq =>
+      divs.dStar_ne_d0 j (Prod.mk.inj (eq_of_heq (Sigma.mk.inj heq).2)).2
+    rw [hlog1_out rho1 _ hne1, hlog0_out rho0 _ hne0]
+    exact List.dlookup_nil _
+  rw [runRandom_query_none (spec := xiphosOracleSpec T) (h := hstar_fresh), PMF.map_bind]
+  refine congrArg ((uniform T.Seed).bind ·) (funext fun rhoStar => ?_)
+  have hcongr :
+      ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b) >>=
+        fun b' => .pure (decide (b' = b))).runRandom
+          (⟨⟨.H_div, (if b then ms1 else ms0, divs.dStar)⟩, rhoStar⟩ :: log1 rho1)).map Prod.fst =
+      ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b) >>=
+        fun b' => .pure (decide (b' = b))).runRandom
+          (unlinkDivInitLog divs ms0 ms1 rho0 rho1 rhoStar b)).map Prod.fst := by
+    refine runRandom_fst_congr _ fun x => ?_
+    have ⟨hd0, hd1, hdS⟩ := unlinkDivInitLog_dlookup_eq divs hms rho0 rho1 rhoStar b
+    by_cases hxS : x = ⟨.H_div, (if b then ms1 else ms0, divs.dStar)⟩
+    · subst hxS; simp [hdS]
+    · rw [dlookup_cons_ne' hxS]
+      by_cases hx1 : ∃ j, x = ⟨.H_div, (ms1, divs.d1 j)⟩
+      · obtain ⟨j, rfl⟩ := hx1; rw [hlog1_in rho1 j, hd1 j]
+      · push Not at hx1; rw [hlog1_out rho1 x hx1]
+        by_cases hx0 : ∃ j, x = ⟨.H_div, (ms0, divs.d0 j)⟩
+        · obtain ⟨j, rfl⟩ := hx0; rw [hlog0_in rho0 j, hd0 j]
+        · push Not at hx0
+          rw [hlog0_out rho0 x hx0, List.dlookup_nil]
+          have hnotBad : x ∉ unlinkBadKeys T ms0 ms1 ∨
+              (x ∈ unlinkBadKeys T ms0 ms1 ∧
+                (unlinkDivInitLog divs ms0 ms1 rho0 rho1 rhoStar b).dlookup x = none) := by
+            by_cases hmem : x ∈ unlinkBadKeys T ms0 ms1
+            · right; refine ⟨hmem, (List.dlookup_eq_none).mpr ?_⟩
+              intro hk
+              simp only [unlinkDivInitLog, List.keys_cons, List.keys_append, List.mem_cons,
+                List.mem_append] at hk
+              rcases hk with hEq | hL | hR
+              · exact hxS hEq
+              · rw [List.keys, List.map_map] at hL
+                obtain ⟨j, -, hj⟩ := List.mem_map.mp hL; exact hx0 j hj.symm
+              · rw [List.keys, List.map_map] at hR
+                obtain ⟨j, -, hj⟩ := List.mem_map.mp hR; exact hx1 j hj.symm
+            · exact Or.inl hmem
+          rcases hnotBad with hn | ⟨_, hnone⟩
+          · exact (unlinkDivInitLog_outside_badKeys divs ms0 ms1 rho0 rho1 rhoStar b x hn).symm
+          · exact hnone.symm
+  have hbind_runRandom (comp : MultiOracleComp (xiphosOracleSpec T) Bool)
+      (log : (xiphosOracleSpec T).Log) :
+      ((comp >>= fun b' => .pure (decide (b' = b))).runRandom log).map Prod.fst =
+        (comp.runRandom log).map fun y => decide (y.1 = b) := by
+    rw [runRandom_bind (spec := xiphosOracleSpec T), PMF.map_bind]
+    simp only [MultiOracleComp.runRandom, pmf_map_pure]
+    rfl
+  simpa only [hbind_runRandom] using hcongr
+
+/-- Helper: swap summation over a `PMF.bind`. -/
+private theorem pmf_tsum_bind_mul {α β : Type*} (μ : PMF α) (k : α → PMF β) (f : β → ℝ≥0∞) :
+    ∑' b, (μ.bind k) b * f b = ∑' a, μ a * ∑' b, k a b * f b := by
+  simp_rw [PMF.bind_apply, ← ENNReal.tsum_mul_right, ← ENNReal.tsum_mul_left, mul_assoc]
+  exact ENNReal.tsum_comm
+
+/-- **Adaptive `H_div` prefix-hit decoupling bound for the true `H_div`-first game.** Explicitly
+bounds the `ms0 = ms1` equal-root collision event (probability `1 / |T.Seed|`) together with
+adaptive `H_div` prefix hits (`2 * A.q .H_div / |T.Seed|`). -/
+theorem unlink_seeded_true_decouple_prob_le {T : XiphosTypes}
+    {Secret Matrix Sample : Type*} {M : ℕ}
+    (divs : UnlinkabilityDiversifiers T.Div M)
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : T.Seed → Matrix)
+    (A : AdaptiveSeededUnlinkabilityAdversary T Sample M)
+    (s0 s1 : Secret) (b : Bool) :
+    ((uniform T.Seed).bind fun ms0 => (uniform T.Seed).bind fun ms1 =>
+      ((queryDivTuple ms0 M divs.d0 >>= fun rho0 =>
+        queryDivTuple ms1 M divs.d1 >>= fun rho1 =>
+        .query .H_div (if b then ms1 else ms0, divs.dStar) fun rhoStar =>
+          A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b) >>=
+            fun b' => .pure (decide (b' = b))).runRandom []).map Prod.fst) true ≤
+    ((uniform (Fin M → T.Seed)).bind fun rho0 =>
+      (uniform (Fin M → T.Seed)).bind fun rho1 =>
+        (uniform T.Seed).bind fun rhoStar =>
+          ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b)).runRandom []).map
+            fun y => decide (y.1 = b)) true +
+    (2 * (A.q .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed := by
+  let P := (uniform T.Seed).bind fun ms0 =>
+    (uniform T.Seed).bind fun ms1 => PMF.pure (ms0, ms1)
+  let R := (uniform (Fin M → T.Seed)).bind fun rho0 =>
+    (uniform (Fin M → T.Seed)).bind fun rho1 =>
+      (uniform T.Seed).bind fun rhoStar => PMF.pure (rho0, rho1, rhoStar)
+  let base (r : (Fin M → T.Seed) × (Fin M → T.Seed) × T.Seed) : ℝ≥0∞ :=
+    (((A.run (seededViewOfRhos cfg genMat s0 s1 r.1 r.2.1 r.2.2 b)).runRandom []).map
+      fun y => decide (y.1 = b)) true
+  let badLog (ms0 ms1 : T.Seed) (r : (Fin M → T.Seed) × (Fin M → T.Seed) × T.Seed) : ℝ≥0∞ :=
+    ((A.run (seededViewOfRhos cfg genMat s0 s1 r.1 r.2.1 r.2.2 b)).runRandom []).toOuterMeasure
+      {y | ms0 = ms1 ∨ ∃ x ∈ unlinkBadKeys T ms0 ms1, x ∈ y.2.keys}
+  have hR_sum (f : (Fin M → T.Seed) × (Fin M → T.Seed) × T.Seed → ℝ≥0∞) :
+      ∑' r, R r * f r =
+        ∑' rho0, (uniform (Fin M → T.Seed)) rho0 *
+          ∑' rho1, (uniform (Fin M → T.Seed)) rho1 *
+            ∑' rhoStar, (uniform T.Seed) rhoStar * f (rho0, rho1, rhoStar) := by
+    dsimp only [R]
+    rw [pmf_tsum_bind_mul]; refine tsum_congr fun rho0 => congrArg _ ?_
+    rw [pmf_tsum_bind_mul]; refine tsum_congr fun rho1 => congrArg _ ?_
+    rw [pmf_tsum_bind_mul]; refine tsum_congr fun rhoStar => congrArg _ ?_
+    rw [tsum_eq_single (rho0, rho1, rhoStar)]
+    · simp
+    · intro x hx; simp [PMF.pure_apply, hx]
+  have hbad_single (r : (Fin M → T.Seed) × (Fin M → T.Seed) × T.Seed) :
+      ∑' ms0, (uniform T.Seed) ms0 * ∑' ms1, (uniform T.Seed) ms1 * badLog ms0 ms1 r ≤
+        (2 * (A.q .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed := by
+    let view := seededViewOfRhos cfg genMat s0 s1 r.1 r.2.1 r.2.2 b
+    let Q := (A.run view).runRandom []
+    have hbad_log (log : (xiphosOracleSpec T).Log) :
+        P.toOuterMeasure {p | p.1 = p.2 ∨ ∃ x ∈ unlinkBadKeys T p.1 p.2, x ∈ log.keys} ≤
+        (2 * (log.count .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed := by
+      let Sdiv : Set T.Seed := {ms | ∃ d, ⟨.H_div, (ms, d)⟩ ∈ log.keys}
+      have hEq : P.toOuterMeasure {p | p.1 = p.2} = (Fintype.card T.Seed : ℝ≥0∞)⁻¹ := by
+        simp_rw [P, PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]
+        have hinner (ms0 : T.Seed) :
+            ∑' ms1, (uniform T.Seed) ms1 *
+              (@ite ℝ≥0∞ ((ms0, ms1) ∈ {p : T.Seed × T.Seed | p.1 = p.2})
+                (Classical.propDecidable _) 1 0) = (Fintype.card T.Seed : ℝ≥0∞)⁻¹ := by
+          rw [tsum_eq_single ms0]
+          · simp [uniform_apply]
+          · intro ms1 hne; simp [Ne.symm hne]
+        exact (tsum_congr fun ms0 => congrArg ((uniform T.Seed) ms0 * ·) (hinner ms0)).trans
+          (pmf_tsum_mul_const _ _)
+      have h1 : P.toOuterMeasure {p | p.1 ∈ Sdiv} = (uniform T.Seed).toOuterMeasure Sdiv := by
+        simp_rw [P, PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]
+        rw [PMF.toOuterMeasure_apply]
+        exact tsum_congr fun ms0 => by
+          by_cases h : ms0 ∈ Sdiv
+          · simp only [h, Set.mem_ofPred_eq, ↓reduceIte, mul_one, Set.indicator_of_mem]
+            rw [(uniform T.Seed).tsum_coe, mul_one]
+          · simp [h]
+      have h2 : P.toOuterMeasure {p | p.2 ∈ Sdiv} = (uniform T.Seed).toOuterMeasure Sdiv := by
+        simp_rw [P, PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]
+        have hinner (ms0 : T.Seed) :
+            ∑' ms1, (uniform T.Seed) ms1 *
+              (@ite ℝ≥0∞ ((ms0, ms1) ∈ {p : T.Seed × T.Seed | p.2 ∈ Sdiv})
+                (Classical.propDecidable _) 1 0) = (uniform T.Seed).toOuterMeasure Sdiv := by
+          rw [PMF.toOuterMeasure_apply]
+          exact tsum_congr fun ms1 => by by_cases h : ms1 ∈ Sdiv <;> simp [h]
+        exact (tsum_congr fun ms0 => congrArg ((uniform T.Seed) ms0 * ·) (hinner ms0)).trans
+          (pmf_tsum_mul_const _ _)
+      calc P.toOuterMeasure _
+          ≤ P.toOuterMeasure ({p | p.1 = p.2} ∪ ({p | p.1 ∈ Sdiv} ∪ {p | p.2 ∈ Sdiv})) :=
+            P.toOuterMeasure.mono fun ⟨ms0, ms1⟩ h => h.elim Or.inl fun ⟨_, hK, hm⟩ =>
+              Or.inr (hK.elim (fun ⟨d, hd⟩ => Or.inl ⟨d, hd ▸ hm⟩) (fun ⟨d, hd⟩ => Or.inr ⟨d, hd ▸ hm⟩))
+        _ ≤ P.toOuterMeasure {p | p.1 = p.2} +
+            (P.toOuterMeasure {p | p.1 ∈ Sdiv} + P.toOuterMeasure {p | p.2 ∈ Sdiv}) :=
+            (pmf_toOuterMeasure_union_le ..).trans (add_le_add_right (pmf_toOuterMeasure_union_le ..) _)
+        _ = (Fintype.card T.Seed : ℝ≥0∞)⁻¹ +
+            2 * (Sdiv.ncard : ℝ≥0∞) / Fintype.card T.Seed := by
+            rw [hEq, h1, h2, uniform_apply_set, ← ENNReal.add_div, ← two_mul]
+        _ ≤ (2 * (log.count .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed := by
+            rw [show (Fintype.card T.Seed : ℝ≥0∞)⁻¹ = 1 / Fintype.card T.Seed by rw [one_div],
+              add_comm, ← ENNReal.add_div]
+            gcongr; exact_mod_cast ncard_divSeeds_le log
+    calc ∑' ms0, (uniform T.Seed) ms0 * ∑' ms1, (uniform T.Seed) ms1 * badLog ms0 ms1 r
+        = ∑' y, Q y * P.toOuterMeasure
+            {p | p.1 = p.2 ∨ ∃ x ∈ unlinkBadKeys T p.1 p.2, x ∈ y.2.keys} := by
+          simp_rw [badLog, PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
+          trans ∑' ms0, ∑' y, ∑' ms1, (uniform T.Seed) ms0 * ((uniform T.Seed) ms1 *
+              {y | ms0 = ms1 ∨ ∃ x ∈ unlinkBadKeys T ms0 ms1, x ∈ y.2.keys}.indicator Q y)
+          · exact tsum_congr fun _ => ENNReal.tsum_comm
+          rw [ENNReal.tsum_comm]
+          refine tsum_congr fun y => ?_
+          rw [show (∑' i : T.Seed × T.Seed,
+                Q y * {p | p.1 = p.2 ∨ ∃ x ∈ unlinkBadKeys T p.1 p.2, x ∈ y.2.keys}.indicator P i) =
+              Q y * P.toOuterMeasure {p | p.1 = p.2 ∨ ∃ x ∈ unlinkBadKeys T p.1 p.2, x ∈ y.2.keys} by
+            rw [ENNReal.tsum_mul_left, PMF.toOuterMeasure_apply]]
+          rw [show P.toOuterMeasure {p | p.1 = p.2 ∨ ∃ x ∈ unlinkBadKeys T p.1 p.2, x ∈ y.2.keys} =
+              ∑' ms0, (uniform T.Seed) ms0 * ∑' ms1, (uniform T.Seed) ms1 *
+                (@ite ℝ≥0∞ (ms0 = ms1 ∨ ∃ x ∈ unlinkBadKeys T ms0 ms1, x ∈ y.2.keys)
+                  (Classical.propDecidable _) 1 0) by
+            simp only [P, PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_pure_apply]; rfl]
+          rw [← ENNReal.tsum_mul_left]
+          refine tsum_congr fun ms0 => ?_
+          rw [← mul_assoc, mul_comm (Q y) ((uniform T.Seed) ms0), mul_assoc,
+            ← ENNReal.tsum_mul_left, ← ENNReal.tsum_mul_left]
+          refine tsum_congr fun ms1 => ?_
+          classical
+          by_cases h : ms0 = ms1 ∨ ∃ x ∈ unlinkBadKeys T ms0 ms1, x ∈ y.2.keys
+          · rw [Set.indicator_apply, ite_eq_left h]; dsimp only [Set.mem_ofPred_eq]; rw [ite_eq_left h]; ring
+          · rw [Set.indicator_apply, ite_eq_right h]; dsimp only [Set.mem_ofPred_eq]; rw [ite_eq_right h]; ring
+      _ ≤ ∑' y, Q y * ((2 * (A.q .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed) :=
+          ENNReal.tsum_le_tsum fun y => by
+            by_cases hy : y ∈ Q.support
+            · have hcnt : y.2.count .H_div ≤ A.q .H_div := by
+                simpa [OracleSpec.Log.count] using
+                  runRandom_log_count_le (A.queryBound view) hy .H_div
+              exact mul_le_mul_right ((hbad_log y.2).trans (by gcongr)) _
+            · simp [show Q y = 0 by simpa [PMF.mem_support_iff] using hy]
+      _ = _ := pmf_tsum_mul_const _ _
+  have hpoint (ms0 ms1 : T.Seed) :
+      (((queryDivTuple ms0 M divs.d0 >>= fun rho0 =>
+          queryDivTuple ms1 M divs.d1 >>= fun rho1 =>
+          .query .H_div (if b then ms1 else ms0, divs.dStar) fun rhoStar =>
+            A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b) >>=
+              fun b' => .pure (decide (b' = b))).runRandom []).map Prod.fst) true ≤
+      ∑' r, R r * (base r + badLog ms0 ms1 r) := by
+    by_cases hms : ms0 = ms1
+    · subst hms
+      calc _ ≤ 1 := PMF.coe_le_one _ _
+        _ = ∑' r, R r * 1 := by simp_rw [mul_one]; exact R.tsum_coe.symm
+        _ ≤ ∑' r, R r * (base r + badLog ms0 ms0 r) :=
+          ENNReal.tsum_le_tsum fun r => mul_le_mul_right (by
+            have h1 : badLog ms0 ms0 r = 1 := by
+              have hu : ({y : Bool × (xiphosOracleSpec T).Log |
+                  ms0 = ms0 ∨ ∃ x ∈ unlinkBadKeys T ms0 ms0, x ∈ y.2.keys}) = Set.univ := by
+                ext y; simp
+              dsimp only [badLog]; rw [hu, PMF.toOuterMeasure_apply]; simp [PMF.tsum_coe]
+            rw [h1]; exact le_add_self) _
+    · rw [unlinkRomSeededTrue_inner_eq_initLog divs cfg genMat A s0 s1 b hms]
+      simp_rw [PMF.bind_apply]
+      have hconv (p : PMF (Bool × (xiphosOracleSpec T).Log)) :
+          (p.map fun y => decide (y.1 = b)) true = p.toOuterMeasure {y | y.1 ∈ ({b} : Set Bool)} := by
+        rw [← pmf_toOuterMeasure_eq_map_true p (fun y => decide (y.1 = b))]
+        congr 1; ext y; simp
+      have hstep (rho0 rho1 : Fin M → T.Seed) (rhoStar : T.Seed) :
+          ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b)).runRandom
+            (unlinkDivInitLog divs ms0 ms1 rho0 rho1 rhoStar b) |>.map
+              fun y => decide (y.1 = b)) true ≤
+          base (rho0, rho1, rhoStar) + badLog ms0 ms1 (rho0, rho1, rhoStar) := by
+        rw [hconv]
+        refine (runRandom_identical_until_bad_le
+          (A := A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b))
+          (K := unlinkBadKeys T ms0 ms1)
+          (log₀ := unlinkDivInitLog divs ms0 ms1 rho0 rho1 rhoStar b) (log₁ := [])
+          (fun x hx => by
+            simp [unlinkDivInitLog_outside_badKeys divs ms0 ms1 rho0 rho1 rhoStar b x hx])
+          {b}).1.trans ?_
+        rw [← hconv]
+        exact add_le_add_right
+          (((A.run _).runRandom []).toOuterMeasure.mono fun _ hy => Or.inr hy) _
+      calc ∑' rho0, (uniform (Fin M → T.Seed)) rho0 *
+              ∑' rho1, (uniform (Fin M → T.Seed)) rho1 *
+                ∑' rhoStar, (uniform T.Seed) rhoStar * _
+          ≤ ∑' rho0, (uniform (Fin M → T.Seed)) rho0 *
+              ∑' rho1, (uniform (Fin M → T.Seed)) rho1 *
+                ∑' rhoStar, (uniform T.Seed) rhoStar *
+                  (base (rho0, rho1, rhoStar) + badLog ms0 ms1 (rho0, rho1, rhoStar)) :=
+            ENNReal.tsum_le_tsum fun rho0 => mul_le_mul_right
+              (ENNReal.tsum_le_tsum fun rho1 => mul_le_mul_right
+                (ENNReal.tsum_le_tsum fun rhoStar => mul_le_mul_right
+                  (hstep rho0 rho1 rhoStar) _) _) _
+        _ = ∑' r, R r * (base r + badLog ms0 ms1 r) :=
+            (hR_sum fun r => base r + badLog ms0 ms1 r).symm
+  rw [PMF.bind_apply]
+  simp_rw [PMF.bind_apply]
+  calc ∑' ms0, (uniform T.Seed) ms0 * ∑' ms1, (uniform T.Seed) ms1 * _
+      ≤ ∑' ms0, (uniform T.Seed) ms0 * ∑' ms1, (uniform T.Seed) ms1 *
+          ∑' r, R r * (base r + badLog ms0 ms1 r) :=
+        ENNReal.tsum_le_tsum fun ms0 => mul_le_mul_right
+          (ENNReal.tsum_le_tsum fun ms1 => mul_le_mul_right (hpoint ms0 ms1) _) _
+    _ = ∑' r, R r * (base r +
+          ∑' ms0, (uniform T.Seed) ms0 * ∑' ms1, (uniform T.Seed) ms1 * badLog ms0 ms1 r) := by
+        have hrew (ms0 ms1 : T.Seed) :
+            ∑' r, R r * (base r + badLog ms0 ms1 r) =
+              (∑' r, R r * base r) + ∑' r, R r * badLog ms0 ms1 r := by
+          simp_rw [mul_add]; exact ENNReal.tsum_add
+        simp_rw [hrew, mul_add, ENNReal.tsum_add, pmf_tsum_mul_const]
+        simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const]
+        trans (∑' r, R r * base r) + ∑' r, R r *
+            (∑' ms0, (uniform T.Seed) ms0 * ∑' ms1, (uniform T.Seed) ms1 * badLog ms0 ms1 r)
+        · congr 1
+          simp_rw [← ENNReal.tsum_mul_left]
+          trans ∑' ms0, ∑' r, ∑' ms1,
+              (uniform T.Seed) ms0 * ((uniform T.Seed) ms1 * (R r * badLog ms0 ms1 r))
+          · exact tsum_congr fun _ => ENNReal.tsum_comm
+          rw [ENNReal.tsum_comm]
+          exact tsum_congr fun r => tsum_congr fun ms0 => tsum_congr fun ms1 => by ring
+        · rfl
+    _ ≤ ∑' r, R r * (base r + (2 * (A.q .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed) :=
+        ENNReal.tsum_le_tsum fun r => mul_le_mul_right (add_le_add_right (hbad_single r) _) _
+    _ = (∑' r, R r * base r) + (2 * (A.q .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed := by
+        simp_rw [mul_add]; rw [ENNReal.tsum_add, pmf_tsum_mul_const]
+    _ = _ := by
+        congr 1; exact hR_sum base
+
+/-- **Wire public-key `(ρ, b)` adaptive classical-ROM `M`-key unlinkability theorem (CF-06/CF-10).**
+In the true `H_div`-first game `unlinkRomSeededTrueGuessGame`, the adversary receives the exact
+transmitted public-key pairs `(ρ, b)` (matching `kopisEncodePk`), equal-root collisions `ms0 = ms1`
+are handled faithfully via the shared lazy random oracle and bounded by `1 / |T.Seed|`, and the
+advantage reduces to two one-shot `(M + 1)`-block **seeded** Decision-MLWR advantages over
+`cfg.ofSeeded genMat` (the exact hardness assumption when `ρ` is public on the wire) plus
+`(2 * A.q .H_div + 1) / |T.Seed|`. -/
+theorem adaptive_seeded_unlinkability_prob_le {T : XiphosTypes}
+    {Secret Matrix Sample : Type*} [Fintype Sample] [Nonempty Sample] {M : ℕ}
+    (divs : UnlinkabilityDiversifiers T.Div M)
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : T.Seed → Matrix)
+    (A : AdaptiveSeededUnlinkabilityAdversary T Sample M) :
+    (unlinkRomSeededTrueGuessGame divs cfg genMat A) true ≤
+      (2 : ℝ≥0∞)⁻¹ +
+      mlwrAdvantage (cfg.ofSeeded genMat) (M + 1) (unlinkDist0 (cfg.ofSeeded genMat) M A.toPlain) +
+      mlwrAdvantage (cfg.ofSeeded genMat) (M + 1) (unlinkDist1 T.Seed Sample M A.toPlain) +
+      (2 * (A.q .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed := by
+  let B : ℝ≥0∞ := (2 * (A.q .H_div : ℝ≥0∞) + 1) / Fintype.card T.Seed
+  have hdec : (unlinkRomSeededTrueGuessGame divs cfg genMat A) true ≤
+      (unlinkRomSeededDecoupledGuessGame cfg genMat A) true + B := by
+    have hrew_dec :
+        unlinkRomSeededDecoupledGuessGame cfg genMat A =
+        cfg.secretDist.bind fun s0 =>
+          cfg.secretDist.bind fun s1 =>
+            (uniform Bool).bind fun b =>
+              (uniform (Fin M → T.Seed)).bind fun rho0 =>
+                (uniform (Fin M → T.Seed)).bind fun rho1 =>
+                  (uniform T.Seed).bind fun rhoStar =>
+                    ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b)).runRandom []).map
+                      fun y => decide (y.1 = b) := by
+      unfold unlinkRomSeededDecoupledGuessGame mlwrRealDist
+      simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def, MLWRConfig.ofSeeded]
+      refine congrArg (cfg.secretDist.bind ·) (funext fun s0 => ?_)
+      rw [PMF.bind_comm]
+      refine congrArg (cfg.secretDist.bind ·) (funext fun s1 => ?_)
+      conv_lhs => arg 2; ext r0; rw [PMF.bind_comm]
+      rw [PMF.bind_comm]
+      refine congrArg ((uniform Bool).bind ·) (funext fun b => ?_)
+      have hfactor : ∀ (g : (Fin M → T.Seed) → (Fin M → T.Seed) → T.Seed → PMF Bool),
+          ((uniform (Fin (M + 1) → T.Seed)).bind fun r0 =>
+            (uniform (Fin (M + 1) → T.Seed)).bind fun r1 =>
+              g (Fin.init r0) (Fin.init r1) (if b then r1 (Fin.last M) else r0 (Fin.last M))) =
+          (uniform (Fin M → T.Seed)).bind fun rho0 =>
+            (uniform (Fin M → T.Seed)).bind fun rho1 =>
+              (uniform T.Seed).bind fun rhoStar => g rho0 rho1 rhoStar := by
+        intro g
+        cases b
+        · have h0 := congrArg (·.bind fun p0 : (Fin M → T.Seed) × T.Seed =>
+              (uniform (Fin (M + 1) → T.Seed)).bind fun r1 => g p0.1 (Fin.init r1) p0.2)
+            (uniform_fin_succ_split (M := M) (α := T.Seed))
+          simp only [PMF.bind_map, Function.comp_def, Bool.false_eq_true, ↓reduceIte,
+            PMF.bind_bind] at h0 ⊢
+          rw [h0]
+          refine congrArg ((uniform (Fin M → T.Seed)).bind ·) (funext fun rho0 => ?_)
+          rw [PMF.bind_comm]
+          have h1 := congrArg (·.bind fun rho1 =>
+              (uniform T.Seed).bind fun rhoStar => g rho0 rho1 rhoStar)
+            (uniform_fin_init (M := M) (α := T.Seed))
+          simpa only [PMF.bind_map, Function.comp_def] using h1
+        · have h0 := congrArg (·.bind fun rho0 =>
+              (uniform (Fin (M + 1) → T.Seed)).bind fun r1 =>
+                g rho0 (Fin.init r1) (r1 (Fin.last M)))
+            (uniform_fin_init (M := M) (α := T.Seed))
+          simp only [PMF.bind_map, Function.comp_def, ↓reduceIte] at h0 ⊢
+          rw [h0]
+          refine congrArg ((uniform (Fin M → T.Seed)).bind ·) (funext fun rho0 => ?_)
+          have h1 := congrArg (·.bind fun p1 : (Fin M → T.Seed) × T.Seed => g rho0 p1.1 p1.2)
+            (uniform_fin_succ_split (M := M) (α := T.Seed))
+          simpa only [PMF.bind_map, Function.comp_def, PMF.bind_bind] using h1
+      refine (hfactor fun rho0 rho1 rhoStar =>
+        ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b)).runRandom []).map
+          fun y => decide (y.1 = b)).symm ▸ ?_
+      congr 1; funext r0; congr 1; funext r1; cases b <;> rfl
+    unfold unlinkRomSeededTrueGuessGame
+    rw [hrew_dec]
+    simp_rw [PMF.bind_apply]
+    have havg3 :
+        ∑' s0, cfg.secretDist s0 * ∑' s1, cfg.secretDist s1 * ∑' b, (uniform Bool) b *
+          (((uniform (Fin M → T.Seed)).bind fun rho0 =>
+            (uniform (Fin M → T.Seed)).bind fun rho1 =>
+              (uniform T.Seed).bind fun rhoStar =>
+                ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b)).runRandom []).map
+                  fun y => decide (y.1 = b)) true + B) =
+        ∑' s0, cfg.secretDist s0 * ∑' s1, cfg.secretDist s1 * ∑' b, (uniform Bool) b *
+          ((uniform (Fin M → T.Seed)).bind fun rho0 =>
+            (uniform (Fin M → T.Seed)).bind fun rho1 =>
+              (uniform T.Seed).bind fun rhoStar =>
+                ((A.run (seededViewOfRhos cfg genMat s0 s1 rho0 rho1 rhoStar b)).runRandom []).map
+                  fun y => decide (y.1 = b)) true + B := by
+      simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const]
+      simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const]
+      simp_rw [mul_add, ENNReal.tsum_add, pmf_tsum_mul_const]
+    exact (ENNReal.tsum_le_tsum fun s0 => mul_le_mul_right
+      (ENNReal.tsum_le_tsum fun s1 => mul_le_mul_right
+        (ENNReal.tsum_le_tsum fun b => mul_le_mul_right
+          (unlink_seeded_true_decouple_prob_le divs cfg genMat A s0 s1 b) _) _) _).trans_eq havg3
+  have hEq : unlinkRomSeededDecoupledGuessGame cfg genMat A =
+      unlinkGuessGame (cfg.ofSeeded genMat) M A.toPlain := by
+    unfold unlinkRomSeededDecoupledGuessGame unlinkGuessGame
+    refine congrArg _ (funext fun inst0 => congrArg _ (funext fun inst1 =>
+      congrArg _ (funext fun b => ?_)))
+    simp [AdaptiveSeededUnlinkabilityAdversary.toPlain, PMF.map_comp, Function.comp_def]
+  have hbase : (unlinkRomSeededDecoupledGuessGame cfg genMat A) true ≤
+      (2 : ℝ≥0∞)⁻¹ +
+      mlwrAdvantage (cfg.ofSeeded genMat) (M + 1) (unlinkDist0 (cfg.ofSeeded genMat) M A.toPlain) +
+      mlwrAdvantage (cfg.ofSeeded genMat) (M + 1) (unlinkDist1 T.Seed Sample M A.toPlain) := by
+    rw [hEq]; exact diversified_pk_unlinkability_prob_le (cfg.ofSeeded genMat) M A.toPlain
+  exact hdec.trans (add_le_add_left hbase _)
 
 end Xiphos.Security

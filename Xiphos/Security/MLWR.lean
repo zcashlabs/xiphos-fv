@@ -378,18 +378,36 @@ noncomputable def genMatDistAdvantage {Seed Matrix : Type*} [Fintype Seed] [None
   pmfDist (((uniform (Fin M → Seed)).map fun r j => genMat (r j)).bind D)
     ((uniform (Fin M → Matrix)).bind D)
 
-/-- Lift a matrix-indexed `MLWRConfig` to a seed-indexed `MLWRConfig` via a deterministic XOF
+/-- Lift a matrix-indexed `MLWRConfig` to a **seed-visible** `MLWRConfig` via a deterministic XOF
 matrix expander `genMat : Seed → Matrix` (matching Kopis's wire format `pk_d = (b_d, rho_d)` with
-zero `invGenMat` or `genMat_injective` assumption). -/
+zero `invGenMat` or `genMat_injective` assumption).
+
+**Assumption distinction (CF-04):** Because `MLWRInstance Seed Sample M = (Fin M → Seed) × (Fin M → Sample)`
+exposes the raw seeds `rho_j` directly to the distinguisher, `mlwrAdvantage (cfg.ofSeeded genMat) M D`
+is the **seeded** Multi-Sample Decision-MLWR assumption, which is distinct from (and potentially
+stronger than) **matrix-only** Multi-Sample Decision-MLWR `mlwrAdvantage cfg M D` where only the
+expanded matrices `genMat (rho_j)` are visible. Use `mlwrAdvantage_ofSeeded_le` when a distinguisher
+accesses each seed only via `genMat`. -/
 def MLWRConfig.ofSeeded {Secret Seed Matrix Sample : Type*}
     (cfg : MLWRConfig Secret Matrix Sample) (genMat : Seed → Matrix) :
     MLWRConfig Secret Seed Sample where
   secretDist := cfg.secretDist
   roundProd := fun rho s => cfg.roundProd (genMat rho) s
 
-/-- **Seeded-to-matrix MLWR reduction.** Any distinguisher that inspects each seed `rho_j` only
-through its expanded matrix `genMat (rho_j)` reduces seeded `M`-block MLWR (`MLWRConfig.ofSeeded`)
-to matrix-uniform `M`-block MLWR plus two `genMatDistAdvantage` terms. -/
+/-- Explicit name for **seed-visible** Multi-Sample Decision-MLWR advantage
+(`mlwrAdvantage (cfg.ofSeeded genMat) M D`), distinguishing it from matrix-only Decision-MLWR
+(`mlwrAdvantage cfg M D`). -/
+noncomputable abbrev seededMlwrAdvantage {Secret Seed Matrix Sample : Type*}
+    [Fintype Seed] [Nonempty Seed] [Fintype Sample] [Nonempty Sample]
+    (cfg : MLWRConfig Secret Matrix Sample) (genMat : Seed → Matrix) (M : ℕ)
+    (D : MLWRDistinguisher Seed Sample M) : ℝ≥0∞ :=
+  mlwrAdvantage (cfg.ofSeeded genMat) M D
+
+/-- **Seeded-to-matrix MLWR reduction (for matrix-only distinguishers).** Any distinguisher that
+inspects each seed `rho_j` only through its expanded matrix `genMat (rho_j)` reduces seed-visible
+`M`-block MLWR (`seededMlwrAdvantage` / `MLWRConfig.ofSeeded`) to matrix-only `M`-block MLWR plus
+two `genMatDistAdvantage` terms. Does **not** apply to distinguishers that inspect raw seeds `rho_j`
+directly. -/
 theorem mlwrAdvantage_ofSeeded_le {Secret Seed Matrix Sample : Type*}
     [Fintype Seed] [Nonempty Seed] [Fintype Matrix] [Nonempty Matrix]
     [Fintype Sample] [Nonempty Sample]

@@ -1,0 +1,138 @@
+# Wave 9 Committee R2 Remediation Status (`wave9-r2-remediation`, base `9366914`)
+
+This document is the authoritative, honest status ledger for all 16 Committee R2 remediation items against base commit `9366914`. It supersedes any prior unqualified "Zero-Residual", "15/15 closed", or "5/5 genuine inhabitance" wording in earlier audit sections.
+
+> **Verification snapshot:** Full default-target audit build `lake build --wfail Xiphos MetaCheck CensusCheck` **PASS** (`3,104` jobs, 0 errors, 0 warnings; narrower `Xiphos.TrustedDefs CensusCheck MetaCheck` subset ran `3,102` jobs); `endpoint census: 215 endpoint declaration(s), all pinned.`; `csimp census: 0 csimp declaration(s), all covered.`; `build coverage: 54 module(s), all covered by the default targets.`; `check_no_umbrella_imports.sh` **PASS**; `python3 scripts/check_rust_vectors.py --vectors-json vectors/xiphos768.json --require-ref` **PASS** (`EXTERNAL-REF VERIFIED`, SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`). `Xiphos/TrustBoundary.lean`: **`736` pins** (`542 assert_axioms` [`T0=103, T1=79, T2=360`] + `194 assert_computable` [`T0=57, T1=0, T2=137`], `0 +native`; `7` dead pins removed, `48` added vs. `9366914`). Independent read-only audit (`auditor-wave9`): **NO BLOCKERS**, **`19/19`** fresh scratch mutations caught (`rc=1`), **`54/54`** headline + Wave 9 theorems on standard Lean axioms only, and all 7 disputed items re-audited against each R2 auditor's objection.
+
+---
+
+## 1. Per-Finding Status Table (All 16 Items)
+
+Allowed statuses: `CLOSED`, `CONDITIONAL`, `PARTIAL`, `OPEN`, `RE-SCOPED`.
+
+| # | Finding | Track | Status | Justifying Lean Declaration(s) & `file:line` | Mechanized Counterexample / Verification |
+|---:|---|---|---|---|---|
+| 1 | CF-01 [DISPUTED]: `LiveHop12Witness` contradictions & soundness flaw | A (`qrom-live`) | **PARTIAL** / **CONDITIONAL** | `HonestCtxNoSsKdf` (`HonestExperiment.lean:925`), `honestCtxNoSsKdfDist` (`:1022`), `honestFullDist_eq_ctxNoSsKdf_bind` (`:1237`); `pkHashNoColl` (`LiveCapstone.lean:445`), `probHonestGame2NoColl` (`:641`), `honest_game2_to_noColl_prob_le` (`:653`), `programHKdfDiffEpk` (`:1630`), `programHKdfDiffEpkEquiv` (`:1664`), `diff_epk_guard_real_kdf_sampled_prob_le` (`:1700`), `same_epk_guard_sampled_masked_prob_le` (`:2069`), `LiveHop12Witness` (`:2151`), `live_hop12_zero_residual_prob_le` (`:2370`) | **2 `9366914` contradictions mechanized & fixed:** `legacy_liveHop12_kdf_mismatch_unsat` (`LiveCapstone.lean:3640`) and `legacy_liveHop12_coll_drop_unsat` (`:3774`). **Still OPEN:** Fable C2 (endpoints on `honestGame1Tables`, middle on `honestGame3Tables`) and Carbon 3.1 / Fable C3 (witness-chosen `kdfAlg`/`kdfProj`/`intRealDecap`/`diffRealDecap`/`extSpecs`/`ffpGame` untied to `A`/`cfg.alg`). |
+| 2 | Degenerate `c1` inhabitance (`Meta/InhabitanceTests.lean`) | B (`hhm-tests`) | **RE-SCOPED** | `c1Hop12Witness` (`InhabitanceTests.lean:1105`), `c1_live_hop12_inst` (`:1442`), `c1_honest_live_qrom_inst` (`:1452`), `kopis768_honest_live_qrom_inst` (`:709`) | Updated to new `LiveHop12Witness` / `+hMsgComplete` / `-hOwStep` signatures. Honestly re-scoped as a **`qD = 0` structural smoke test** (scalar gadgets, `failCheck := false`, `εFresh := 1`). No non-degenerate `qD ≥ 1` `LiveHop12Witness` exists yet. |
+| 3 | CF-02: `hOwStep` (hop 2.25 → 2.5) | A (`qrom-live`) | **CLOSED** | `liveOwStepBound` (`LiveCapstone.lean:2572`), `liveOwCpaAdversary` (`:2596`), `live_game225_to_game25_ow_le` (`:2624`), `liveOwStepBound_le_owCpa_sqrt` (`:2892`), `honest_live_qrom_ind_cca2_u12_prob_le` (`:3376`) | `hOwStep` **eliminated** from `honest_live_qrom_ind_cca2_u12_prob_le` and `xiphos{768,1024}_live_qrom_ind_cca2_u12_capstone` (`QROM/Capstones.lean:301,:333`). Both games now sample `rStar ← uniform T.FoRand` expanded via `br.genSecret` and include `ssStarBits`. `encSecretDist` hop remains charged in Hop 3 via `samplerDistAdvantage`. |
+| 4 | `hMatchCap` (`matchCap = 1`) and `honestCtCollProb` | A (`qrom-live`) | **CONDITIONAL** | `simCandSsSet` (`LiveCapstone.lean:717`), `honestCtCollProb` (`:703`), `colliding_pke_simCandSsSet_ge_two` (`:3867`) | **Counterexample mechanized:** `colliding_pke_simCandSsSet_ge_two` proves `matchCap = 1` cannot hold unconditionally for arbitrary colliding `XiphosAlg`. `matchCap`/`hMatchCap` remains explicitly surfaced; `honestCtCollProb` remains in `compBit` (excluded from `liveQromStatOverhead`). |
+| 5 | CF-07 [DISPUTED]: canonical HHM22 game wiring & DFR premise | B (`hhm-tests`) | **PARTIAL** / **RE-SCOPED** | `recorded_hybrid_le_mFfpNg_indBound` (`FailureReduction.lean:489`), `canonical_mFfpNg_no_cliff_of_mul_lt` (`FailingGracefully.lean:371`), `canonical_mFfpNg_kopis_no_cliff` (`:383`), `canonicalWeakFfp_recorded_hybrid_q1_inst` (`InhabitanceTests.lean:2548`) | Component-level `CanonicalMFfpNgGame` is proved and witnessed at `qD = 1` (`canonicalWeakFfp_recorded_hybrid_q1_inst`: `roundFailProb 0 = 1/2`, `δInd = 1/2`). Fixed-candidate premise is separated from classical key-averaged HHK17 DFR; `canonical_mFfpNg_kopis_no_cliff` is explicitly a `norm_num` check over *assumed* `δInd = 2⁻¹³⁶`/`2⁻¹⁶⁵`. `LiveHop12Witness.ffpGame` remains witness-chosen (not wired to `CanonicalMFfpNgGame`). |
+| 6 | DFR numbers not backed by Lean | C (`kopis-rom`) | **RE-SCOPED** / **PARTIAL** | `kopis_pke_union_bound_over_keys_fixed_msg` (`Kopis/DFR.lean:1060`), `kopis768_pke_multi_key_fixed_msg_union_bound` (`:1085`), `kopis1024_pke_multi_key_fixed_msg_union_bound` (`:1107`), `unifiedRomTailNumLocal` (`:1128`), `kopis{768,1024}_chernoff_dfr_rom_bridge_error_bound` (`:1156,:1173`), `xiphos{768,1024}_unified_rom_capstone_of_dfr` (`Capstones.lean:313,:478`) | 4 DFR quantities separated in docstrings. Fixed-message `10⁶`-key union bound proves `2⁻¹¹¹` / `2⁻¹³⁹` (NOT `pkeMaxKeyDfr` and NOT `2⁻¹³⁶` / `2⁻¹⁶⁵`). Stale Wave 1 `2 q_H δ` formula replaced by Wave 9 `unifiedRomTailNumLocal` (`2⁻⁷⁷`/`2⁻⁶¹` and `2⁻¹⁰⁵`/`2⁻⁸⁹`, arithmetic check only). Generic `dfrExp`-parameterized capstones added; `2⁻¹³⁶`/`2⁻¹⁶⁵` remain external assumptions. |
+| 7 | CF-08 [DISPUTED]: Assumption A4 spreadness (`pk = ⟨0, 0⟩` counterexample) | C (`kopis-rom`) | **PARTIAL** / **CONDITIONAL** | `pkeEncryptFromNonce_zero_pk_const` (`Kopis/Spread.lean:424`), `not_isSeededPkeGammaSpread_pkeEncryptFromNonce_of_pos` (`:440`), `not_fixedKeySeededSpreadAssumptionA4_of_pos` (`:461`), `AdmissibleKeySeededSpreadAssumptionA4` (`:474`), `not_admissible_zero_pk_of_admissibleKeySeededSpreadA4` (`:485`), `bitVec256ToBytes32` (`Bridge.lean:436`), `kopis_admissible_seeded_spread_to_byte_hSpread` (`:445`) | **Counterexample mechanized:** legacy `FixedKeySeededSpreadAssumptionA4` is **disproved for every `γ > 0`** at `pk = ⟨0, 0⟩`. Repaired `AdmissibleKeySeededSpreadAssumptionA4` excludes `⟨0, 0⟩` and bridges to byte-level `hSpread`, but **remains an unproved assumption for real Kopis**. |
+| 8 | CF-04 [DISPUTED]: concrete instantiation, `decapU12With`↔`decapU12Game0Comp` bridge, deployed `H_kg`, seeded MLWR | C (`kopis-rom`) | **CLOSED** (links) / **CONDITIONAL** (`H_kg`, seeded MLWR) | `decapU12Game0Comp_runTables_eq_decapU12With` (`Security/Model.lean:467`), `decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap` (`:489`), `kopisIdealHkgKeyDist` (`Kopis/Bridge.lean:377`), `kopisModelKeyDist` (`:386`), `kopisIdealHkgKeyDist_eq_indep` (`:398`), `kopis_idealHkg_to_modelKeyDist_le` (`:414`), `seededMlwrAdvantage` (`Security/MLWR.lean:400`), `mlwrAdvantage_ofSeeded_le` (`:411`) | Game 0 ↔ `decapU12With` ↔ `DeferredOrderDecap` bridge is closed. Idealized `H_kg` linked to independent sampling via `samplerDistAdvantage`; deterministic `H_kg` pseudorandomness and seed-visible MLWR (`seededMlwrAdvantage`) remain explicit residual assumptions. |
+| 9 | Unbounded QROM reduction adversaries (`liveSimOracleFull`, `msgEnum`) | A (`qrom-live`) | **RE-SCOPED** / **CONDITIONAL** | `liveSimOracleFull` (`LiveCapstone.lean:253`), `honest_live_qrom_ind_cca2_u12_prob_le` (`:3376`, `hMsgComplete`) | `hMsgComplete : ∀ msg : T.Msg, msg ∈ msgEnum` added to live capstone and both `QROM/Capstones.lean` capstones (currently bound via `let _ := hMsgComplete` at `LiveCapstone.lean:3391,3419` — enforced at the API/capstone surface, not mathematically consumed until `W12` is internalized, same root cause as CF-01 C2/C3). `liveSimOracleFull` explicitly documented as an unbounded total-table brute-force simulator over `msgEnum × Fin M`. |
+| 10 | CF-06 & CF-10: interactive QROM & classical unlinkability (wire-PK `(ρ, b)` + equal-root collision) | D (`unlink-ct`) | **CLOSED** (wire-PK) / **RE-SCOPED** (legacy matrix-only) | `const_genMat_hides_seed_from_matrix_view` (`Security/Unlinkability.lean:535`), `AdaptiveSeededUnlinkabilityAdversary` (`:908`), `unlink_seeded_true_decouple_prob_le` (`:1261`), `adaptive_seeded_unlinkability_prob_le` (`:1483`), `InteractiveSeededUnlinkQAdv` (`QROM/InteractiveQROM.lean:820`), `xiphos_interactive_qrom_seeded_unlinkability_raw_prob_le` (`:1139`), `xiphos_interactive_qrom_seeded_unlinkability_prob_le` (`:1163`) | **Separation witness mechanized:** `const_genMat_hides_seed_from_matrix_view`. New wire-PK `(ρ, b)` classical & QROM theorems expose `ρ` directly and reduce to two `(M+1)`-block **seeded** Decision-MLWR advantages (plus `(2*q_div + 1)/|Seed|` classically or `1/|Seed| + 4*q_div/√|Seed|` in QROM). Legacy matrix-only theorems retained for API compat and re-scoped honestly. |
+| 11 | CF-09: shallow CT trace model & `SideChannelBridge.lean` | D (`unlink-ct`) | **PARTIAL** / **RE-SCOPED** | `AeadCTBundle` (`Leakage/Stage1CT.lean:57`), `AeadCTBundle.ofPoly1305Bytes` (`:75`), `isCT_pure_accepts_secret_branch` (`Leakage/ConstantTime.lean:455`), `Stage1LeafCTContracts` (`Leakage/SideChannelBridge.lean:63`), `publicStage1Trace_length_ge_14` (`:165`), `publicStage1Trace_noBranch` (`:177`), `vacuous_empty_contracts_leak_nil` (`:352`), `leakage_augmented_qrom_ind_cca2_prob_le` (`:912`) | Poly1305 tag compare tightened (`tagEqCT` / `opTagEq`). **Witnessed limitations:** `isCT_pure_accepts_secret_branch` proves `IsCT` only tracks explicitly emitted `LeakEvent`s; `vacuous_empty_contracts_leak_nil` proves empty contracts emit `[]`. `Stage1LeafCTContracts` remain unproved external per-leaf hardware/compiler assumptions. |
+| 12 | CI gates [DISPUTED] (M-8) | E (`trust-ci-docs`) | **CLOSED** (snapshot-pinned; see §4 limits) | `.github/workflows/lean.yml:6-20`; `scripts/check_rust_vectors.py:51,562-578,683-745`; `vectors/xiphos768.json` | GitHub Actions pinned to full SHAs resolved via `git ls-remote` (`actions/checkout@11d5960a326750d5838078e36cf38b85af677262` = `v4.4.0`, `leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c` = `v1.8.0`). `vectors/xiphos768.json` tracked at repo root; CI passes `--vectors-json vectors/xiphos768.json --require-ref` and fails closed on missing file or SHA-256 mismatch. |
+| 13 | `Xiphos/TrustedDefs.lean` & `Xiphos/TrustBoundary.lean` (M-06 / CF-11) | E (`trust-ci-docs`) | **CLOSED** | `Xiphos/TrustedDefs.lean`; `Xiphos/TrustBoundary.lean` | Added missing definitions/hypotheses (`UnifiedConfig`, `HonestQromConfig`, `HonestMlwrBridge`, `HonestCtxNoSsKdf`, `LiveHop12Witness`, `liveOwStepBound`, `honestCtCollProb`, `simCandSsSet`, `seededMlwrAdvantage`, `AdmissibleKeySeededSpreadAssumptionA4`, Wave 9 counterexamples). Fixed wrong docstrings (`DeferredOrderDecap`, `decapU12With`, `FixedKeySeededSpreadAssumptionA4`, `KopisDfrIndependenceAssumption` = `2⁻¹³¹`/`2⁻¹⁵⁹`). Removed 7 dead pins, added 48 new pins (including `recorded_hybrid_le_mFfpNg_indBound`). |
+| 14 | Weak or non-discriminating regressions (`Meta/InhabitanceTests.lean`, arithmetic conjuncts) | B / C / A | **CLOSED** / **RE-SCOPED** | `c2_game25_vs_game275_gap_true` (`InhabitanceTests.lean:1774`), `romWeak_unified_rom_inst` (`:2143`), `xiphos{768,1024}_finite_security` (`Capstones.lean:763,:784`), `xiphos768_hhm22_escapes_hhk17_cliff_capstone` (`QROM/Capstones.lean:438`), `xiphos{768,1024}_qrom_finite_security` (`:468,:500`) | Proved exact C-2 gap `1/4` (`3/4` vs `1/2`, noting `c2Adv.sched` empty). Re-labeled `romWeak_unified_rom_inst` as a structural wiring check (`RHS ≥ 1`). Re-labeled `2⁻⁸²/2⁻⁶⁶`, `2⁻¹¹¹/2⁻⁹⁵`, and QROM finite-security conjuncts as config-independent / external-parameter arithmetic checks excluding `γ`, AEAD, `compBit`, and computational terms. |
+| 15 | Documentation overclaim cleanup | E (`trust-ci-docs`) | **CLOSED** | `docs/wave9-status.md`, `docs/audit-report.md` (§11–§12), `docs/xiphos-security-analysis.md` | Stripped unqualified "Zero-Residual", "15/15 closed", and "5/5 genuine inhabitance" claims; aligned all prose with this ledger. |
+| 16 | Cleanup items (`EndpointCensus.lean` marker scope, dead code, `InvId` freshness, selective-challenge scope, `bitVec256EquivBytes32`) | A–E | **CLOSED** | `EndpointCensus.lean:25-39`; `Batch.lean`; `UnifiedROM.lean`; `Capstones.lean`; `InteractiveQROM.lean`; `FailingGracefully.lean`; `Model.lean`; `InhabitanceTests.lean:157,177` | Documented strictly name-marker discovery in `EndpointCensus.lean`; documented `InvId` caller obligation and selective-challenge scope; deleted dead `Game0State`/`Game1State`/`decapU12Comp`, `InteractiveXiphosEnv`, `QromClosureFoBreak`/`matchDbKey?`/`findDivIndex?`/`closureFoSimReduction`/`closure_fo_hss_omits_pkh_binding`, `kopis768_xiphosDecap_xiphosEncap_zero_secrets`; replaced choice-based `bitVec256EquivBytes32` with computable little-endian `packBytes`/`unpackBytes`. |
+
+---
+
+## 2. Residual-Assumptions Ledger (Headline Theorems)
+
+Every undischarged hypothesis or external parameter remaining on the headline theorems after Wave 9.
+
+### 2.1 Classical ROM IND-CCA2 + U-12
+- `Xiphos.Security.xiphos_unified_rom_ind_cca2_u12_prob_le` (`Security/UnifiedROM.lean:6273`)
+- `Xiphos.Capstones.xiphos{768,1024}_unified_rom_capstone_of_dfr` (`Capstones.lean:313,:478`)
+- `Xiphos.Capstones.xiphos{768,1024}_unified_rom_capstone` (`Capstones.lean:394,:559`)
+
+| Hypothesis / Term | Exact Lean Role / Statement | Known Satisfiable? | Auditor(s) |
+|---|---|---|---|
+| Selective challenge | `(pt0, pt1, challengeIdx, epkStar)` fixed in `UnifiedConfig.cfg` (not adaptively chosen) | Yes (scope restriction) | Fable, Astra, Carbon |
+| Independent `(s, matSeed, z)` | `unifiedGame0Dist` samples `s`, `matSeed`, `z` independently rather than calling deployed `H_kg` (`kopis_idealHkg_to_modelKeyDist_le` bridges idealized `H_kg` via `samplerDistAdvantage`) | Yes (idealized `H_kg` assumed) | Astra HIGH-4, Fable CF-05 |
+| `mlwrAdvantage` / `seededMlwrAdvantage` | One-shot `M`-block key-gen and `1`-block enc Decision-MLWR (seed-visible in `ofSeeded` configs; `768M` / `1024M` scalar samples) | Computational assumption | Kopis §3.4, Astra HIGH-5 |
+| `samplerDistAdvantage` (`genSecret`) | XOF distinguishing advantage between `genSecret : T.FoRand → EncSecret` and `encSecretDist` | Computational assumption | Fable CF-04 |
+| `hDFR` over `pkeMaxKeyDfr` | Key-averaged `E[max_{j,m} Pr_r[Fail]] ≤ 2^-dfrExp`; **`2⁻¹³⁶` (768) and `2⁻¹⁶⁵` (1024) are external unproved assumptions**, *not* derived from `Kopis.DFR`'s fixed-message single-key `2⁻¹³¹`/`2⁻¹⁵⁹` (union-bounded over `10⁶` keys: `2⁻¹¹¹`/`2⁻¹³⁹`) | Assumed (unbridged to `Kopis.DFR`) | Fable, Astra, Carbon |
+| `hSpread` (`γ`) | Byte-level ciphertext collision bound (`AdmissibleKeySeededSpreadAssumptionA4` bridges to it, but A4 itself is unproved for real Kopis; legacy `FixedKeySeededSpreadAssumptionA4` is **disproved** at `pk = ⟨0, 0⟩`) | Assumed (not proved for Kopis) | Astra, Fable, Carbon |
+| `aeadIndCpaAdvantage`, `aeadIntCtxtAdvantage`, `ε_aead` | Symmetric AEAD one-time IND-CPA, one-ct INT-CTXT, and unqueried-key integrity | Computational assumption | Fable, Astra |
+| `mat_seed` secrecy (F-01) | Key hygiene: secret key not reused with plain Kopis (`DOMSEP_KGEXPAND = 0x01`) | Required precondition | F-01 |
+| Arithmetic conjuncts `2⁻⁸²/2⁻⁶⁶`, `2⁻¹¹¹/2⁻⁹⁵` | Config-independent ROM+DFR arithmetic checks **excluding** `γ`, AEAD, `genSecret`, and MLWR | Pure arithmetic (under assumed `dfrExp`) | Fable M3 |
+
+### 2.2 Classical ROM Unlinkability
+- Wire-PK `(ρ, b)`: `Xiphos.Security.adaptive_seeded_unlinkability_prob_le` (`Security/Unlinkability.lean:1483`)
+- Matrix-only (legacy): `Xiphos.Capstones.xiphos{768,1024}_unlinkability_capstone` (`Capstones.lean:646,:699`)
+
+| Hypothesis / Term | Exact Lean Role / Statement | Known Satisfiable? | Auditor(s) |
+|---|---|---|---|
+| `mlwrAdvantage (cfg.ofSeeded genMat) (M + 1)` | Two one-shot `(M+1)`-block **seeded** Decision-MLWR advantages (`adaptive_seeded_unlinkability_prob_le`, `768,000,768` / `1,024,001,024` samples) | Computational assumption | Astra HIGH-5/7, Fable CF-10 |
+| `genMatDistAdvantage` (matrix-only legacy) | Only on legacy matrix-only capstones (which hide `ρ` behind `genMat ρ`; see `const_genMat_hides_seed_from_matrix_view`) | Computational assumption | Fable CF-06/10 |
+| `mat_seed` secrecy (F-01) | No reuse with plain Kopis | Required precondition | F-01 |
+
+### 2.3 Live Interactive QROM IND-CCA2 + U-12
+- `Xiphos.QROM.honest_live_qrom_ind_cca2_u12_prob_le` (`QROM/LiveCapstone.lean:3376`)
+- `Xiphos.QROM.Capstones.xiphos{768,1024}_live_qrom_ind_cca2_u12_capstone` (`QROM/Capstones.lean:301,:333`)
+
+> Note: Both 768 and 1024 capstones are identical specializations of `live_qrom_ind_cca2_u12_256_le` with generic `δInd` (differing only in the `mlwrScalarSamples` conjunct). **`hOwStep` has been eliminated** (proved internally by `live_game225_to_game25_ow_le`).
+
+| Hypothesis / Term | Exact Lean Role / Statement | Known Satisfiable? | Auditor(s) |
+|---|---|---|---|
+| `W12 : ∀ b, LiveHop12Witness ...` | Carries `pkHashNoColl` and real sampled `hKdf` (fixing the two `9366914` contradictions). **Still contains** endpoints on `honestGame1Tables` vs middle on `honestGame3Tables` (Fable C2) and witness-chosen `kdfAlg`/`kdfProj`/`intRealDecap`/`diffRealDecap`/`extSpecs`/`ffpGame` untied to `A`/`cfg.alg` (Carbon 3.1 / Fable C3). | Only `qD = 0` smoke test `c1Hop12Witness` exists; **no `qD ≥ 1` witness constructed** | Fable C1/C2/C3, Astra CRITICAL-1/2, Carbon 3.1 |
+| `matchCap` / `hMatchCap` | Bounds `(simCandSsSet ...).card ≤ matchCap` over all samples, `hFO` tables, and non-challenge `q`. `matchCap = 1` is **false** for colliding PKEs (`colliding_pke_simCandSsSet_ge_two`). | Conditional on PKE non-collision / assumed `matchCap` | Fable H2, Astra HIGH-6, Carbon 3.3 |
+| `hMsgComplete : ∀ msg : T.Msg, msg ∈ msgEnum` | Completeness of `msgEnum` for the unbounded total-table brute-force simulator `liveSimOracleFull`; currently bound via `let _ := hMsgComplete` (`LiveCapstone.lean:3391,3419`) — enforced at the API/capstone surface, not mathematically consumed inside the proof until `W12` is internalized | Yes for finite `T.Msg` (computational-model scope: unbounded simulator) | Fable H6, Astra HIGH-6 |
+| `honestCtCollProb` & `liveOwStepBound` | Appear inside `compBit` of the live capstones (excluded from `liveQromStatOverhead`); `liveOwStepBound` reduces to seeded OW-CPA (`liveOwStepBound_le_owCpa_sqrt`) | Computational / collision assumptions | Fable H1, Astra CRITICAL-4 |
+| `δInd` & `mFfpNgBitGuessAdv` | Fixed-candidate premise `∀ c, Pr_sec[Fail] ≤ δInd` (distinct from `pkeMaxKeyDfr`); `2⁻¹³⁶`/`2⁻¹⁶⁵` plugged in by `norm_num` in `QROM/Capstones.lean` and `canonical_mFfpNg_kopis_no_cliff` are **external unproved assumptions** | External assumption | Fable H4, Astra HIGH-3 |
+| `γ`-spreadness (`γ ≤ 255`) | Used inside `liveQromStatOverhead`; `kopis{768,1024}_qrom_spread_bridge` is a random-matrix CBD helper only and does **not** prove fixed-key `H_FO`-seed spreadness | External assumption | Astra, Fable, Carbon |
+| `samplerDistAdvantage`, `mlwrAdvantage (ofSeeded)`, `aeadIndCpaAdvantage`, `aeadIntCtxtAdvantage`, `εFresh` | Option 2 XOF, seed-visible Decision-MLWR, and symmetric AEAD assumptions | Computational assumptions | Fable, Astra |
+| Selective challenge & independent `(s, matSeed, z)` | Fixed `(pt0, pt1, challengeIdx, epkStar)` in `HonestQromConfig`; idealized `H_kg` | Scope restriction / assumption | Fable, Astra |
+
+### 2.4 Interactive QROM Unlinkability
+- Wire-PK `(ρ, b)`: `Xiphos.QROM.xiphos_interactive_qrom_seeded_unlinkability_prob_le` (`QROM/InteractiveQROM.lean:1163`)
+- Matrix-only (legacy): `Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le` (`QROM/InteractiveQROM.lean:798`)
+
+| Hypothesis / Term | Exact Lean Role / Statement | Known Satisfiable? | Auditor(s) |
+|---|---|---|---|
+| `mlwrAdvantage (E.cfg.ofSeeded E.genMat) (M + 1)` | Two one-shot `(M+1)`-block **seeded** Decision-MLWR advantages (`xiphos_interactive_qrom_seeded_unlinkability_prob_le`) | Computational assumption | Astra HIGH-5/7, Fable CF-06 |
+| `unlinkGenMatAdv` (matrix-only legacy) | Only on legacy matrix-only theorem | Computational assumption | Fable CF-06 |
+| `mat_seed` secrecy (F-01) | Explicit `ms0 = ms1` term `1 / |Seed|` charged; assumes no external `mat_seed` leak | Required precondition | F-01 |
+
+### 2.5 Leakage-Augmented ROM & QROM Transfer
+- `Xiphos.Leakage.leakage_augmented_rom_ind_cca2_prob_le` (`Leakage/SideChannelBridge.lean:702`)
+- `Xiphos.Leakage.leakage_augmented_qrom_ind_cca2_prob_le` (`Leakage/SideChannelBridge.lean:912`)
+
+| Hypothesis / Term | Exact Lean Role / Statement | Known Satisfiable? | Auditor(s) |
+|---|---|---|---|
+| `contracts : Stage1LeafCTContracts T` | External per-leaf constant-time trace assumptions for primitives (`SHAKE256`, `BLAKE2b`, `ChaCha20-Poly1305`, `genMat`/`genSecret`, bit-packers). Empty contracts trivially emit `[]` (`vacuous_empty_contracts_leak_nil`). | External hardware/compiler assumption | Fable H7, Astra, Carbon |
+| Shallow `CTComp` / `IsCT` model | Tracks *only* explicitly emitted `LeakEvent`s (`isCT_pure_accepts_secret_branch`). Does **not** verify compiled Rust/LLVM machine code. | Scope boundary | Fable H7 |
+| Inherits underlying game hypotheses | ROM transfer inherits §2.1; QROM transfer inherits §2.3 (including `W12`, `hMatchCap`, `hMsgComplete`). | Same as §2.1 / §2.3 | — |
+
+---
+
+## 3. Attempted and Not Achieved
+
+1. **Full internal discharge of `LiveHop12Witness` (CF-01, Fable C2 & C3):** While the two `9366914` contradictions (`legacy_liveHop12_kdf_mismatch_unsat`, `legacy_liveHop12_coll_drop_unsat`) were mechanized and fixed in `LiveHop12Witness`, separating statistical vs. computational table programming (C2) and structurally coupling witness-chosen fields (`kdfAlg`, `kdfProj`, `intRealDecap`, `diffRealDecap`, `extSpecs`, `ffpGame`) to `A` / `cfg.alg` and `CanonicalMFfpNgGame` (C3) were **not** achieved in Wave 9.
+2. **Non-degenerate `qD ≥ 1` live QROM inhabitance witness (Item 2):** `c1_honest_live_qrom_inst` remains a `qD = 0` structural smoke test. A `qD ≥ 1` component-level witness *was* built for `CanonicalMFfpNgGame` (`canonicalWeakFfp_recorded_hybrid_q1_inst`), but not for `honest_live_qrom_ind_cca2_u12_prob_le`.
+3. **Mechanized proof of `pkeMaxKeyDfr ≤ 2⁻¹³⁶ / 2⁻¹⁶⁵` or `δInd ≤ 2⁻¹³⁶ / 2⁻¹⁶⁵` for Kopis (Item 6):** Lean proves only the conditional fixed-message single-key Chernoff bound `2⁻¹³¹`/`2⁻¹⁵⁹` (and `10⁶`-key fixed-message union bound `2⁻¹¹¹`/`2⁻¹³⁹`). Bridging to `⨆ j, ⨆ m` inside the expectation or to exact discrete convolution `2⁻¹³⁶`/`2⁻¹⁶⁵` was **not** achieved.
+4. **Proof of `AdmissibleKeySeededSpreadAssumptionA4` for real Kopis (Item 7):** Legacy A4 was disproved at `pk = ⟨0, 0⟩` and repaired structurally, but proving fixed-key `H_FO`-seed spreadness for real Kopis-768/1024 remains **open** (unproved residual assumption).
+5. **Polynomial-time / bounded-computation QROM simulator (Item 9):** `liveSimOracleFull` remains an unbounded total-table brute-force simulator over `msgEnum × Fin M`; only `hMsgComplete` was added.
+6. **Live execution of Rust prototype / LLVM CT verification in CI (Items 11 & 12):** CI checks the committed `vectors/xiphos768.json` snapshot (SHA-256 pinned), not live compilation/execution of `ref/xiphos-zcash-prototype` or LLVM/hardware constant-time checks.
+
+---
+
+## 4. Exact CI Guarantees (Finding M-8 / Item 12)
+
+### What `.github/workflows/lean.yml` guarantees
+1. **Pinned Action commits (no floating tags):**
+   - `actions/checkout@11d5960a326750d5838078e36cf38b85af677262` (`v4.4.0`)
+   - `leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c` (`v1.8.0`)
+   (Both SHAs resolved directly against upstream `refs/tags/v4` and `refs/tags/v1` via `git ls-remote`.)
+2. **Build & warning hygiene:** `lake build --wfail Xiphos MetaCheck CensusCheck` elaborates all targets in `lakefile.toml` with warnings treated as errors.
+3. **Name-marker endpoint census (`./scripts/check_endpoint_census.sh` + `CensusCheck`):** Guarantees that every non-private project-owned declaration matching one of the six markers in `Xiphos/Meta/EndpointCensus.lean` (`_error_bound`, `_finite_security`, `_measure_le`, `_probability_bound`, `_prob_le`, `_capstone`) is directly pinned in `Xiphos/TrustBoundary.lean` with standard Lean axioms only (zero `sorry`, zero bespoke `axiom`, zero `native_decide`).
+4. **No `@[csimp]` smuggling:** `./scripts/check_csimp_census.sh` checks that any `@[csimp]` declaration has an `assert_axioms` pin.
+5. **No umbrella Mathlib imports:** `./scripts/check_no_umbrella_imports.sh` bans bare `import Mathlib` and `import Mathlib.Tactic`.
+6. **Build surface agreement:** `./scripts/check_build_coverage.sh` checks that `lakefile.toml` `defaultTargets` and `.github/workflows/lean.yml` `build-args` agree and cover every `.lean` module.
+7. **Pinned vector snapshot verification (fail-closed):** `python3 scripts/check_rust_vectors.py --vectors-json vectors/xiphos768.json --require-ref` checks `Xiphos/Fixtures/RustVectors.lean` against the tracked snapshot `vectors/xiphos768.json` (76,597 B, copied from `ref/xiphos-zcash-prototype/vectors/xiphos768.json`), pins its SHA-256 (`a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`) in both `scripts/check_rust_vectors.py` and `RustVectors.lean`, round-trips 10 pks (992 B) and 20 cts (1088 B), and fails closed if the file is absent or the digest mismatches.
+
+### What `.github/workflows/lean.yml` does **NOT** guarantee
+1. **No live execution of the external Rust prototype repo in CI:**
+   - `ref/` remains listed in `.gitignore` and is not checked out in CI.
+   - CI verifies **snapshot equality** against the committed `vectors/xiphos768.json` + SHA-256 digest and Python formula re-implementation — it does **not** compile or execute Rust code from `ref/xiphos-zcash-prototype` or check `vendor/kopis/src/{consts,pke,ser}.rs` when `ref/` is absent.
+   - Running `python3 scripts/check_rust_vectors.py --require-ref` locally (with `ref/` present) additionally checks `vendor/kopis/src/{consts,pke,ser}.rs` source anchors.
+   - Without `--require-ref` and with an absent vector file, the script logs `SELF-CHECK ONLY` with a stderr warning.
+2. **Non-marker-bearing declarations are NOT automatically discovered by the endpoint census:**
+   - A theorem named `*_indBound`, `*_le`, `*_eq`, `*_no_cliff`, or `*_check` is invisible to `assert_endpoint_census` and `scripts/check_endpoint_census.sh`, and is checked only if manually pinned in `Xiphos/TrustBoundary.lean` (documented in `Xiphos/Meta/EndpointCensus.lean:25-39`).
+3. **No adversarial-author defense:** As stated in `AxiomCheck.lean` and `EndpointCensus.lean`, declaration-emitting metaprogramming could invoke `recordCensusPin` or manipulate ranges; the census guards accidental drift, not a hostile committer.
+4. **No Rust-to-Lean compilation/extraction or hardware CT verification in CI:** Constant-time Rust/LLVM verification is external to this workflow.

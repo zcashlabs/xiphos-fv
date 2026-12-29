@@ -26,34 +26,43 @@ public import Xiphos.Security.UnifiedROM
 @[expose] public section
 
 /-!
-# Machine-Checked Inhabitance & Counterexample-Defeating Regression Suite
+# Machine-Checked Inhabitance, Structural Smoke Tests & Regression Suite
 
-Kernel-checked witnesses proving that the Wave 8 Xiphos formalization theorems are
-**non-vacuous** and defeat the converged frontier-audit counterexamples:
+Kernel-checked witnesses covering the Xiphos formalization theorems, with honest scoping of what
+each test actually proves:
 
 1. **Concrete Kopis-768 and Kopis-1024 configurations** (`kopis768UnifiedConfig`,
    `kopis1024UnifiedConfig`, `kopis768HonestQromConfig`, `kopis1024HonestQromConfig`,
    `kopis768HonestMlwrBridge`, `kopis1024HonestMlwrBridge`) and direct instantiations of
    `xiphos_unified_rom_ind_cca2_u12_prob_le`, `xiphos{768,1024}_unified_rom_capstone`, and
    `honest_live_qrom_ind_cca2_u12_prob_le`.
-2. **C-1 counterexample defeat**: `M = 1, qD = 0`, `Seed = BitVec 1` partitioned equally into
-   `{0#1}` and `{1#1}`, adversary accepting iff `pkSeed (pk_0) = 1#1`. Proves
-   `probHonestGame0 = 1 / 2` and instantiates `LiveHop12Witness`,
-   `live_hop12_zero_residual_prob_le`, and `honest_live_qrom_ind_cca2_u12_prob_le` with zero
-   fixed-view expectation collapse.
-3. **C-2 counterexample defeat**: `M = 1, m = 1, q_KDF = 0, q_D = 1` where `liveSimOracleFull`
-   internally queries `H_ss` and `H_KDF` on a non-challenge decryption query. Instantiates
-   `live_game25_to_game275_prob_le`, `live_game275_to_game3_prob_le`, and
-   `probHonestGame3_eq_game3Gen` with `matchCap = 1` and explicit `+ qD * matchCap / 2^m`
-   accounting (and proves the adversary distinguishes Game 2.5 from Game 2.75 despite `q_KDF = 0`).
-4. **Classical ROM single-`matSeed` Game 0 + key-averaged DFR**: instantiates
-   `xiphos_unified_rom_ind_cca2_u12_prob_le` on a concrete weak-key family where worst-case-over-
-   keys `∀ s rho m, Pr_r[fail] ≤ 1 / 2` is **false** while HHK17 key-averaged
-   `E_{s,rho}[pkeMaxKeyDfr] ≤ 1 / 2` is **true**.
+2. **`c1` (`M = 1, qD = 0`) structural smoke test — NOT a non-degenerate `qD ≥ 1` witness**:
+   `Seed = BitVec 1`, adversary accepting iff `pkSeed (pk_0) = 1#1` (`probHonestGame0 = 1 / 2`).
+   Instantiates `LiveHop12Witness`, `live_hop12_zero_residual_prob_le`, and
+   `honest_live_qrom_ind_cca2_u12_prob_le`, using `qD = 0`, scalar gadgets (`‖·‖² = 1 / 2`,
+   sub-normalized `1 / √2` states), `failCheck := false`, and `εFresh := 1`. No non-degenerate
+   `qD ≥ 1` `LiveHop12Witness` is constructed in this suite. See `LiveCapstone.lean` for
+   mechanized negative theorems against the legacy witness (`legacy_liveHop12_kdf_mismatch_unsat`,
+   `legacy_liveHop12_coll_drop_unsat`).
+3. **C-2 (`M = 1, m = 1, q_KDF = 0, q_D = 1`) Game 2.5 vs. 2.75 regression**: proves the exact
+   distinguishing gap `probHonestGame25 - probHonestGame275 = 3 / 4 - 1 / 2 = 1 / 4` at `b = true`
+   despite `q_KDF = 0`, and instantiates `live_game25_to_game275_prob_le`,
+   `live_game275_to_game3_prob_le`, and `probHonestGame3_eq_game3Gen` with `matchCap = 1`.
+   Note: `c2Adv.sched _ := []` (`qFO = qss = 0`), so it does not satisfy `0 < qFO + qss` for the
+   full `honest_live_qrom_ind_cca2_u12_prob_le` theorem.
+4. **Classical ROM single-`matSeed` weak-key vs. key-averaged DFR regression**: proves worst-case-
+   over-keys DFR `≤ 1 / 2` is **false** (`romWeak_worstCase_dfr_false`) while HHK17 key-averaged
+   DFR `≤ 1 / 2` is **true** (`romWeak_keyAveraged_dfr_le_half`). `romWeak_unified_rom_inst` is a
+   **structural wiring check only** (its RHS is `≥ 1` on the 1-bit alphabet with `δ_DFR = 1 / 2`,
+   `γ = 1`, `ε_aead = 1`, not a non-trivial security bound).
 5. **Stage-1 CT**: non-trivial value equivalence checks on real returned loop accumulators
    (`polyMapCT`, `polyMulCT`, `compressToR10CT`) on non-zero inputs, plus concrete
    `Stage1LeafCTContracts` witnesses wired directly to `(stage1U12CT (kopisStage1CTOps ...) ...).2`
-   and instantiated into `leakage_augmented_rom_ind_cca2_prob_le` with zero uncoupled callback.
+   and instantiated into `leakage_augmented_rom_ind_cca2_prob_le`.
+6. **Non-degenerate `qD = 1` component-level `RecordedHybridChain` + `CanonicalMFfpNgGame` test**:
+   `canonicalWeakFfp_recorded_hybrid_q1_inst` builds a `qD = 1` chain with `roundFailProb 0 = 1 / 2`,
+   `hybridProb 0 = 1 / 2 ≠ 0 = hybridProb (Fin.last 1)`, and exact independent-key failure
+   probability `δInd = 1 / 2`.
 -/
 
 namespace Xiphos.Meta.InhabitanceTests
@@ -95,12 +104,78 @@ instance instFintypeBytes (n : ℕ) : Fintype (Bytes n) :=
 instance instNonemptyBytes (n : ℕ) : Nonempty (Bytes n) :=
   ⟨(bytesEquivFun n).symm fun _ => 0⟩
 
-/-- Bijective equivalence between `BitVec 256` and `Bytes 32`. -/
-noncomputable def bitVec256EquivBytes32 : BitVec 256 ≃ Bytes 32 :=
-  Fintype.equivOfCardEq (by
-    rw [card_bitVec_eq 256, Fintype.card_congr (bytesEquivFun 32), Fintype.card_fun,
-      Fintype.card_fin, Fintype.card_fin]
-    norm_num)
+/-- Recursive little-endian packing of `n` bytes into a natural number. -/
+def packBytes : (n : ℕ) → (Fin n → UInt8) → ℕ
+  | 0, _ => 0
+  | n + 1, f => (f 0).toNat + 256 * packBytes n (fun i => f i.succ)
+
+/-- Recursive little-endian unpacking of a natural number into `n` bytes. -/
+def unpackBytes : (n : ℕ) → ℕ → (Fin n → UInt8)
+  | 0, _ => Fin.elim0
+  | n + 1, x => Fin.cons (UInt8.ofNat (x % 256)) (unpackBytes n (x / 256))
+
+private theorem packBytes_lt : ∀ (n : ℕ) (f : Fin n → UInt8), packBytes n f < 256 ^ n
+  | 0, _ => by simp [packBytes]
+  | n + 1, f => by
+    have h0 : (f 0).toNat < 256 := (f 0).toFin.isLt
+    have hih := packBytes_lt n (fun i => f i.succ)
+    change (f 0).toNat + 256 * packBytes n (fun i => f i.succ) < 256 ^ n * 256
+    omega
+
+private theorem packBytes_unpackBytes : ∀ (n x : ℕ), x < 256 ^ n →
+    packBytes n (unpackBytes n x) = x
+  | 0, x, hx => by simp at hx; simp [packBytes, hx]
+  | n + 1, x, hx => by
+    have hdiv : x / 256 < 256 ^ n := by
+      rw [pow_succ] at hx; omega
+    simp only [packBytes, unpackBytes, Fin.cons_zero, Fin.cons_succ]
+    have hmod : (UInt8.ofNat (x % 256)).toNat = x % 256 := by
+      rw [UInt8.toNat_ofNat']
+      exact Nat.mod_eq_of_lt (Nat.mod_lt x (by norm_num : 0 < 256))
+    rw [hmod, packBytes_unpackBytes n (x / 256) hdiv]
+    omega
+
+private theorem unpackBytes_packBytes : ∀ (n : ℕ) (f : Fin n → UInt8),
+    unpackBytes n (packBytes n f) = f
+  | 0, f => funext fun i => Fin.elim0 i
+  | n + 1, f => by
+    have h0 : (f 0).toNat < 256 := (f 0).toFin.isLt
+    have hmod : packBytes (n + 1) f % 256 = (f 0).toNat := by
+      simp only [packBytes]; omega
+    have hdiv : packBytes (n + 1) f / 256 = packBytes n (fun i => f i.succ) := by
+      simp only [packBytes]; omega
+    funext i
+    refine Fin.cases ?_ ?_ i
+    · simp only [unpackBytes, Fin.cons_zero, hmod]
+      exact UInt8.ofNat_toNat
+    · intro j
+      simp only [unpackBytes, Fin.cons_succ, hdiv]
+      exact congrFun (unpackBytes_packBytes n (fun k => f k.succ)) j
+
+/-- Explicit computable canonical little-endian bijection between `BitVec (8 * n)` and
+`Bytes n`. -/
+def bitVecEquivBytes (n : ℕ) : BitVec (8 * n) ≃ Bytes n where
+  toFun b := Vector.ofFn (unpackBytes n b.toNat)
+  invFun v := BitVec.ofNat (8 * n) (packBytes n fun i => v[i.val])
+  left_inv b := by
+    apply BitVec.eq_of_toNat_eq
+    have hpow : 256 ^ n = 2 ^ (8 * n) := by rw [show (256 : ℕ) = 2 ^ 8 by norm_num, ← pow_mul]
+    have hlt : b.toNat < 256 ^ n := hpow ▸ b.isLt
+    have hget : (fun i : Fin n => (Vector.ofFn (unpackBytes n b.toNat))[i.val]) =
+        unpackBytes n b.toNat := funext fun i => Vector.getElem_ofFn i.isLt
+    rw [BitVec.toNat_ofNat, hget, packBytes_unpackBytes n b.toNat hlt]
+    exact Nat.mod_eq_of_lt b.isLt
+  right_inv v := by
+    apply Vector.ext; intro i hi
+    have hpow : 256 ^ n = 2 ^ (8 * n) := by rw [show (256 : ℕ) = 2 ^ 8 by norm_num, ← pow_mul]
+    have hlt : packBytes n (fun j : Fin n => v[j.val]) < 2 ^ (8 * n) :=
+      hpow ▸ packBytes_lt n (fun j : Fin n => v[j.val])
+    rw [Vector.getElem_ofFn hi, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+    exact congrFun (unpackBytes_packBytes n (fun j : Fin n => v[j.val])) ⟨i, hi⟩
+
+/-- Explicit computable canonical little-endian bijection between `BitVec 256` and `Bytes 32`. -/
+def bitVec256EquivBytes32 : BitVec 256 ≃ Bytes 32 :=
+  bitVecEquivBytes 32
 
 /-- `Fintype` instance on Kopis matrices `MatR R n ℓ`. -/
 instance instFintypeMatR {R : Type*} {n ℓ : ℕ} [Fintype R] : Fintype (MatR R n ℓ) :=
@@ -644,7 +719,9 @@ theorem kopis768_honest_live_qrom_inst (H : KopisHashOracles xiphos768Params)
     [Fintype PubData] [Fintype SecData] [Fintype State_ffp] [Fintype Z_int]
     (A : InteractiveXiphosQAdv
       (kopisXiphosTypes xiphos768Params Ivk Css Epk AeadCt Plaintext Note) (10 ^ 6) 256 qD W)
-    (msgEnum : List (Bytes 32)) (hqOwPos : 0 < A.qRO .H_FO + A.qRO .H_ss)
+    (msgEnum : List (Bytes 32))
+    (hMsgComplete : ∀ msg : Bytes 32, msg ∈ msgEnum)
+    (hqOwPos : 0 < A.qRO .H_FO + A.qRO .H_ss)
     (matchCap : ℕ)
     (hMatchCap : ∀ (smp : HonestSample (kopisXiphosTypes xiphos768Params Ivk Css Epk AeadCt Plaintext Note) 256)
       (hCt : Bytes xiphos768Params.ctSize → BitVec 256)
@@ -657,12 +734,7 @@ theorem kopis768_honest_live_qrom_inst (H : KopisHashOracles xiphos768Params)
         hCt smp.hSs hPk hFO msgEnum q).card ≤ matchCap)
     (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
       (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
-      (γ := γ) (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1) A msgEnum b)
-    (hOwStep : ∀ b : Bool,
-      |probHonestGame225 (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1) A msgEnum b -
-        probHonestGame25 (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1) A msgEnum b| ≤
-        liveOwStepBound (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1)
-          (kopis768HonestMlwrBridge H hyb divs hdivs jStar ivkC epkStar pt0 pt1) A msgEnum b) :
+      (γ := γ) (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1) A msgEnum b) :
     let cfg := kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1
     let br := kopis768HonestMlwrBridge H hyb divs hdivs jStar ivkC epkStar pt0 pt1
     let perBit (b : Bool) : ℝ :=
@@ -681,9 +753,9 @@ theorem kopis768_honest_live_qrom_inst (H : KopisHashOracles xiphos768Params)
   honest_live_qrom_ind_cca2_u12_prob_le
     (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1)
     (kopis768HonestMlwrBridge H hyb divs hdivs jStar ivkC epkStar pt0 pt1)
-    A msgEnum hqOwPos matchCap hMatchCap W12 hOwStep
+    A msgEnum hMsgComplete hqOwPos matchCap hMatchCap W12
 
-/-! ## Section 2: Defeats C-1 Counterexample (`M = 1, qD = 0, Seed = BitVec 1`) -/
+/-! ## Section 2: `c1` (`M = 1, qD = 0`) Structural Smoke Test (Not a `qD ≥ 1` Witness) -/
 
 /-- Exact 1-bit `XiphosTypes` for the C-1 counterexample (`Seed = BitVec 1` partitioned into
 `{0#1}` and `{1#1}` of equal probability `1 / 2`). -/
@@ -998,9 +1070,38 @@ private theorem c1_probHonestGame1_eq_half (b : Bool) :
 noncomputable def c1KdfAlg : LiveKdfQAlg c1Types 1 (c1Adv.qRO .H_KDF) Unit :=
   QAlg.trivial ((), (), 0#1) 0#1 () (c1Adv.qRO .H_KDF)
 
-/-- Concrete `LiveHop12Witness` for the C-1 counterexample (`M = 1, qD = 0`), with **every**
-intermediate probability equal to `1 / 2` over the full outer expectation (zero fixed-view
-collapse). -/
+private theorem c1_pkHashNoColl (smp : HonestSample c1Types 1) (hPk : c1Types.Pk → BitVec 1) :
+    pkHashNoColl c1Config smp hPk :=
+  fun i j _ => Subsingleton.elim i j
+
+private theorem c1_ssKdf_bernoulli_eq_ite (ctx : HonestCtxNoSsKdf c1Types 1) :
+    (((((uniform c1Types.SharedSecret).bind fun ss =>
+        (uniform (LiveKdfTbl c1Types 1)).map fun hKdf =>
+          (ctx.withSsKdf (c1Config.codec.toSharedSecretEquiv.symm ss) hKdf,
+            ctx.hCt, ctx.hPk, ctx.hFO))).bind fun p =>
+        bernoulliPMF (if p.1.rhoOf () = 1#1 then (1 : ℝ) else 0)
+          (by split_ifs <;> norm_num) (by split_ifs <;> norm_num)) true).toReal =
+      if ctx.rhoOf () = 1#1 then (1 : ℝ) else 0 := by
+  have hdrop : ((((uniform c1Types.SharedSecret).bind fun ss =>
+        (uniform (LiveKdfTbl c1Types 1)).map fun hKdf =>
+          (ctx.withSsKdf (c1Config.codec.toSharedSecretEquiv.symm ss) hKdf,
+            ctx.hCt, ctx.hPk, ctx.hFO))).bind fun p =>
+        bernoulliPMF (if p.1.rhoOf () = 1#1 then (1 : ℝ) else 0)
+          (by split_ifs <;> norm_num) (by split_ifs <;> norm_num)) =
+      bernoulliPMF (if ctx.rhoOf () = 1#1 then (1 : ℝ) else 0)
+        (by split_ifs <;> norm_num) (by split_ifs <;> norm_num) := by
+    rw [PMF.bind_bind]
+    simp_rw [PMF.map, PMF.bind_bind, Function.comp_apply, PMF.pure_bind]
+    change ((uniform c1Types.SharedSecret).bind fun _ =>
+      (uniform (LiveKdfTbl c1Types 1)).bind fun _ =>
+        bernoulliPMF (if ctx.rhoOf () = 1#1 then (1 : ℝ) else 0)
+          (by split_ifs <;> norm_num) (by split_ifs <;> norm_num)) = _
+    simp only [pmf_bind_drop]
+  rw [hdrop, bernoulliPMF_true_toReal]
+
+/-- Structural smoke-test `LiveHop12Witness` for `c1` (`M = 1, qD = 0`).
+Uses scalar gadgets (`‖·‖² = 1 / 2`, sub-normalized `1 / √2` states), `failCheck := false`, and
+`εFresh := 1`. This does **not** establish non-degenerate inhabitance for `qD ≥ 1`. -/
 noncomputable def c1Hop12Witness (b : Bool) :
     LiveHop12Witness (X_ext := Unit) (Z_ext := Unit) (α_ext := Unit)
       (PubData := Unit) (SecData := Unit) (State_ffp := Bool) (Z_int := Unit)
@@ -1086,7 +1187,7 @@ noncomputable def c1Hop12Witness (b : Bool) :
     refine (congrArg (· / (Fintype.card c1Types.AeadKey : ℝ))
       (Finset.sum_congr rfl fun kStar _ => by
         dsimp only
-        rw [c1Adv_interactiveProb_eq_pv]; rfl)).trans (avg_const_eq _)
+        rw [ite_eq_left (c1_pkHashNoColl _ _), c1Adv_interactiveProb_eq_pv]; rfl)).trans (avg_const_eq _)
   hSameEnd := by
     let F (smp : HonestSample c1Types 1) (_ : c1Types.Ct → BitVec 1)
         (_ : c1Types.Pk → BitVec 1) (_ : LiveFoTbl c1Types 1) : ℝ :=
@@ -1102,7 +1203,7 @@ noncomputable def c1Hop12Witness (b : Bool) :
     refine (congrArg (· / (Fintype.card c1Types.AeadKey : ℝ))
       (Finset.sum_congr rfl fun kStar _ => by
         dsimp only
-        rw [c1Adv_interactiveProb_eq_pv]; rfl)).trans (avg_const_eq _)
+        rw [ite_eq_left (c1_pkHashNoColl _ _), c1Adv_interactiveProb_eq_pv]; rfl)).trans (avg_const_eq _)
   εFresh := 1
   hFresh := fun c => le_of_eq (by
     unfold aeadFreshAcceptProb
@@ -1114,8 +1215,13 @@ noncomputable def c1Hop12Witness (b : Bool) :
       ext k; simp [c1Config, c1Alg]
     rw [hfilt, Finset.card_univ, div_self hp.ne'])
   diffOtherDecap := fun _ _ => .botStage1
-  diffRealDecap := fun _ _ _ => .botStage1
-  hDiffAgree := fun _ _ _ _ => by unfold guardDiffEpkOracle; split_ifs <;> rfl
+  diffRealDecap := fun _ _ _ _ => .botStage1
+  hDiffAgree := fun ctx ss hKdf q _ => by
+    unfold guardDiffEpkOracle
+    by_cases h : isDiffEpkForgery
+        (honestView c1Config (ctx.withSsKdf (c1Config.codec.toSharedSecretEquiv.symm ss) hKdf) b).challenge q
+    · exact (ite_eq_left h).symm
+    · exact (ite_eq_right h).symm
   hDiffStart := by
     let F (smp : HonestSample c1Types 1) (_ : c1Types.Ct → BitVec 1)
         (_ : c1Types.Pk → BitVec 1) (_ : LiveFoTbl c1Types 1) : ℝ :=
@@ -1123,12 +1229,28 @@ noncomputable def c1Hop12Witness (b : Bool) :
     have hF : ∀ smp hCt hPk hFO, 0 ≤ F smp hCt hPk hFO ∧ F smp hCt hPk hFO ≤ 1 :=
       fun _ _ _ _ => by dsimp only [F]; split_ifs <;> norm_num
     rw [c1_probHonestGame1NoColl_eq_Game1, c1_probHonestGame1_eq_fullAvg_ind,
-      honestFullAvg_eq_bind_bernoulli c1Config F hF (honestCtxNoKdfDist c1Config) _
-        (honestFullDist_eq_ctxNoKdf_bind c1Config)]
-    refine congrArg tsum (funext fun ctx => congrArg ((honestCtxNoKdfDist c1Config ctx).toReal * ·) ?_)
-    rw [c1_bernoulli_eq_ite (uniform (LiveKdfTbl c1Types 1)) ctx.rhoOf _ fun _ => rfl]
-    simp_rw [c1Adv_interactiveProb_eq (ctx.withKdf (fun _ => 0#1)) b]
-    exact (avg_const_eq _).symm
+      honestFullAvg_eq_bind_bernoulli c1Config F hF (honestCtxNoSsKdfDist c1Config) _
+        (honestFullDist_eq_ctxNoSsKdf_bind c1Config)]
+    refine congrArg tsum (funext fun ctx => congrArg ((honestCtxNoSsKdfDist c1Config ctx).toReal * ·) ?_)
+    have hinner : ∀ ss : c1Types.SharedSecret,
+        (∑ hKdf : LiveKdfTbl c1Types 1,
+          let smp := ctx.withSsKdf (c1Config.codec.toSharedSecretEquiv.symm ss) hKdf
+          if pkHashNoColl c1Config smp ctx.hPk then
+            interactiveProb (c1Adv.toInteractiveQAlg (honestView c1Config smp b))
+              (smp.honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
+              (fun _ _ => (.botStage1 : U12Outcome c1Types.Note))
+          else 0) =
+        (Fintype.card (LiveKdfTbl c1Types 1) : ℝ) * (if ctx.rhoOf () = 1#1 then (1 : ℝ) else 0) :=
+      fun ss => by
+        refine (Finset.sum_congr rfl fun hKdf _ => ?_).trans (by
+          rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul])
+        dsimp only
+        rw [ite_eq_left (c1_pkHashNoColl _ _), c1Adv_interactiveProb_eq]; rfl
+    rw [c1_ssKdf_bernoulli_eq_ite ctx]
+    simp_rw [hinner, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+    have hpos1 : (0 : ℝ) < Fintype.card c1Types.SharedSecret := Nat.cast_pos.mpr Fintype.card_pos
+    have hpos2 : (0 : ℝ) < Fintype.card (LiveKdfTbl c1Types 1) := Nat.cast_pos.mpr Fintype.card_pos
+    field_simp [hpos1.ne', hpos2.ne']
   hDiffEnd := by
     let F (smp : HonestSample c1Types 1) (_ : c1Types.Ct → BitVec 1)
         (_ : c1Types.Pk → BitVec 1) (_ : LiveFoTbl c1Types 1) : ℝ :=
@@ -1136,15 +1258,28 @@ noncomputable def c1Hop12Witness (b : Bool) :
     have hF : ∀ smp hCt hPk hFO, 0 ≤ F smp hCt hPk hFO ∧ F smp hCt hPk hFO ≤ 1 :=
       fun _ _ _ _ => by dsimp only [F]; split_ifs <;> norm_num
     rw [c1_probHonestGame1NoColl_eq_Game1, c1_probHonestGame1_eq_fullAvg_ind,
-      honestFullAvg_eq_bind_bernoulli c1Config F hF (honestCtxNoKdfDist c1Config) _
-        (honestFullDist_eq_ctxNoKdf_bind c1Config)]
-    refine congrArg tsum (funext fun ctx => congrArg ((honestCtxNoKdfDist c1Config ctx).toReal * ·) ?_)
-    have hstep := c1Adv_interactiveProb_eq (ctx.withKdf (fun _ => 0#1)) b
-      ((ctx.withKdf (fun _ => 0#1)).honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
-      (fun _ => guardDiffEpkOracle (honestView c1Config (ctx.withKdf (fun _ => 0#1)) b).challenge
-        (fun _ => .botStage1))
-    rw [c1_bernoulli_eq_ite (uniform (LiveKdfTbl c1Types 1)) ctx.rhoOf _ fun _ => rfl]
-    exact hstep.symm
+      honestFullAvg_eq_bind_bernoulli c1Config F hF (honestCtxNoSsKdfDist c1Config) _
+        (honestFullDist_eq_ctxNoSsKdf_bind c1Config)]
+    refine congrArg tsum (funext fun ctx => congrArg ((honestCtxNoSsKdfDist c1Config ctx).toReal * ·) ?_)
+    have hinner : ∀ ss : c1Types.SharedSecret,
+        (∑ hKdf : LiveKdfTbl c1Types 1,
+          let smp := ctx.withSsKdf (c1Config.codec.toSharedSecretEquiv.symm ss) hKdf
+          if pkHashNoColl c1Config smp ctx.hPk then
+            interactiveProb (c1Adv.toInteractiveQAlg (honestView c1Config smp b))
+              (smp.honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
+              (fun _ => guardDiffEpkOracle (honestView c1Config smp b).challenge (fun _ => .botStage1))
+          else 0) =
+        (Fintype.card (LiveKdfTbl c1Types 1) : ℝ) * (if ctx.rhoOf () = 1#1 then (1 : ℝ) else 0) :=
+      fun ss => by
+        refine (Finset.sum_congr rfl fun hKdf _ => ?_).trans (by
+          rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul])
+        dsimp only
+        rw [ite_eq_left (c1_pkHashNoColl _ _), c1Adv_interactiveProb_eq]; rfl
+    rw [c1_ssKdf_bernoulli_eq_ite ctx]
+    simp_rw [hinner, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+    have hpos1 : (0 : ℝ) < Fintype.card c1Types.SharedSecret := Nat.cast_pos.mpr Fintype.card_pos
+    have hpos2 : (0 : ℝ) < Fintype.card (LiveKdfTbl c1Types 1) := Nat.cast_pos.mpr Fintype.card_pos
+    field_simp [hpos1.ne', hpos2.ne']
   extSpecs := Fin.elim0
   extFinalSteps := []
   extProj := LinearMap.id
@@ -1284,15 +1419,26 @@ noncomputable def c1Hop12Witness (b : Bool) :
       EuclideanSpace.norm_sq_eq, Fintype.sum_bool, coordProj_apply, QState.basis]
     norm_num
   hFfpEnd := by
-    rw [← honest_live_qrom_zero_rounds_eq c1Config c1Adv [0#1, 1#1] b, c1_probHonestGame1_eq_half]
+    have hno : probHonestGame2NoColl c1Config c1Adv [0#1, 1#1] b =
+        probHonestGame2 c1Config c1Adv [0#1, 1#1] b := by
+      unfold probHonestGame2NoColl probHonestGame2 honestFullAvg honestSampleAvg
+      refine congrArg tsum (funext fun smp => congrArg ((honestSampleDist c1Config smp).toReal * ·) ?_)
+      unfold avgCtPkFo
+      refine congrArg (· / _) (Finset.sum_congr rfl fun hCt _ =>
+        Finset.sum_congr rfl fun hPk _ => Finset.sum_congr rfl fun hFO _ => ?_)
+      dsimp only
+      exact ite_eq_left (c1_pkHashNoColl smp hPk)
+    rw [hno, ← honest_live_qrom_zero_rounds_eq c1Config c1Adv [0#1, 1#1] b,
+      c1_probHonestGame1_eq_half]
     simp only [RecordedHybridChain.hybridProb, RecordedHybridChain.hybridStateAt,
       RecordedHybridChain.realTailFrom, Fin.val_last, Nat.lt_irrefl, ↓reduceDIte,
       RecordedHybridChain.simStateBeforeAux, LinearMap.id_apply, measProb,
       EuclideanSpace.norm_sq_eq, Fintype.sum_bool, coordProj_apply, QState.basis]
     norm_num
 
-/-- **Defeats C-1:** direct instantiation of `live_hop12_zero_residual_prob_le` on the exact
-Fable/Astra/Carbon C-1 adversary (`M = 1, qD = 0, Seed = BitVec 1`, acceptance prob `1 / 2`). -/
+/-- **Structural smoke test (`qD = 0`):** direct instantiation of
+`live_hop12_zero_residual_prob_le` on `c1Adv` (`M = 1, qD = 0, Seed = BitVec 1`, scalar gadgets,
+`failCheck := false`, `εFresh := 1`). Not a non-degenerate `qD ≥ 1` inhabitance proof. -/
 theorem c1_live_hop12_inst (b : Bool) :
     |probHonestGame1 c1Config c1Adv b - probHonestGame2 c1Config c1Adv [0#1, 1#1] b| ≤
       liveHop12Bound (γ := 1) c1Config c1Adv.qRO (c1Config.challengePt b)
@@ -1300,9 +1446,9 @@ theorem c1_live_hop12_inst (b : Bool) :
         (c1Hop12Witness b).ffpGame (c1Hop12Witness b).ffpAdv (c1Hop12Witness b).δInd :=
   live_hop12_zero_residual_prob_le c1Config c1Adv [0#1, 1#1] b (c1Hop12Witness b)
 
-/-- **Defeats C-1 (end-to-end headline QROM theorem):** direct instantiation of
-`honest_live_qrom_ind_cca2_u12_prob_le` on the exact C-1 adversary with ZERO fixed-view
-collapse. -/
+/-- **Structural smoke test (`qD = 0`):** direct instantiation of
+`honest_live_qrom_ind_cca2_u12_prob_le` on `c1Adv` (`M = 1, qD = 0`, scalar gadgets,
+`failCheck := false`, `εFresh := 1`). Not a non-degenerate `qD ≥ 1` inhabitance proof. -/
 theorem c1_honest_live_qrom_inst :
     let cfg := c1Config
     let br := c1MlwrBridge
@@ -1322,6 +1468,14 @@ theorem c1_honest_live_qrom_inst :
       (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
         (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt c1Adv [0#1, 1#1])).toReal :=
   honest_live_qrom_ind_cca2_u12_prob_le c1Config c1MlwrBridge c1Adv [0#1, 1#1]
+    (fun msg => by
+      cases h : msg.toFin with
+      | mk val isLt =>
+        rcases (by omega : val = 0 ∨ val = 1) with rfl | rfl
+        · have : msg = 0#1 := BitVec.eq_of_toFin_eq (by simpa using h)
+          simp [this]
+        · have : msg = 1#1 := BitVec.eq_of_toFin_eq (by simpa using h)
+          simp [this])
     (by decide) 1
     (fun smp hCt _ hFO q _ => by
       unfold simCandSsSet
@@ -1336,22 +1490,6 @@ theorem c1_honest_live_qrom_inst :
       · simp [c1Config, c1Alg, c1Codec, List.finRange_succ, h0]
       · simp [c1Config, c1Alg, c1Codec, List.finRange_succ, h1])
     c1Hop12Witness
-    (fun b => by
-      have h225 : probHonestGame225 c1Config c1Adv [0#1, 1#1] b = 1 / 2 := by
-        unfold probHonestGame225 honestFullAvg
-        rw [← c1_probHonestGame1_eq_half b, c1_probHonestGame1_eq_fullAvg_ind b]
-        unfold honestFullAvg honestSampleAvg
-        refine congrArg tsum (funext fun smp => congrArg ((honestSampleDist c1Config smp).toReal * ·) ?_)
-        simp_rw [c1Adv_interactiveProb_eq smp b]
-      have h25 : probHonestGame25 c1Config c1Adv [0#1, 1#1] b = 1 / 2 := by
-        unfold probHonestGame25 honestFullAvg
-        rw [← c1_probHonestGame1_eq_half b, c1_probHonestGame1_eq_fullAvg_ind b]
-        unfold honestFullAvg honestSampleAvg
-        refine congrArg tsum (funext fun smp => congrArg ((honestSampleDist c1Config smp).toReal * ·) ?_)
-        simp_rw [c1Adv_interactiveProb_eq smp b]
-      rw [h225, h25, sub_self, abs_zero]
-      exact tsum_nonneg fun _ => mul_nonneg ENNReal.toReal_nonneg
-        (mul_nonneg (by norm_num) (Real.sqrt_nonneg _)))
 
 /-! ## Section 3: Defeats C-2 Counterexample (`M = 1, m = 1, q_KDF = 0, q_D = 1`) -/
 
@@ -1479,7 +1617,11 @@ def c2InitReg : MultiReg (xiphosQDom c2Types) (fun _ => 1) Unit :=
 
 /-- The exact Astra/Carbon C-2 adversary: `q_KDF = 0` (`sched _ := []`), `q_D = 1`, submits the
 non-challenge decryption query `⟨(), pv.challenge.aeadCt, pv.challenge.ctX ^^^ 1#1⟩` and accepts
-iff `liveSimOracleFull` returns `.note true`. -/
+iff `liveSimOracleFull` returns `.note true`.
+
+Note: because `sched _ := []`, this adversary has `qFO = qss = 0` and therefore does not satisfy
+the `0 < qFO + qss` hypothesis of `honest_live_qrom_ind_cca2_u12_prob_le`; it is a targeted
+regression for Hop `2.5 → 2.75 → 3`. -/
 noncomputable def c2Adv : InteractiveXiphosQAdv c2Types 1 1 1 Unit where
   sched _ := []
   initStateOf _ := QState.basis c2InitReg
@@ -1527,6 +1669,293 @@ theorem c2_live_game25_to_game275_inst (b : Bool) :
   have h := live_game25_to_game275_prob_le c2Config c2Adv [0#1, 1#1] b 1 c2_simCandSsSet_card_le
   rw [c2_q_kdf_eq_zero] at h
   exact h.trans_eq (by norm_num)
+
+private theorem c2Adv_interactiveProb_eq (pv : PublicView c2Types 1)
+    (tbl : LiveTables c2Types 1) (O : Fin 1 → DecapQuery c2Types → U12Outcome Bool) :
+    interactiveProb (c2Adv.toInteractiveQAlg pv) tbl O =
+      if O ⟨0, Nat.zero_lt_one⟩ ⟨(), pv.challenge.aeadCt, pv.challenge.ctX ^^^ 1#1⟩ = .note true
+      then (1 : ℝ) else 0 := by
+  let q0 : DecapQuery c2Types := ⟨(), pv.challenge.aeadCt, pv.challenge.ctX ^^^ 1#1⟩
+  have hnorm0 : ‖branchStateAux (c2Adv.toInteractiveQAlg pv) tbl O 0 (Nat.zero_le 1)
+      (fun i => Fin.elim0 i)‖ = 1 := by
+    have hsq := sum_norm_sq_branchStateAux (c2Adv.toInteractiveQAlg pv) tbl O 0 (Nat.zero_le 1)
+    rw [Finset.sum_eq_single (fun i => Fin.elim0 i)] at hsq
+    · nlinarith [norm_nonneg (branchStateAux (c2Adv.toInteractiveQAlg pv) tbl O 0 (Nat.zero_le 1)
+        (fun i => Fin.elim0 i))]
+    · intro qs _ hne; exact absurd (funext fun i => Fin.elim0 i) hne
+    · intro h; exact absurd (Finset.mem_univ _) h
+  have hbranch : ∀ qs : Fin 1 → DecapQuery c2Types,
+      ‖branchStateAux (c2Adv.toInteractiveQAlg pv) tbl O 1 (le_refl 1) qs‖ ^ 2 =
+        if qs = fun _ => q0 then 1 else 0 := by
+    intro qs
+    let ψ0 : QState (MultiReg (xiphosQDom c2Types) (fun _ => 1) Unit) :=
+      branchStateAux (c2Adv.toInteractiveQAlg pv) tbl O 0 (Nat.zero_le 1) (fun i => Fin.elim0 i)
+    change ‖coordProj {w : MultiReg (xiphosQDom c2Types) (fun _ => 1) Unit |
+        q0 = qs ⟨0, Nat.zero_lt_one⟩} ψ0‖ ^ 2 = _
+    by_cases hq : qs = fun _ => q0
+    · subst hq
+      have hfix : coordProj {w : MultiReg (xiphosQDom c2Types) (fun _ => 1) Unit | q0 = q0} ψ0 =
+          ψ0 := by
+        ext w; simp [coordProj_apply]
+      rw [hfix, hnorm0, one_pow, ite_eq_left rfl]
+    · have hne : q0 ≠ qs ⟨0, Nat.zero_lt_one⟩ := fun heq =>
+        hq (funext fun i => by fin_cases i; exact heq.symm)
+      have hz : coordProj {w : MultiReg (xiphosQDom c2Types) (fun _ => 1) Unit |
+            q0 = qs ⟨0, Nat.zero_lt_one⟩} ψ0 = 0 := by
+        ext w; change (if q0 = qs ⟨0, Nat.zero_lt_one⟩ then ψ0 w else 0) = 0
+        exact ite_eq_right hne
+      rw [hz, norm_zero, zero_pow (by norm_num : 2 ≠ 0), ite_eq_right hq]
+  unfold interactiveProb runInteractiveQAlg
+  rw [Finset.sum_eq_single (fun _ => q0)]
+  · change measProb (if O ⟨0, Nat.zero_lt_one⟩ q0 = .note true then LinearMap.id else 0)
+        (branchStateAux (c2Adv.toInteractiveQAlg pv) tbl O 1 (le_refl 1) (fun _ => q0)) =
+      if O ⟨0, Nat.zero_lt_one⟩ q0 = .note true then (1 : ℝ) else 0
+    by_cases h : O ⟨0, Nat.zero_lt_one⟩ q0 = .note true
+    · simp only [h, ↓reduceIte, measProb, LinearMap.id_apply, hbranch (fun _ => q0)]
+    · simp only [h, ↓reduceIte, measProb, LinearMap.zero_apply,
+        norm_zero, zero_pow (by norm_num : 2 ≠ 0)]
+  · intro qs _ hne
+    have h0 : branchStateAux (c2Adv.toInteractiveQAlg pv) tbl O 1 (le_refl 1) qs = 0 := by
+      have hb := hbranch qs
+      rw [ite_eq_right hne] at hb
+      exact norm_eq_zero.mp (sq_eq_zero_iff.mp hb)
+    simp only [measProb, h0, map_zero, norm_zero, zero_pow (by norm_num : 2 ≠ 0)]
+  · intro h; exact absurd (Finset.mem_univ _) h
+
+private theorem c2_liveSimOracleFull_true_iff (smp : HonestSample c2Types 1)
+    (hCt : c2Types.Ct → BitVec 1) (hPk : c2Types.Pk → BitVec 1) (hFO : LiveFoTbl c2Types 1)
+    (hKdf' : LiveKdfTbl c2Types 1) :
+    liveSimOracleFull c2Config (fun j => (smp.pubKeys c2Config j).2) (smp.challengeCt c2Config)
+      smp.hDiv hCt smp.hSs smp.hFb hPk hFO hKdf' [0#1, 1#1]
+      ⟨(), (smp.kStarBits, true), smp.mStar ^^^ 1#1⟩ = .note true ↔
+    hKdf' ((), (), smp.hSs (smp.mStar ^^^ 1#1, hCt (smp.mStar ^^^ 1#1))) = smp.kStarBits := by
+  have hne : smp.mStar ^^^ 1#1 ≠ smp.mStar := by
+    cases h : smp.mStar.toFin with
+    | mk val isLt =>
+      rcases (by omega : val = 0 ∨ val = 1) with rfl | rfl
+      · have hm : smp.mStar = 0#1 := BitVec.eq_of_toFin_eq (by simpa using h)
+        rw [hm]; decide
+      · have hm : smp.mStar = 1#1 := BitVec.eq_of_toFin_eq (by simpa using h)
+        rw [hm]; decide
+  have hmcases : smp.mStar = 0#1 ∨ smp.mStar = 1#1 := by
+    cases h : smp.mStar.toFin with
+    | mk val isLt =>
+      rcases (by omega : val = 0 ∨ val = 1) with rfl | rfl
+      · left; exact BitVec.eq_of_toFin_eq (by simpa using h)
+      · right; exact BitVec.eq_of_toFin_eq (by simpa using h)
+  have hct_eq : smp.challengeCt c2Config = smp.mStar := rfl
+  have h01 : (0#1 : BitVec 1) ^^^ 1#1 = 1#1 := by decide
+  have h11 : (1#1 : BitVec 1) ^^^ 1#1 = 0#1 := by decide
+  have h0ne1 : (0#1 : BitVec 1) ≠ 1#1 := by decide
+  have h1ne0 : (1#1 : BitVec 1) ≠ 0#1 := by decide
+  unfold liveSimOracleFull simDecapU12FromDB findDbCandidate? findDbCandidateAux?
+  rw [hct_eq, ite_eq_right hne]
+  rcases hmcases with hm | hm
+  · simp only [hm, h01, List.finRange_succ, List.finRange_zero, matchDbMsg?, c2Config, c2Alg, c2Codec,
+      HonestOracleCodec.toTables, HonestOracleCodec.toCodec, XiphosOracleCodec.toTables,
+      mkLiveTables, Equiv.refl_apply, h0ne1, ↓reduceIte]
+    by_cases hk : hKdf' ((), (), smp.hSs (1#1, hCt 1#1)) = smp.kStarBits <;>
+      simp [hk, findDbCandidateAux?]
+  · simp only [hm, h11, List.finRange_succ, List.finRange_zero, matchDbMsg?, c2Config, c2Alg, c2Codec,
+      HonestOracleCodec.toTables, HonestOracleCodec.toCodec, XiphosOracleCodec.toTables,
+      mkLiveTables, Equiv.refl_apply, h1ne0, ↓reduceIte]
+    by_cases hk : hKdf' ((), (), smp.hSs (0#1, hCt 0#1)) = smp.kStarBits <;>
+      simp [hk, findDbCandidateAux?]
+
+private theorem c2_avg_bitVec1_eq (y : BitVec 1) :
+    (∑ k : BitVec 1, if y = k then (1 : ℝ) else 0) / 2 = 1 / 2 := by
+  rw [Finset.sum_eq_single y]
+  · simp
+  · intro k _ hne; exact ite_eq_right (Ne.symm hne)
+  · intro h; exact absurd (Finset.mem_univ y) h
+
+/-- **Exact C-2 distinguishing gap (`b = true`):** proves that `c2Adv` genuinely distinguishes
+Game 2.5 (`3 / 4`) from Game 2.75 (`1 / 2`) with exact gap `1 / 4` despite `q_KDF = 0`. -/
+theorem c2_game25_vs_game275_gap_true :
+    probHonestGame25 c2Config c2Adv [0#1, 1#1] true = 3 / 4 ∧
+      probHonestGame275 c2Config c2Adv [0#1, 1#1] true = 1 / 2 ∧
+      probHonestGame25 c2Config c2Adv [0#1, 1#1] true -
+        probHonestGame275 c2Config c2Adv [0#1, 1#1] true = 1 / 4 := by
+  have hcard1 : Fintype.card (BitVec 1) = 2 := by rw [card_bitVec_eq 1]; norm_num
+  have hconst1 : ∀ x : BitVec 1, ((uniform (BitVec 1)) x).toReal = (2 : ℝ)⁻¹ := fun _ => by
+    rw [uniform_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast, hcard1]; norm_num
+  let F275 (smp : HonestSample c2Types 1) (hCt : c2Types.Ct → BitVec 1)
+      (_ : c2Types.Pk → BitVec 1) (_ : LiveFoTbl c2Types 1) : ℝ :=
+    if smp.hKdf ((), (), smp.hSs (smp.mStar ^^^ 1#1, hCt (smp.mStar ^^^ 1#1))) = smp.kStarBits
+    then 1 else 0
+  have hF275 : ∀ smp hCt hPk hFO, 0 ≤ F275 smp hCt hPk hFO ∧ F275 smp hCt hPk hFO ≤ 1 :=
+    fun _ _ _ _ => by dsimp only [F275]; split_ifs <;> norm_num
+  have hpmf_tsum_one : ∀ {α : Type} (μ : PMF α), ∑' x : α, (μ x).toReal = 1 := fun μ => by
+    have h := ENNReal.tsum_toReal_eq (f := fun x => μ x) fun x =>
+      ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one μ x)
+    rw [← h, μ.tsum_coe, ENNReal.toReal_one]
+  have hF275_avg : honestFullAvg c2Config F275 = 1 / 2 := by
+    rw [honestFullAvg_eq_bind_bernoulli c2Config F275 hF275 (honestCtxNoKDist c2Config) _
+      (honestFullDist_eq_ctxNoK_bind c2Config)]
+    have hinner : ∀ ctx : HonestCtxNoK c2Types 1,
+        ((((uniform c2Types.AeadKey).map fun kStar =>
+          (ctx.withK (c2Config.codec.toAeadKeyEquiv.symm kStar),
+            ctx.hCt, ctx.hPk, ctx.hFO)).bind fun p =>
+          bernoulliPMF (F275 p.1 p.2.1 p.2.2.1 p.2.2.2)
+            (hF275 p.1 p.2.1 p.2.2.1 p.2.2.2).1 (hF275 p.1 p.2.1 p.2.2.1 p.2.2.2).2) true).toReal = 1 / 2 := fun ctx => by
+      rw [PMF.map, PMF.bind_bind]
+      simp_rw [Function.comp_apply, PMF.pure_bind]
+      change (((uniform (BitVec 1)).bind fun kStar =>
+        bernoulliPMF (F275 (ctx.withK kStar) ctx.hCt ctx.hPk ctx.hFO)
+          (hF275 (ctx.withK kStar) ctx.hCt ctx.hPk ctx.hFO).1
+          (hF275 (ctx.withK kStar) ctx.hCt ctx.hPk ctx.hFO).2) true).toReal = 1 / 2
+      rw [pmfBind_bernoulli_true_toReal _ _ (fun kStar => hF275 (ctx.withK kStar) ctx.hCt ctx.hPk ctx.hFO)]
+      have heq_f : ∀ k : BitVec 1,
+          ((uniform (BitVec 1)) k).toReal *
+            F275 (ctx.withK k) ctx.hCt ctx.hPk ctx.hFO =
+          (2 : ℝ)⁻¹ * (if ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = k
+            then (1 : ℝ) else 0) := fun k => by rw [hconst1 k]; rfl
+      change ∑ k : BitVec 1, ((uniform (BitVec 1)) k).toReal *
+          F275 (ctx.withK k) ctx.hCt ctx.hPk ctx.hFO = 1 / 2
+      simp_rw [heq_f, ← Finset.mul_sum]
+      linarith [c2_avg_bitVec1_eq
+        (ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))))]
+    simp_rw [hinner]
+    rw [tsum_mul_right, hpmf_tsum_one, one_mul]
+  have hprob275 : probHonestGame275 c2Config c2Adv [0#1, 1#1] true = 1 / 2 := by
+    rw [← hF275_avg]
+    unfold probHonestGame275 honestFullAvg honestSampleAvg
+    refine congrArg tsum (funext fun smp => congrArg ((honestSampleDist c2Config smp).toReal * ·) ?_)
+    unfold avgCtPkFo
+    refine congrArg (· / _) (Finset.sum_congr rfl fun hCt _ =>
+      Finset.sum_congr rfl fun hPk _ => Finset.sum_congr rfl fun hFO _ => ?_)
+    dsimp only
+    rw [c2Adv_interactiveProb_eq]
+    have hiff := c2_liveSimOracleFull_true_iff smp hCt hPk hFO smp.hKdf
+    change (if liveSimOracleFull c2Config _ _ _ _ _ _ _ _ _ _
+        ⟨(), (smp.kStarBits, true), smp.mStar ^^^ 1#1⟩ = .note true then (1 : ℝ) else 0) =
+      if smp.hKdf ((), (), smp.hSs (smp.mStar ^^^ 1#1, hCt (smp.mStar ^^^ 1#1))) = smp.kStarBits
+      then 1 else 0
+    by_cases hk : smp.hKdf ((), (), smp.hSs (smp.mStar ^^^ 1#1, hCt (smp.mStar ^^^ 1#1))) = smp.kStarBits
+    · rw [ite_eq_left (hiff.mpr hk), ite_eq_left hk]
+    · rw [ite_eq_right (mt hiff.mp hk), ite_eq_right hk]
+  have hprob25 : probHonestGame25 c2Config c2Adv [0#1, 1#1] true = 3 / 4 := by
+    let F25 (smp : HonestSample c2Types 1) (hCt : c2Types.Ct → BitVec 1)
+        (_ : c2Types.Pk → BitVec 1) (_ : LiveFoTbl c2Types 1) : ℝ :=
+      if smp.programHKdf c2Config
+          ((), (), smp.hSs (smp.mStar ^^^ 1#1, hCt (smp.mStar ^^^ 1#1))) = smp.kStarBits
+      then 1 else 0
+    have hF25 : ∀ smp hCt hPk hFO, 0 ≤ F25 smp hCt hPk hFO ∧ F25 smp hCt hPk hFO ≤ 1 :=
+      fun _ _ _ _ => by dsimp only [F25]; split_ifs <;> norm_num
+    have heq : probHonestGame25 c2Config c2Adv [0#1, 1#1] true =
+        honestFullAvg c2Config F25 := by
+      unfold probHonestGame25 honestFullAvg honestSampleAvg
+      refine congrArg tsum (funext fun smp => congrArg ((honestSampleDist c2Config smp).toReal * ·) ?_)
+      unfold avgCtPkFo
+      refine congrArg (· / _) (Finset.sum_congr rfl fun hCt _ =>
+        Finset.sum_congr rfl fun hPk _ => Finset.sum_congr rfl fun hFO _ => ?_)
+      dsimp only
+      rw [c2Adv_interactiveProb_eq]
+      have hiff := c2_liveSimOracleFull_true_iff smp hCt hPk hFO (smp.programHKdf c2Config)
+      change (if liveSimOracleFull c2Config _ _ _ _ _ _ _ _ _ _
+          ⟨(), (smp.kStarBits, true), smp.mStar ^^^ 1#1⟩ = .note true then (1 : ℝ) else 0) =
+        if smp.programHKdf c2Config
+            ((), (), smp.hSs (smp.mStar ^^^ 1#1, hCt (smp.mStar ^^^ 1#1))) = smp.kStarBits
+        then 1 else 0
+      by_cases hk : smp.programHKdf c2Config
+          ((), (), smp.hSs (smp.mStar ^^^ 1#1, hCt (smp.mStar ^^^ 1#1))) = smp.kStarBits
+      · rw [ite_eq_left (hiff.mpr hk), ite_eq_left hk]
+      · rw [ite_eq_right (mt hiff.mp hk), ite_eq_right hk]
+    rw [heq, honestFullAvg_eq_bind_bernoulli c2Config F25 hF25 (honestCtxNoSsDist c2Config) _
+      (honestFullDist_eq_ctxNoSs_bind c2Config)]
+    have hinner : ∀ ctx : HonestCtxNoSs c2Types 1,
+        ((((uniform c2Types.SharedSecret).map fun ss =>
+          (ctx.withSs (c2Config.codec.toSharedSecretEquiv.symm ss),
+            ctx.hCt, ctx.hPk, ctx.hFO)).bind fun p =>
+          bernoulliPMF (F25 p.1 p.2.1 p.2.2.1 p.2.2.2)
+            (hF25 p.1 p.2.1 p.2.2.1 p.2.2.2).1 (hF25 p.1 p.2.1 p.2.2.1 p.2.2.2).2) true).toReal =
+          if ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = ctx.kStarBits
+          then 1 else 1 / 2 := fun ctx => by
+      rw [PMF.map, PMF.bind_bind]
+      simp_rw [Function.comp_apply, PMF.pure_bind]
+      change (((uniform (BitVec 1)).bind fun ss =>
+        bernoulliPMF (F25 (ctx.withSs ss) ctx.hCt ctx.hPk ctx.hFO)
+          (hF25 (ctx.withSs ss) ctx.hCt ctx.hPk ctx.hFO).1
+          (hF25 (ctx.withSs ss) ctx.hCt ctx.hPk ctx.hFO).2) true).toReal = _
+      rw [pmfBind_bernoulli_true_toReal _ _ (fun ss => hF25 (ctx.withSs ss) ctx.hCt ctx.hPk ctx.hFO)]
+      set target := ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))
+      set y := ctx.hKdf ((), (), target)
+      have hterm : ∀ ssBits : BitVec 1,
+          ((uniform (BitVec 1)) ssBits).toReal *
+            F25 (ctx.withSs ssBits) ctx.hCt ctx.hPk ctx.hFO =
+          (2 : ℝ)⁻¹ * (if target = ssBits ∨ y = ctx.kStarBits then (1 : ℝ) else 0) :=
+        fun ssBits => by
+          rw [hconst1 ssBits]
+          refine congrArg ((2 : ℝ)⁻¹ * ·) ?_
+          dsimp only [F25, HonestSample.programHKdf, HonestSample.ssStar, HonestCtxNoSs.withSs,
+            programAt, c2Config, c2Codec, Equiv.refl_apply, HonestSample.challengeKdfKey]
+          change (if Function.update ctx.hKdf ((), (), ssBits) ctx.kStarBits ((), (), target) =
+              ctx.kStarBits then (1 : ℝ) else 0) = _
+          by_cases hss : target = ssBits
+          · have hkey : ((), (), target) = ((), (), ssBits) := by rw [hss]
+            rw [hkey, Function.update_self, ite_eq_left rfl, ite_eq_left (Or.inl hss)]
+          · have hkey : ((), (), target) ≠ ((), (), ssBits) := fun h => hss (congrArg (·.2.2) h)
+            rw [Function.update_of_ne hkey]
+            by_cases hy : y = ctx.kStarBits
+            · rw [ite_eq_left hy, ite_eq_left (Or.inr hy)]
+            · rw [ite_eq_right hy, ite_eq_right (by simp [hss, hy])]
+      change ∑ ssBits : BitVec 1, ((uniform (BitVec 1)) ssBits).toReal *
+          F25 (ctx.withSs ssBits) ctx.hCt ctx.hPk ctx.hFO = _
+      simp_rw [hterm, ← Finset.mul_sum]
+      by_cases hy : y = ctx.kStarBits
+      · simp only [hy, or_true, ↓reduceIte, Finset.sum_const, Finset.card_univ, nsmul_eq_mul,
+          hcard1]; norm_num
+      · simp only [hy, or_false, ↓reduceIte]
+        linarith [c2_avg_bitVec1_eq target]
+    simp_rw [hinner]
+    have hsplit : ∀ ctx : HonestCtxNoSs c2Types 1,
+        (honestCtxNoSsDist c2Config ctx).toReal *
+          (if ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = ctx.kStarBits
+           then (1 : ℝ) else 1 / 2) =
+        (honestCtxNoSsDist c2Config ctx).toReal * (1 / 2) +
+          (1 / 2) * ((honestCtxNoSsDist c2Config ctx).toReal *
+            (if ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = ctx.kStarBits
+             then (1 : ℝ) else 0)) := fun ctx => by
+      by_cases h : ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = ctx.kStarBits
+      · simp [h]; ring
+      · simp [h]
+    simp_rw [hsplit]
+    have hsumm : Summable fun ctx : HonestCtxNoSs c2Types 1 =>
+        (honestCtxNoSsDist c2Config ctx).toReal :=
+      ENNReal.summable_toReal (by rw [(honestCtxNoSsDist c2Config).tsum_coe]; exact ENNReal.one_ne_top)
+    have hsumm1 : Summable fun ctx : HonestCtxNoSs c2Types 1 =>
+        (honestCtxNoSsDist c2Config ctx).toReal * (1 / 2) := hsumm.mul_right _
+    have hsumm2 : Summable fun ctx : HonestCtxNoSs c2Types 1 =>
+        (1 / 2) * ((honestCtxNoSsDist c2Config ctx).toReal *
+          (if ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = ctx.kStarBits
+           then (1 : ℝ) else 0)) :=
+      (hsumm.of_nonneg_of_le
+        (fun ctx => mul_nonneg ENNReal.toReal_nonneg (by split_ifs <;> norm_num))
+        (fun ctx => by split_ifs <;> linarith [ENNReal.toReal_nonneg (a := honestCtxNoSsDist c2Config ctx)])).mul_left _
+    rw [hsumm1.tsum_add hsumm2, tsum_mul_right, hpmf_tsum_one, one_mul, tsum_mul_left]
+    have heq_prob : ∑' ctx : HonestCtxNoSs c2Types 1,
+        (honestCtxNoSsDist c2Config ctx).toReal *
+          (if ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = ctx.kStarBits
+           then (1 : ℝ) else 0) = 1 / 2 := by
+      rw [← hF275_avg, honestFullAvg_eq_bind_bernoulli c2Config F275 hF275 (honestCtxNoSsDist c2Config) _
+        (honestFullDist_eq_ctxNoSs_bind c2Config)]
+      refine tsum_congr fun ctx => congrArg _ ?_
+      have hdrop : ((((uniform c2Types.SharedSecret).map fun ss =>
+          (ctx.withSs (c2Config.codec.toSharedSecretEquiv.symm ss),
+            ctx.hCt, ctx.hPk, ctx.hFO)).bind fun p =>
+          bernoulliPMF (F275 p.1 p.2.1 p.2.2.1 p.2.2.2)
+            (hF275 p.1 p.2.1 p.2.2.1 p.2.2.2).1 (hF275 p.1 p.2.1 p.2.2.1 p.2.2.2).2)) =
+          bernoulliPMF (if ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = ctx.kStarBits
+            then (1 : ℝ) else 0) (by split_ifs <;> norm_num) (by split_ifs <;> norm_num) := by
+        rw [PMF.map, PMF.bind_bind]
+        simp_rw [Function.comp_apply, PMF.pure_bind]
+        change (uniform c2Types.SharedSecret).bind (fun _ =>
+          bernoulliPMF (if ctx.hKdf ((), (), ctx.hSs (ctx.mStar ^^^ 1#1, ctx.hCt (ctx.mStar ^^^ 1#1))) = ctx.kStarBits
+            then (1 : ℝ) else 0) (by split_ifs <;> norm_num) (by split_ifs <;> norm_num)) = _
+        exact pmf_bind_drop _ _
+      rw [hdrop, bernoulliPMF_true_toReal]
+    rw [heq_prob]; norm_num
+  exact ⟨hprob25, hprob275, by linarith⟩
 
 /-- **Defeats C-2 (Hop 2.75 → 3):** instantiates `live_game275_to_game3_prob_le` cleanly with
 `q_KDF = 0` (exact bound `0` because `liveSimOracleFull` uses unprogrammed `hKdf` in both). -/
@@ -1705,9 +2134,12 @@ def romWeakAdv : UnifiedCcaAdversary romWeakTypes 1 where
   qD := 1
   queryBound _ := CcaQueryBound.decQuery fun _ => CcaQueryBound.pure _ _ _
 
-/-- **Instantiates `xiphos_unified_rom_ind_cca2_u12_prob_le` on the weak-key single-`matSeed`
-config**, proving the Wave 8 theorem genuinely uses key-averaged HHK17 `pkeMaxKeyDfr` (while
-worst-case-over-keys `hDFR` is FALSE by `romWeak_worstCase_dfr_false`). -/
+/-- **Structural wiring check (NOT a non-trivial security bound):** instantiates
+`xiphos_unified_rom_ind_cca2_u12_prob_le` on the 1-bit weak-key config `romWeakUnifiedConfig`.
+On this 1-bit alphabet (`δ_DFR = 1 / 2`, `γ = 1`, `ε_aead = 1`), the RHS is `≥ 1` (vacuous as a
+distinguishing bound). The actual discriminating regression between key-averaged HHK17 DFR and
+worst-case-over-keys DFR is the pair `romWeak_worstCase_dfr_false` and
+`romWeak_keyAveraged_dfr_le_half`. -/
 theorem romWeak_unified_rom_inst :
     pmfDist (unifiedGame0Dist romWeakUnifiedConfig romWeakAdv false)
             (unifiedGame0Dist romWeakUnifiedConfig romWeakAdv true) ≤
@@ -1954,5 +2386,185 @@ theorem romWeak_leakage_augmented_rom_inst :
     (fun _ _ _ => pmf_toOuterMeasure_le_one _ _)
     (fun _ => pmf_toOuterMeasure_le_one _ _)
     romWeakLeafContracts romWeakLeakAdv
+
+/-! ## Section 6: Non-degenerate `qD = 1` `RecordedHybridChain` + `CanonicalMFfpNgGame` test -/
+
+/-- Canonical multi-key `M-FFP-NG` game over `romWeakTypes` (`M = 1`) with uniform honest key
+distribution over `(s, rhoOf) : Bool × (Fin 1 → Bool)`. Here `s = true` (prob `1 / 2`) always fails
+decryption and `s = false` (prob `1 / 2`) never fails, so every fixed candidate fails under an
+independent key with exact probability `δInd = 1 / 2`. -/
+noncomputable def canonicalWeakFfpGame : CanonicalMFfpNgGame romWeakTypes 1 where
+  alg := romWeakAlg
+  keyDist := FinDist.uniform (Bool × (Fin 1 → Bool))
+
+/-- Non-degenerate `qD = 1` `RecordedHybridChain` where `R_X 0 ≠ R_S 0` on `failPre 0 = coordProj {true}`,
+giving `roundFailProb 0 = 1 / 2 > 0` and exact hybrid gap `hybridProb 0 - hybridProb 1 = 1 / 2`. -/
+noncomputable def nondegQ1FfpChain : RecordedHybridChain Bool 1 where
+  init := (Real.sqrt 2 : ℂ)⁻¹ • (QState.basis true + QState.basis false)
+  init_norm_le := by
+    rw [norm_smul, norm_inv, Complex.norm_real, Real.norm_eq_abs, abs_of_pos (by positivity)]
+    have hsq : ‖QState.basis true + QState.basis false‖ ^ 2 = 2 := by
+      rw [EuclideanSpace.norm_sq_eq, Fintype.sum_bool]
+      simp [QState.basis]; norm_num
+    have hnorm : ‖QState.basis true + QState.basis false‖ = Real.sqrt 2 := by
+      rw [← Real.sqrt_sq (norm_nonneg _), hsq]
+    rw [hnorm, inv_mul_cancel₀ (by positivity)]
+  preStep _ := LinearMap.id
+  R_X _ := LinearMap.id
+  R_S _ := coordProj {false}
+  postFinal := LinearMap.id
+  outProj := coordProj {true}
+  failPre _ := coordProj {true}
+  failPost _ := coordProj {true}
+  outProj_isProj := coordProj_isProj _
+  failPre_isProj _ := coordProj_isProj _
+  failPost_isProj _ := coordProj_isProj _
+  preStep_contr _ := IsContraction.id
+  R_X_contr _ := IsContraction.id
+  R_S_contr _ := (coordProj_isProj _).isContraction
+  postFinal_contr := IsContraction.id
+  outProj_comm_failPost _ _ := rfl
+  postFinal_comm_failPost _ _ := rfl
+  preStep_comm_failPost i j h := by omega
+  R_X_comm_failPost i j h := by omega
+  failPost_R_X _ _ := rfl
+  failPost_R_S _ ψ := by
+    ext b; cases b <;> simp [coordProj_apply]
+  round_agree _ ψ := by
+    ext b; cases b <;> simp [coordProj_apply]
+
+/-- Secret-free `qD = 1` `MFfpNgAdv` submitting candidate `⟨0, false, false⟩` with unit-norm
+output state `QState.basis true`. -/
+noncomputable def nondegQ1FfpAdv : MFfpNgAdv (Fin 1 → Bool) (Fin 1) Bool Bool Bool 1 where
+  run _ _ := QState.basis true
+  run_norm_le _ _ := le_of_eq (QState.norm_basis _)
+  readCandidate s := if s then some ⟨0, false, false⟩ else none
+
+private theorem canonicalWeakFfpGame_keyDist_prob_eq_half
+    (c : FfpCandidate (Fin 1) Bool Bool) :
+    canonicalWeakFfpGame.keyDist.prob (fun sec =>
+      canonicalWeakFfpGame.alg.pkeDecrypt sec.1
+        (canonicalWeakFfpGame.alg.pkeEncrypt c.rand
+          (canonicalWeakFfpGame.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg) = 1 / 2 := by
+  have hcard : Fintype.card (Bool × (Fin 1 → Bool)) = 4 := by
+    rw [Fintype.card_prod, Fintype.card_bool, Fintype.card_fun, Fintype.card_bool,
+      Fintype.card_fin]; norm_num
+  have hsum : (∑ sec : Bool × (Fin 1 → Bool),
+      if canonicalWeakFfpGame.alg.pkeDecrypt sec.1
+          (canonicalWeakFfpGame.alg.pkeEncrypt c.rand
+            (canonicalWeakFfpGame.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg
+      then (1 : ℝ) else 0) = 2 := by
+    rw [Fintype.sum_prod_type, Fintype.sum_bool]
+    have ht : ∀ rho : Fin 1 → Bool,
+        (if canonicalWeakFfpGame.alg.pkeDecrypt true
+          (canonicalWeakFfpGame.alg.pkeEncrypt c.rand
+            (canonicalWeakFfpGame.alg.derivePk true (rho c.idx)) c.msg) ≠ c.msg
+        then (1 : ℝ) else 0) = 1 := by
+      intro _; simp [canonicalWeakFfpGame, romWeakAlg]
+    have hf : ∀ rho : Fin 1 → Bool,
+        (if canonicalWeakFfpGame.alg.pkeDecrypt false
+          (canonicalWeakFfpGame.alg.pkeEncrypt c.rand
+            (canonicalWeakFfpGame.alg.derivePk false (rho c.idx)) c.msg) ≠ c.msg
+        then (1 : ℝ) else 0) = 0 := by
+      intro _; simp [canonicalWeakFfpGame, romWeakAlg]
+    simp_rw [ht, hf]
+    rw [Finset.sum_const, Finset.sum_const_zero, Finset.card_univ, Fintype.card_fun,
+      Fintype.card_bool, Fintype.card_fin]
+    norm_num
+  unfold FinDist.prob
+  calc ∑ sec : Bool × (Fin 1 → Bool),
+        (if canonicalWeakFfpGame.alg.pkeDecrypt sec.1
+            (canonicalWeakFfpGame.alg.pkeEncrypt c.rand
+              (canonicalWeakFfpGame.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg
+         then canonicalWeakFfpGame.keyDist.w sec else 0)
+      = (4 : ℝ)⁻¹ * ∑ sec : Bool × (Fin 1 → Bool),
+          if canonicalWeakFfpGame.alg.pkeDecrypt sec.1
+              (canonicalWeakFfpGame.alg.pkeEncrypt c.rand
+                (canonicalWeakFfpGame.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg
+          then (1 : ℝ) else 0 := by
+        rw [Finset.mul_sum]
+        refine Finset.sum_congr rfl fun sec _ => ?_
+        change (if _ then ((Fintype.card (Bool × (Fin 1 → Bool)) : ℝ)⁻¹) else 0) = _
+        rw [hcard]; split_ifs <;> ring
+    _ = 1 / 2 := by rw [hsum]; norm_num
+
+private theorem nondegQ1FfpChain_roundFailProb_eq_half :
+    nondegQ1FfpChain.roundFailProb 0 = 1 / 2 := by
+  simp only [RecordedHybridChain.roundFailProb, RecordedHybridChain.simStateAt,
+    RecordedHybridChain.simStateBeforeAux, nondegQ1FfpChain,
+    LinearMap.id_apply, measProb, EuclideanSpace.norm_sq_eq, Fintype.sum_bool,
+    coordProj_apply, Set.mem_singleton_iff, ↓reduceIte, QState.basis]
+  norm_num
+
+private theorem nondegQ1FfpChain_hybridProb_zero :
+    nondegQ1FfpChain.hybridProb 0 = 1 / 2 := by
+  simp only [RecordedHybridChain.hybridProb, RecordedHybridChain.hybridStateAt,
+    RecordedHybridChain.realTailFrom, RecordedHybridChain.simStateBeforeAux,
+    nondegQ1FfpChain, Fin.val_zero, Nat.zero_lt_one, ↓reduceDIte, Nat.lt_irrefl,
+    LinearMap.comp_apply, LinearMap.id_apply, measProb, EuclideanSpace.norm_sq_eq,
+    Fintype.sum_bool, coordProj_apply, Set.mem_singleton_iff, ↓reduceIte, QState.basis]
+  norm_num
+
+private theorem nondegQ1FfpChain_hybridProb_one :
+    nondegQ1FfpChain.hybridProb (Fin.last 1) = 0 := by
+  simp only [RecordedHybridChain.hybridProb, RecordedHybridChain.hybridStateAt,
+    RecordedHybridChain.realTailFrom, RecordedHybridChain.simStateBeforeAux,
+    nondegQ1FfpChain, Fin.val_last, Nat.lt_irrefl, ↓reduceDIte,
+    LinearMap.id_apply, measProb, EuclideanSpace.norm_sq_eq, Fintype.sum_bool,
+    coordProj_apply, Set.mem_singleton_iff, ↓reduceIte]
+  norm_num
+
+private theorem nondegQ1FfpAdv_stopProb_corr (i : Fin 2) :
+    mFfpNgStopProbAt canonicalWeakFfpGame.toGame nondegQ1FfpAdv
+      canonicalWeakFfpGame.toGame.corrDist i = 1 / 2 := by
+  unfold mFfpNgStopProbAt
+  change (canonicalWeakFfpGame.keyDist.map fun k => (canonicalWeakFfpGame.pubOf k, k)).expect _ = _
+  rw [FinDist.expect_map]
+  have hmeas : ∀ k : Bool × (Fin 1 → Bool),
+      measProb (mFfpNgCheckProj canonicalWeakFfpGame.toGame nondegQ1FfpAdv.readCandidate
+        (canonicalWeakFfpGame.pubOf k) k) (QState.basis true) =
+        if canonicalWeakFfpGame.failCheck (canonicalWeakFfpGame.pubOf k) k ⟨0, false, false⟩ = true
+        then (1 : ℝ) else 0 := fun k => by
+    unfold measProb mFfpNgCheckProj
+    rw [QState.norm_sq_eq, Fintype.sum_bool]
+    change ‖(if mFfpNgFailOpt canonicalWeakFfpGame.toGame (canonicalWeakFfpGame.pubOf k) k
+          (nondegQ1FfpAdv.readCandidate true) = true then QState.basis true true else 0)‖ ^ 2 +
+        ‖(if mFfpNgFailOpt canonicalWeakFfpGame.toGame (canonicalWeakFfpGame.pubOf k) k
+          (nondegQ1FfpAdv.readCandidate false) = true then QState.basis true false else 0)‖ ^ 2 = _
+    by_cases h : canonicalWeakFfpGame.failCheck (canonicalWeakFfpGame.pubOf k) k
+        ⟨0, false, false⟩ = true <;>
+      simp [nondegQ1FfpAdv, mFfpNgFailOpt, CanonicalMFfpNgGame.toGame, QState.basis, h]
+  change canonicalWeakFfpGame.keyDist.expect (fun k =>
+      measProb (mFfpNgCheckProj canonicalWeakFfpGame.toGame nondegQ1FfpAdv.readCandidate
+        (canonicalWeakFfpGame.pubOf k) k) (QState.basis true)) = 1 / 2
+  simp_rw [hmeas]
+  rw [← FinDist.prob_eq_expect_ite]
+  simpa [CanonicalMFfpNgGame.failCheck] using
+    canonicalWeakFfpGame_keyDist_prob_eq_half ⟨0, false, false⟩
+
+/-- **Non-degenerate `qD = 1` component-level regression for `CanonicalMFfpNgGame.recorded_hybrid_le`:**
+proves `roundFailProb 0 = 1 / 2 > 0`, `hybridProb 0 = 1 / 2 ≠ 0 = hybridProb (Fin.last 1)`,
+and instantiates `CanonicalMFfpNgGame.recorded_hybrid_le` with exact `δInd = 1 / 2`. -/
+theorem canonicalWeakFfp_recorded_hybrid_q1_inst :
+    0 < nondegQ1FfpChain.roundFailProb 0 ∧
+      nondegQ1FfpChain.hybridProb 0 = 1 / 2 ∧
+      nondegQ1FfpChain.hybridProb (Fin.last 1) = 0 ∧
+      |nondegQ1FfpChain.hybridProb 0 - nondegQ1FfpChain.hybridProb (Fin.last 1)| ≤
+        2 * ((1 : ℝ) + 1) * mFfpNgBitGuessAdv canonicalWeakFfpGame.toGame nondegQ1FfpAdv +
+          ((1 : ℝ) + 1) * (1 / 2) := by
+  have hL : StoppingSimLink canonicalWeakFfpGame.toGame nondegQ1FfpAdv
+      nondegQ1FfpChain.roundFailProb (1 / 2) :=
+    { stop_round_eq := fun i => by
+        fin_cases i
+        change mFfpNgStopProbAt _ _ _ 0 = nondegQ1FfpChain.roundFailProb 0
+        rw [nondegQ1FfpChain_roundFailProb_eq_half]
+        exact nondegQ1FfpAdv_stopProb_corr _
+      stop_last_eq := nondegQ1FfpAdv_stopProb_corr _ }
+  refine ⟨by rw [nondegQ1FfpChain_roundFailProb_eq_half]; norm_num,
+    nondegQ1FfpChain_hybridProb_zero,
+    nondegQ1FfpChain_hybridProb_one, ?_⟩
+  simpa using canonicalWeakFfpGame.recorded_hybrid_le nondegQ1FfpChain nondegQ1FfpAdv
+    (by norm_num) (by norm_num)
+    (fun c => le_of_eq (canonicalWeakFfpGame_keyDist_prob_eq_half c)) hL
 
 end Xiphos.Meta.InhabitanceTests

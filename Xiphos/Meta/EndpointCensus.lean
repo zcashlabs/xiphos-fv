@@ -22,14 +22,21 @@ Three pieces:
 * `assert_endpoint_census` — fails the build if some endpoint-named, project-owned declaration
   in the current environment has no recorded pin.
 
-The command is complete only where the import closure contains every census file;
-`Xiphos/CensusCheck.lean` (the `CensusCheck` target) is that module.  The source scan keeps the
-wider scope — it sees files no census imports — so the two checks are complements, not
-replacements.
+The command is complete **only for declarations matching `isEndpointBaseName`** within the import
+closure containing every census file; `Xiphos/CensusCheck.lean` (the `CensusCheck` target) is that
+module.  Because discovery relies strictly on the six name markers in `endpointMarkers`
+(`_error_bound`, `_finite_security`, `_measure_le`, `_probability_bound`, `_prob_le`, `_capstone`),
+a top-level declaration whose name omits those markers (for example `*_le`, `*_eq`, `*_no_cliff`,
+or `*_check`) is **not** automatically discovered and relies on manual pinning in
+`Xiphos/TrustBoundary.lean`.  Passing `CensusCheck` therefore guarantees that every
+marker-bearing public declaration in `Xiphos.*` is pinned — not that every security-relevant
+declaration in the repository is pinned.  The source scan keeps the wider scope — it sees files
+no census imports — so the two checks are complements, not replacements.
 
 The pin record shares the declaration-range limitation: metaprogramming under `run_cmd` could
 invoke `recordCensusPin` directly, so the standing review rule for declaration-emitting
-metaprograms applies here too — this check guards accidental drift, not a deceptive author.
+metaprograms applies here too — this check guards accidental drift on marker-bearing names, not a
+deceptive author or unpinned non-marker names.
 -/
 
 namespace Xiphos.Meta

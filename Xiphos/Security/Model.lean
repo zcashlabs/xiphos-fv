@@ -317,66 +317,6 @@ structure PublicView (T : XiphosTypes) (M : ℕ) where
   /-- The challenge hybrid ciphertext `(epk*, C_enc*, ct_X*)`. -/
   challenge : DecapQuery T
 
-/-- Full state of **Game 0** (real `M`-diversifier Xiphos IND-CCA2 + U-12 game), where diversified
-matrix seeds are derived via `H_div(mat_seed, d)` and fallback seeds via `H_fb(z, cth)`. -/
-structure Game0State (T : XiphosTypes) (M : ℕ) where
-  /-- Shared Xiphos secret vector `s`. -/
-  secretVec : T.SecretVec
-  /-- Secret root matrix seed `mat_seed`. -/
-  matSeed : T.Seed
-  /-- Secret implicit-rejection seed `z`. -/
-  fallbackSecret : T.Seed
-  /-- Classical incoming viewing key `ivk_c` (also given to the adversary in `PublicView`). -/
-  ivkC : T.ClassicalIvk
-  /-- The `M` diversifiers `d_0, ..., d_{M-1}`. -/
-  diversifiers : Fin M → T.Div
-  /-- Index of the challenge diversifier `d*`. -/
-  challengeIdx : Fin M
-  /-- Challenge encapsulation randomness `m*`. -/
-  challengeMsg : T.Msg
-  /-- Challenge plaintext selection bit `b`. -/
-  challengeBit : Bool
-  /-- Challenge hybrid ciphertext `(epk*, C_enc*, ct_X*)`. -/
-  challenge : DecapQuery T
-
-/-- Extract the adversary's public view from a Game 0 state and oracle tables `O`. -/
-def Game0State.publicView {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
-    (O : (xiphosOracleSpec T).Tables) (st : Game0State T M) : PublicView T M where
-  diversifiers := st.diversifiers
-  pubKeys := fun j => alg.derivePk st.secretVec (O .H_div (st.matSeed, st.diversifiers j))
-  ivkC := st.ivkC
-  challenge := st.challenge
-
-/-- Full state of **Game 1**, after replacing `H_div(mat_seed, ·)` and `H_fb(z, ·)` with
-independent uniform seed tables `rhoIndep` and `fbIndep`. -/
-structure Game1State (T : XiphosTypes) (M : ℕ) where
-  /-- Shared Xiphos secret vector `s`. -/
-  secretVec : T.SecretVec
-  /-- Independent uniform diversified matrix seeds `rho_d` decoupled from `H_div`. -/
-  rhoIndep : T.Div → T.Seed
-  /-- Independent uniform fallback matrix seeds decoupled from `H_fb`. -/
-  fbIndep : T.CtHash → T.Seed
-  /-- Classical incoming viewing key `ivk_c` (also given to the adversary in `PublicView`). -/
-  ivkC : T.ClassicalIvk
-  /-- The `M` diversifiers `d_0, ..., d_{M-1}`. -/
-  diversifiers : Fin M → T.Div
-  /-- Index of the challenge diversifier `d*`. -/
-  challengeIdx : Fin M
-  /-- Challenge encapsulation randomness `m*`. -/
-  challengeMsg : T.Msg
-  /-- Challenge plaintext selection bit `b`. -/
-  challengeBit : Bool
-  /-- Challenge hybrid ciphertext `(epk*, C_enc*, ct_X*)`. -/
-  challenge : DecapQuery T
-
-/-- Extract the adversary's public view from a Game 1 state. -/
-def Game1State.publicView {T : XiphosTypes} {M : ℕ} (alg : XiphosAlg T)
-    (st : Game1State T M) : PublicView T M where
-  diversifiers := st.diversifiers
-  pubKeys := fun j => alg.derivePk st.secretVec (st.rhoIndep (st.diversifiers j))
-  ivkC := st.ivkC
-  challenge := st.challenge
-
 /-! ## The `O_Dec^{U12}` decryption oracle -/
 
 /-- Evaluate `O_Dec^{U12}` on fixed oracle tables `O`, parameterized by the diversified matrix-seed
@@ -491,30 +431,6 @@ def decapU12Oracle {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T) : U12Outcome T.Note :=
   if q = challenge then .botStage1 else decapU12With alg s rhoOf ivkC O q
 
-/-- Game 1 `O_Dec^{U12}` decryption computation as a `MultiOracleComp`. -/
-def decapU12Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
-    (rhoIndep : T.Div → T.Seed) (ivkC : T.ClassicalIvk) (q : DecapQuery T) :
-    MultiOracleComp (xiphosOracleSpec T) (U12Outcome T.Note) :=
-  let m := alg.pkeDecrypt s q.ctX
-  let ecdhSS := alg.kaAgree ivkC q.epk
-  .query .H_ct q.ctX fun cth =>
-  .query .H_ss (m, cth) fun ssX =>
-  .query .H_KDF (ecdhSS, q.epk, ssX) fun kEnc =>
-  match alg.aeadDecrypt kEnc q.aeadCt with
-  | none => .pure .botStage1
-  | some pt =>
-    let d := alg.extractDiv pt
-    let pkD := alg.derivePk s (rhoIndep d)
-    .query .H_pk pkD fun pkhD =>
-    .query .H_FO (m, pkhD) fun rPrime =>
-    let ctPrime := alg.pkeEncrypt rPrime pkD m
-    if q.ctX = ctPrime then
-      match alg.checkNote ivkC q.epk pt with
-      | none => .pure .botStage2
-      | some n => .pure (.note n)
-    else
-      .pure .botStage1
-
 /-- Full Game 0 `O_Dec^{U12}` computation as a `MultiOracleComp`, mirroring constant-time fallback
 queries to `H_fb`, `H_div`, `H_pk`, and `H_FO` on both AEAD success and failure paths. -/
 def decapU12Game0Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
@@ -544,6 +460,78 @@ def decapU12Game0Comp {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
       | some n => .pure (.note n)
     else
       .pure .botStage1
+
+/-- **Linking lemma (CF-04): `decapU12Game0Comp` agrees with `decapU12With` on every fixed table.**
+Even though `decapU12Game0Comp` unconditionally queries `H_fb`, `H_div`, `H_pk`, and `H_FO` for
+constant-time trace uniformity, its returned `U12Outcome` equals `decapU12With` identically. -/
+theorem decapU12Game0Comp_runTables_eq_decapU12With {T : XiphosTypes} (alg : XiphosAlg T)
+    (s : T.SecretVec) (matSeed z : T.Seed) (ivkC : T.ClassicalIvk)
+    (O : (xiphosOracleSpec T).Tables) (q : DecapQuery T) :
+    (decapU12Game0Comp alg s matSeed z ivkC q).runTables O =
+      decapU12With alg s (fun d => O .H_div (matSeed, d)) ivkC O q := by
+  dsimp only [decapU12Game0Comp, decapU12With, MultiOracleComp.runTables]
+  cases h : alg.aeadDecrypt (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk,
+      O .H_ss (alg.pkeDecrypt s q.ctX, O .H_ct q.ctX))) q.aeadCt with
+  | none => simp only [MultiOracleComp.runTables]
+  | some pt =>
+    dsimp only
+    by_cases hct : q.ctX =
+        alg.pkeEncrypt (O .H_FO (alg.pkeDecrypt s q.ctX,
+          O .H_pk (alg.derivePk s (O .H_div (matSeed, alg.extractDiv pt)))))
+          (alg.derivePk s (O .H_div (matSeed, alg.extractDiv pt))) (alg.pkeDecrypt s q.ctX)
+    · rw [ite_eq_left hct, ite_eq_left hct]
+      cases alg.checkNote ivkC q.epk pt <;> rfl
+    · rw [ite_eq_right hct, ite_eq_right hct]; rfl
+
+/-- **End-to-end Spec ↔ Game 0 link (CF-04):** running `decapU12Game0Comp` over
+`XiphosAlg.ofPrimitives P` on fixed oracle tables `O` agreeing with `(P, L)` reproduces
+`Xiphos.U12.DeferredOrderDecap P L sk` identically on all three outcomes. -/
+theorem decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap
+    {T : XiphosTypes} (P : Xiphos.Spec.XiphosPrimitives) (L : Xiphos.U12.NoteLayer P)
+    (hSec : P.SecVec = T.SecretVec) (hSeed : P.Seed = T.Seed)
+    (hDiv : P.D = T.Div) (hPk : P.Pk = T.Pk) (hCt : P.Ct = T.Ct)
+    (hMsg : P.Msg = T.Msg) (hRand : P.PkeRand = T.FoRand)
+    (hCtH : P.CtHash = T.CtHash) (hPkH : P.PkHash = T.PkHash) (hSS : P.K = T.SharedSecret)
+    (hPt : L.Plaintext = T.Plaintext) (hNote : L.Note = T.Note)
+    (hEncCt : L.EncCt = T.AeadCt) (hSymKey : L.SymKey = T.AeadKey)
+    (pkSeed : T.Pk → T.Seed)
+    (pkSeed_derivePk : ∀ s rho,
+      pkSeed (cast hPk (P.derivePkFromRho (cast hSec.symm s) (cast hSeed.symm rho))) = rho)
+    (kaAgree : T.ClassicalIvk → T.Epk → T.ClassicalSS)
+    (aeadEncrypt : T.AeadKey → T.Plaintext → T.AeadCt)
+    (aeadDecrypt : T.AeadKey → T.AeadCt → Option T.Plaintext)
+    (extractDiv : T.Plaintext → T.Div)
+    (checkNote : T.ClassicalIvk → T.Epk → T.Plaintext → Option T.Note)
+    (O : (xiphosOracleSpec T).Tables) (sk : P.Sk) (z : T.Seed)
+    (ivkC : T.ClassicalIvk) (q : DecapQuery T)
+    (hH_div : ∀ ms d, O .H_div (ms, d) =
+      cast hSeed (P.H_div (cast hSeed.symm ms) (cast hDiv.symm d)))
+    (hH_ct : ∀ ct, O .H_ct ct = cast hCtH (P.H_ct (cast hCt.symm ct)))
+    (hH_ss : ∀ m cth, O .H_ss (m, cth) =
+      cast hSS (P.H_ss (cast hMsg.symm m) (cast hCtH.symm cth)))
+    (hH_pk : ∀ pk, O .H_pk pk = cast hPkH (P.H_pk (cast hPk.symm pk)))
+    (hH_fo : ∀ m pkh, O .H_FO (m, pkh) =
+      cast hRand (P.H_fo (cast hMsg.symm m) (cast hPkH.symm pkh)).pkeRand)
+    (hKdf : ∀ ss, O .H_KDF (kaAgree ivkC q.epk, q.epk, ss) =
+      cast hSymKey (L.kdf (cast hSS.symm ss)))
+    (hAead : ∀ k c, aeadDecrypt k c =
+      (L.aeadDecrypt (cast hSymKey.symm k) (cast hEncCt.symm c)).map (cast hPt))
+    (hExtDiv : ∀ pt, extractDiv pt = cast hDiv (L.extractDiv (cast hPt.symm pt)))
+    (hCheck : ∀ pt, checkNote ivkC q.epk pt =
+      (L.checkNote (cast hPt.symm pt)).map (cast hNote)) :
+    let alg := XiphosAlg.ofPrimitives P hSec hSeed hDiv hPk hCt hMsg hRand pkSeed pkSeed_derivePk
+      kaAgree aeadEncrypt aeadDecrypt extractDiv checkNote
+    let exp := P.expandSk sk
+    ((decapU12Game0Comp alg (cast hSec exp.s) (cast hSeed exp.matSeed) z ivkC q).runTables O).toU12 =
+      match Xiphos.U12.DeferredOrderDecap P L sk (cast hCt.symm q.ctX) (cast hEncCt.symm q.aeadCt) with
+      | .botStage1 => .botStage1
+      | .botStage2 => .botStage2
+      | .note n => .note (cast hNote n) := by
+  dsimp only
+  rw [decapU12Game0Comp_runTables_eq_decapU12With]
+  exact decapU12With_ofPrimitives_eq_deferredOrderDecap P L hSec hSeed hDiv hPk hCt hMsg hRand
+    hCtH hPkH hSS hPt hNote hEncCt hSymKey pkSeed pkSeed_derivePk kaAgree aeadEncrypt aeadDecrypt
+    extractDiv checkNote O sk ivkC q hH_div hH_ct hH_ss hH_pk hH_fo hKdf hAead hExtDiv hCheck
 
 /-! ## Adaptive IND-CCA2 + U-12 adversaries -/
 

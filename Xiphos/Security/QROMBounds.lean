@@ -18,9 +18,12 @@ Algebraic comparison of the two published QROM Fujisaki–Okamoto (FO) decryptio
   <a href="https://eprint.iacr.org/2019/590">ePrint 2019/590</a>), and
 * `8 * qH * √δ` (Bindel et al., <a href="https://eprint.iacr.org/2019/590">ePrint 2019/590</a>).
 
-This file proves only the algebraic identities over `ℚ` and `ℝ` and concrete evaluations for
-Xiphos-768 (`δ = 2⁻¹³⁶`) and Xiphos-1024 (`δ = 2⁻¹⁶⁵`); quantum oracle semantics live in
-`Xiphos.QROM.*`.
+This file proves **only** pure algebraic identities and arithmetic evaluations over `ℚ` and `ℝ`
+for the assumed DFR parameters `δ = 2⁻¹³⁶` (Xiphos-768) and `δ = 2⁻¹⁶⁵` (Xiphos-1024). Those
+numeric DFR values are **external assumptions** not proved for Kopis in Lean (`Xiphos.Kopis.DFR`
+proves only fixed-message single-key bounds `2⁻¹³¹` / `2⁻¹⁵⁹` conditional on
+`KopisDfrIndependenceAssumption`), and these formulas exclude spreadness (`γ`), AEAD, and
+computational advantage terms. Quantum oracle semantics live in `Xiphos.QROM.*`.
 -/
 
 namespace Xiphos.Security.QROMBounds

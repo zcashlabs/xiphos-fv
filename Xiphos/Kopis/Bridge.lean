@@ -367,15 +367,114 @@ theorem kopis_xiphosDecap_xiphosEncap_zero_secrets (params : XiphosParams)
         (codec.deserializeMsg m) (fun _ => 0)) = codec.deserializeMsg m from
     pkeDecrypt_pkeEncrypt_zero_secrets params _ _, codec.serializeMsg_deserializeMsg]
 
-/-- **Non-vacuity witness for serialized Xiphos-768 correctness.** -/
-theorem kopis768_xiphosDecap_xiphosEncap_zero_secrets (H : KopisHashOracles xiphos768Params)
-    (hzero : ∀ seed, H.samplers.genSecret seed = fun _ => 0) {T : Type}
-    (sk : Bytes 32) (d : Bytes 11) (m : Bytes 32) (v : T)
-    (decrypt : Bytes 32 → ClosureResult (Bytes 11) T)
-    (hdec : let P := kopis768XiphosPrimitives H
-      decrypt (XiphosEncap P m (XiphosSkToPk P sk d)).sharedSecret = .ok d v) :
-    let P := kopis768XiphosPrimitives H
-    XiphosDecap P sk (XiphosEncap P m (XiphosSkToPk P sk d)).ct decrypt = some v :=
-  kopis_xiphosDecap_xiphosEncap_zero_secrets xiphos768Params kopis768Codec H hzero sk d m v decrypt hdec
+/-! ## Idealized `H_kg` key-expansion bridge and byte-level A4 spreadness bridge -/
+
+open Xiphos.Oracle in
+/-- Distribution over `(matSeed, s, z)` produced by deployed `H_kg` expansion when `H_kg` is
+idealized as a uniform random oracle returning independent `(matSeed, secSeed, z)`.
+Replacing deterministic deployed `H_kg(sk)` with this uniform distribution is an explicit
+residual assumption (pseudorandomness of `H_kg` on secret `sk`). -/
+noncomputable def kopisIdealHkgKeyDist (params : XiphosParams)
+    (genSecret : Bytes 32 → VecR (ZMod params.q) params.n params.ℓ)
+    [Fintype (Bytes 32)] [Nonempty (Bytes 32)] :
+    PMF (Bytes 32 × VecR (ZMod params.q) params.n params.ℓ × Bytes 32) :=
+  (uniform (Bytes 32 × Bytes 32 × Bytes 32)).map fun t => (t.1, genSecret t.2.1, t.2.2)
+
+open Xiphos.Oracle in
+/-- Independent `(matSeed, s, z)` key distribution used directly by the classical-ROM and QROM
+security models (`s ← secretDist`, `matSeed ← U`, `z ← U`). -/
+noncomputable def kopisModelKeyDist (params : XiphosParams)
+    (secretDist : PMF (VecR (ZMod params.q) params.n params.ℓ))
+    [Fintype (Bytes 32)] [Nonempty (Bytes 32)] :
+    PMF (Bytes 32 × VecR (ZMod params.q) params.n params.ℓ × Bytes 32) :=
+  (uniform (Bytes 32)).bind fun matSeed =>
+    secretDist.bind fun s =>
+      (uniform (Bytes 32)).map fun z => (matSeed, s, z)
+
+open Xiphos.Oracle in
+/-- **Idealized-`H_kg` expansion identity.** When `H_kg(sk)` is idealized as uniform on
+`Bytes 32 × Bytes 32 × Bytes 32`, `kopisIdealHkgKeyDist` factors identically into independent
+`matSeed ← U`, `s ← U.map genSecret`, and `z ← U`. -/
+theorem kopisIdealHkgKeyDist_eq_indep (params : XiphosParams)
+    (genSecret : Bytes 32 → VecR (ZMod params.q) params.n params.ℓ)
+    [Fintype (Bytes 32)] [Nonempty (Bytes 32)] :
+    kopisIdealHkgKeyDist params genSecret =
+      kopisModelKeyDist params ((uniform (Bytes 32)).map genSecret) := by
+  unfold kopisIdealHkgKeyDist kopisModelKeyDist
+  rw [← uniform_prod_eq (α := Bytes 32) (β := Bytes 32 × Bytes 32),
+    ← uniform_prod_eq (α := Bytes 32) (β := Bytes 32)]
+  simp only [PMF.map_bind, PMF.map_comp, PMF.bind_map, Function.comp_def]
+
+open Xiphos.Oracle in
+/-- **Deployed-`H_kg` to model key-distribution bridge (under idealized `H_kg`).**
+For any distinguisher `D`, separating `kopisIdealHkgKeyDist` from `kopisModelKeyDist params cbdDist`
+costs exactly `samplerDistAdvantage` between `genSecret` and `cbdDist` (replacing deployed
+deterministic `H_kg(sk)` with uniform `(matSeed, secSeed, z)` remains an explicit residual
+assumption). -/
+theorem kopis_idealHkg_to_modelKeyDist_le (params : XiphosParams)
+    (genSecret : Bytes 32 → VecR (ZMod params.q) params.n params.ℓ)
+    (cbdDist : PMF (VecR (ZMod params.q) params.n params.ℓ))
+    [Fintype (Bytes 32)] [Nonempty (Bytes 32)]
+    (D : Bytes 32 × VecR (ZMod params.q) params.n params.ℓ × Bytes 32 → PMF Bool) :
+    pmfDist ((kopisIdealHkgKeyDist params genSecret).bind D)
+      ((kopisModelKeyDist params cbdDist).bind D) ≤
+      samplerDistAdvantage genSecret cbdDist
+        (fun s => (uniform (Bytes 32)).bind fun matSeed =>
+          (uniform (Bytes 32)).bind fun z => D (matSeed, s, z)) := by
+  rw [kopisIdealHkgKeyDist_eq_indep]
+  have hswap (μ : PMF (VecR (ZMod params.q) params.n params.ℓ)) :
+      (kopisModelKeyDist params μ).bind D =
+        μ.bind fun s => (uniform (Bytes 32)).bind fun matSeed =>
+          (uniform (Bytes 32)).bind fun z => D (matSeed, s, z) := by
+    unfold kopisModelKeyDist
+    simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
+    exact PMF.bind_comm _ _ _
+  rw [hswap, hswap]
+  exact le_rfl
+
+/-- Canonical little-endian map from `BitVec 256` to `Bytes 32` (`Vector UInt8 32`). -/
+def bitVec256ToBytes32 (b : BitVec 256) : Bytes 32 :=
+  Vector.ofFn fun i : Fin 32 => UInt8.ofBitVec (b.extractLsb' (i.val * 8) 8)
+
+open Xiphos.Oracle in
+/-- **Byte-level bridge from repaired `AdmissibleKeySeededSpreadAssumptionA4` to `hSpread`.**
+Given a bijection `e : BitVec 256 ≃ Bytes 32`, `AdmissibleKeySeededSpreadAssumptionA4` implies
+the exact byte-level `hSpread` bound `(uniform (Bytes 32)).toOuterMeasure {r | enc r pkBytes m = ct} ≤ 2 ^ (-γ)`
+for every byte-encoded public key whose decoded algebraic key satisfies `admissiblePk`.
+Remains conditional on the unproved residual assumption `AdmissibleKeySeededSpreadAssumptionA4`. -/
+theorem kopis_admissible_seeded_spread_to_byte_hSpread
+    (params : XiphosParams) (codec : KopisCodec params) (H : KopisHashOracles params)
+    (e : BitVec 256 ≃ Bytes 32)
+    (admissiblePk : PkePublicKey params → Prop) {γ : ℕ}
+    (hA4 : AdmissibleKeySeededSpreadAssumptionA4 params admissiblePk
+      (fun r => H.samplers.genSecret (e r)) γ)
+    [Fintype (Bytes 32)]
+    (pkBytes : Bytes params.pkSize)
+    (hadm : let u := codec.deserializePk pkBytes
+      admissiblePk ⟨H.samplers.genMat u.2, u.1⟩)
+    (mBytes : Bytes 32) (ctBytes : Bytes params.ctSize) :
+    (uniform (Bytes 32)).toOuterMeasure
+      {r | (kopisXiphosPrimitives params codec H).pkeEncrypt r pkBytes mBytes = ctBytes} ≤
+      ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ := by
+  have : Fintype (BitVec 256) := Fintype.ofEquiv (Bytes 32) e.symm
+  have hunif : uniformBitVec256.map e = uniform (Bytes 32) := by
+    rw [uniformBitVec256_eq_uniform]
+    exact uniform_map_bijective e e.bijective
+  rw [← hunif, PMF.toOuterMeasure_map_apply]
+  have hsub : e ⁻¹' {r | (kopisXiphosPrimitives params codec H).pkeEncrypt r pkBytes mBytes = ctBytes} ⊆
+      (fun r => pkeEncryptFromNonce params
+        ⟨H.samplers.genMat (codec.deserializePk pkBytes).2, (codec.deserializePk pkBytes).1⟩
+        (codec.deserializeMsg mBytes) (H.samplers.genSecret (e r))) ⁻¹' {codec.deserializeCt ctBytes} := by
+    intro r hr
+    change codec.serializeCt (pkeEncryptFromNonce params _ _ _) = ctBytes at hr
+    change pkeEncryptFromNonce params _ _ _ = codec.deserializeCt ctBytes
+    rw [← hr, codec.deserializeCt_serializeCt]
+  refine (uniformBitVec256.toOuterMeasure.mono hsub).trans ?_
+  change (uniformBitVec256.toOuterMeasure
+    ((fun r => pkeEncryptFromNonce params
+      ⟨H.samplers.genMat (codec.deserializePk pkBytes).2, (codec.deserializePk pkBytes).1⟩
+      (codec.deserializeMsg mBytes) (H.samplers.genSecret (e r))) ⁻¹' {codec.deserializeCt ctBytes})) ≤ _
+  rw [← PMF.toOuterMeasure_map_apply]
+  simpa using hA4.hspread _ hadm (codec.deserializeMsg mBytes) (codec.deserializeCt ctBytes)
 
 end Xiphos.Kopis

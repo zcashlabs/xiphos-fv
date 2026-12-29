@@ -197,7 +197,8 @@ secret-free simulator round operators `R_S i` that write matching frozen failure
 structure RecordedHybridChain (ι : Type*) [Fintype ι] (qD : ℕ) where
   /-- Initial quantum state before round `0`. -/
   init : QState ι
-  /-- The initial state is sub-normalized. -/
+  /-- The initial state is sub-normalized (structural invariant; not required by
+  `hybrid_telescope_recorded_prob_le`, which holds for any initial state). -/
   init_norm_le : ‖init‖ ≤ 1
   /-- Adversary and oracle evolution immediately before round `i`. -/
   preStep : Fin qD → (QState ι →ₗ[ℂ] QState ι)
@@ -215,7 +216,8 @@ structure RecordedHybridChain (ι : Type*) [Fintype ι] (qD : ℕ) where
   failPost : Fin qD → (QState ι →ₗ[ℂ] QState ι)
   /-- `outProj` is an orthogonal projector. -/
   outProj_isProj : IsProj outProj
-  /-- Every pre-round failure projector is an orthogonal projector. -/
+  /-- Every pre-round failure projector is an orthogonal projector (structural invariant;
+  `linear_recorded_round_diff_le` requires only that `failPre i` be a linear operator). -/
   failPre_isProj : ∀ i, IsProj (failPre i)
   /-- Every post-round failure projector is an orthogonal projector. -/
   failPost_isProj : ∀ i, IsProj (failPost i)
@@ -482,8 +484,8 @@ theorem recorded_hybrid_le_mFfpNg_add_ind {ι : Type*} [Fintype ι]
   linarith [C.hybrid_telescope_recorded_prob_le, sum_ffp_le_ng_add_ind L]
 
 /-- **Combined recorded-hybrid to `M-FFP-NG` bound using an explicit `p_ind` upper bound.**
-Directly accepts `@qrom-fg`'s swapped-expectation bound `canonical_mFfpNg_indProb_le` (giving
-`(qD + 1) * δInd` with no `8 * qFO ^ 2 * G t` cliff). -/
+Directly accepts `CanonicalMFfpNgGame.indProb_le` (giving `(qD + 1) * δInd` with no
+`8 * qFO ^ 2 * G t` cliff). -/
 theorem recorded_hybrid_le_mFfpNg_indBound {ι : Type*} [Fintype ι]
     (C : RecordedHybridChain ι qD)
     {G : MFfpNgGame PubData SecData KeyIdx Msg Rand}

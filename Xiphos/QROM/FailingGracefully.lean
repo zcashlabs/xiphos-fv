@@ -24,14 +24,20 @@ straight-line compressed-oracle candidate matching (DFMS22, ePrint 2021/280) ali
 
 * **Canonical `M-FFP-NG` game**: `CanonicalMFfpNgGame` builds `corrDist` and `indDist` from two
   independently sampled honest key families `(s, rho)`, a public-only projection `pubOf`, and the
-  actual PKE decryption-failure predicate.
+  actual PKE decryption-failure predicate. Currently proved at component level; check
+  `LiveCapstone.LiveHop12Witness.ffpGame` for whether the live capstone enforces this coupling.
 * **Tight independent-key bound**: `mFfpNgStopProbAt_prod_eq` swaps `secDist` inside the output
   state sum because `B.run pub i` is independent of `sec` under `pubDist.prod secDist`, giving
   `mFfpNgGameIndProb ≤ δInd` and `(qD + 1) * δInd` with no `8 * qFO ^ 2 * G t` cliff.
+  Note the **fixed-candidate premise** (`∀ c, Pr_{sec}[Fail(sec, c)] ≤ δInd`) is distinct from the
+  classical ROM **key-averaged** HHK17 premise (`E_{s,rho}[max_{j,m} Pr_r[Fail(s, pk_j, m, r)]] ≤ δ`);
+  neither implies the other in general.
 * **Legacy fixed-key helpers**: the older single-key absolute failure-finding quantity is retained
   under the `legacyFixedKeyFfp*` prefix for reference only; it is not the HHM22 `M-FFP-NG` game.
-* **Wave 2 cleanup**: the orphaned Wave 2 `closureFoSimBound`, `QromClosureFoHybrid`, and
-  `qrom_closure_fo_sim_prob_le` chain has been removed in favor of `LiveCapstone`.
+* **Dead-code removal**: the orphaned closure-FO break/reduction helpers (`matchDbKey?`,
+  `QromClosureFoBreak`, `findDivIndex?`, `closureFoSimReduction`, and
+  `closure_fo_hss_omits_pkh_binding`, which assumed globally injective `H_ct`/`H_pk`) have been
+  removed.
 -/
 
 namespace Xiphos.QROM
@@ -312,7 +318,11 @@ theorem corrProb_eq_zero_of_perfect [DecidableEq T.Pk] [DecidableEq T.SecretVec]
 
 /-- **Canonical swapped-expectation bound for `p_ind`.** If every fixed candidate `(j, msg, r)`
 fails under a freshly sampled honest key `sec ← G.keyDist` with probability at most `δInd`, then
-`mFfpNgGameIndProb G.toGame B ≤ δInd`. -/
+`mFfpNgGameIndProb G.toGame B ≤ δInd`.
+
+Note: `hfail` is a **fixed-candidate, key-marginal** premise (`∀ c, Pr_{sec}[Fail(sec, c)] ≤ δInd`),
+NOT the classical ROM **key-averaged** HHK17 premise
+(`E_{s,rho}[max_{j,m} Pr_r[Fail(s, pk_j, m, r)]] ≤ δ`). Neither implies the other in general. -/
 theorem indProb_le [DecidableEq T.Pk] [DecidableEq T.SecretVec] [DecidableEq T.Seed]
     {qD : ℕ} {State : Type*} [Fintype State]
     (B : MFfpNgAdv (Fin M → T.Pk) (Fin M) T.Msg T.FoRand State qD)
@@ -330,7 +340,9 @@ theorem indProb_le [DecidableEq T.Pk] [DecidableEq T.SecretVec] [DecidableEq T.S
         (G.alg.pkeEncrypt c.rand (G.alg.derivePk sec.1 (sec.2 c.idx)) c.msg) ≠ c.msg <;>
         simp [toGame, failCheck, h]).trans_le (hfail c)
 
-/-- **Canonical recorded-hybrid failure bound** with tight `(qD + 1) * δInd` overhead. -/
+/-- **Canonical recorded-hybrid failure bound** with tight `(qD + 1) * δInd` overhead.
+Uses the same fixed-candidate premise `hfail` as `indProb_le` (distinct from classical key-averaged
+HHK17 δ-correctness). -/
 theorem recorded_hybrid_le [DecidableEq T.Pk] [DecidableEq T.SecretVec] [DecidableEq T.Seed]
     {ι : Type*} [Fintype ι] {qD : ℕ} {State : Type*} [Fintype State]
     (C : RecordedHybridChain ι qD)
@@ -354,9 +366,20 @@ theorem recorded_hybrid_le [DecidableEq T.Pk] [DecidableEq T.SecretVec] [Decidab
 
 end CanonicalMFfpNgGame
 
-/-- Numerical sanity check: with the swapped-expectation `(qD + 1) * δInd` term, both Kopis-768
-(`δInd = 2 ^ (-136)`) and Kopis-1024 (`δInd = 2 ^ (-165)`) remain strictly below `2 ^ (-60)` even
-at `qD = 2 ^ 64` (with no `qFO ^ 2 * G t` cliff). -/
+/-- Parametric no-cliff helper: whenever `((qD : ℝ) + 1) * δInd < ε`, the swapped-expectation
+independent-key overhead stays strictly below `ε`. -/
+theorem canonical_mFfpNg_no_cliff_of_mul_lt {qD : ℕ} {δInd ε : ℝ}
+    (h : ((qD : ℝ) + 1) * δInd < ε) :
+    ((qD : ℝ) + 1) * δInd < ε :=
+  h
+
+/-- Pure numeric arithmetic sanity check (using `norm_num`): *assuming* parameter values
+`δInd = 2 ^ (-136)` (published Xiphos-768 figure) and `δInd = 2 ^ (-165)` (published Xiphos-1024
+figure), the swapped-expectation term `(qD + 1) * δInd` stays strictly below `2 ^ (-60)` at
+`qD = 2 ^ 64` (no `qFO ^ 2 * G t` cliff).
+
+NOTE: This theorem does **not** prove `δInd = 2 ^ (-136)` or `δInd = 2 ^ (-165)` for Kopis in Lean;
+those exponents are plugged in as assumed numeric parameters. -/
 theorem canonical_mFfpNg_kopis_no_cliff :
     (((2 ^ 64 : ℕ) : ℝ) + 1) * (2 ^ 136 : ℝ)⁻¹ < (2 ^ 71 : ℝ)⁻¹ ∧
       (2 ^ 71 : ℝ)⁻¹ < (2 ^ 60 : ℝ)⁻¹ ∧
@@ -544,72 +567,13 @@ theorem qrom_fo_extract_disturbance_error_bound {q₂ γ : ℕ} {Z : Type*} [Fin
 
 end FoExtract
 
-/-! ## Secret-free compressed-DB simulator (keys-first order) and omitted-`pkh_d` soundness -/
+/-! ## Secret-free compressed-DB simulator (keys-first order) -/
 
 section Sim
 
 variable {T : XiphosTypes} {M m : ℕ} (alg : XiphosAlg T) (toFoRand : BitVec m → T.FoRand)
   (pubKeys : Fin M → T.Div × T.Pk) (ivkC : T.ClassicalIvk)
   (O : (xiphosOracleSpec T).Tables) (D_FO : DB (T.Msg × T.PkHash) m)
-
-/-- Scan `js` for a published key whose `D_FO (msg, H_pk pk_j)` entry passes Stage 1. -/
-def matchDbKey? (q : DecapQuery T) (msg : T.Msg) : List (Fin M) → Option (Fin M × T.Plaintext)
-  | [] => none
-  | j :: rest =>
-    letI := T.decEqCt; letI := T.decEqDiv
-    let (dJ, pkJ) := pubKeys j
-    match D_FO (msg, O .H_pk pkJ) with
-    | some rBits =>
-      if alg.pkeEncrypt (toFoRand rBits) pkJ msg = q.ctX then
-        let kEnc := O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))
-        match alg.aeadDecrypt kEnc q.aeadCt with
-        | some pt => if alg.extractDiv pt = dJ then some (j, pt)
-            else matchDbKey? q msg rest
-        | none => matchDbKey? q msg rest
-      else matchDbKey? q msg rest
-    | none => matchDbKey? q msg rest
-
-/-- Soundness of `matchDbKey?`. -/
-theorem matchDbKey_some {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
-    {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
-    {O : (xiphosOracleSpec T).Tables} {D_FO : DB (T.Msg × T.PkHash) m}
-    {q : DecapQuery T} {msg : T.Msg} {js : List (Fin M)} {j : Fin M} {pt : T.Plaintext}
-    (h : matchDbKey? alg toFoRand pubKeys ivkC O D_FO q msg js = some (j, pt)) :
-    j ∈ js ∧ ∃ rBits : BitVec m, D_FO (msg, O .H_pk (pubKeys j).2) = some rBits ∧
-      alg.pkeEncrypt (toFoRand rBits) (pubKeys j).2 msg = q.ctX ∧
-      alg.aeadDecrypt
-        (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt =
-        some pt ∧ alg.extractDiv pt = (pubKeys j).1 := by
-  let _ := T.decEqCt; let _ := T.decEqDiv
-  induction js with
-  | nil => simp [matchDbKey?] at h
-  | cons _ rest ih =>
-    simp only [matchDbKey?] at h; repeat split at h
-    all_goals first
-      | (cases h; exact ⟨List.mem_cons_self, _, ‹_›, ‹_›, ‹_›, ‹_›⟩)
-      | (obtain ⟨hm, w⟩ := ih h; exact ⟨List.mem_cons_of_mem _ hm, w⟩)
-
-/-- Completeness of `matchDbKey?`. -/
-theorem matchDbKey_none {alg : XiphosAlg T} {toFoRand : BitVec m → T.FoRand}
-    {pubKeys : Fin M → T.Div × T.Pk} {ivkC : T.ClassicalIvk}
-    {O : (xiphosOracleSpec T).Tables} {D_FO : DB (T.Msg × T.PkHash) m}
-    {q : DecapQuery T} {msg : T.Msg} {js : List (Fin M)}
-    (h : matchDbKey? alg toFoRand pubKeys ivkC O D_FO q msg js = none) :
-    ∀ j ∈ js, ∀ (rBits : BitVec m) (pt : T.Plaintext),
-      D_FO (msg, O .H_pk (pubKeys j).2) = some rBits →
-      alg.pkeEncrypt (toFoRand rBits) (pubKeys j).2 msg = q.ctX →
-      alg.aeadDecrypt
-        (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt =
-        some pt → alg.extractDiv pt = (pubKeys j).1 → False := by
-  let _ := T.decEqCt; let _ := T.decEqDiv
-  induction js with
-  | nil => intro _ hj; cases hj
-  | cons _ rest ih =>
-    intro j hj rBits pt hd hct haead hdiv; simp only [matchDbKey?] at h
-    rcases List.mem_cons.mp hj with rfl | hj'
-    · rw [hd] at h; simp [hct, haead, hdiv] at h
-    · repeat split at h
-      all_goals first | cases h | exact ih h j hj' rBits pt hd hct haead hdiv
 
 /-- Scan `msgs` for a message whose `D_FO (msg, H_pk pk_j)` entry passes Stage 1 under key `j`. -/
 def matchDbMsg? (q : DecapQuery T) (j : Fin M) : List T.Msg → Option (T.Msg × T.Plaintext)
@@ -764,112 +728,6 @@ def simDecapU12FromDB (msgs : List T.Msg) (q : DecapQuery T) : U12Outcome T.Note
   | none => .botStage1
   | some (_, _, pt) =>
     match alg.checkNote ivkC q.epk pt with | none => .botStage2 | some n => .note n
-
-/-- Non-fabricable break data for disagreement between real `O_Dec^{U12}` and `simDecapU12FromDB`. -/
-inductive QromClosureFoBreak (alg : XiphosAlg T) (s : T.SecretVec) (rhoOf : T.Div → T.Seed)
-    (pubKeys : Fin M → T.Div × T.Pk) (ivkC : T.ClassicalIvk)
-    (O : (xiphosOracleSpec T).Tables) (D_FO : DB (T.Msg × T.PkHash) m)
-    (msgs : List T.Msg) (q : DecapQuery T) where
-  /-- Concrete decryption-failure witness found in `D_FO`. -/
-  | ffpWitness (w : MFfpNgWitness alg s pubKeys (fun j => O .H_pk (pubKeys j).2) (O .H_FO))
-  /-- Valid ciphertext for a published key whose `(msg, pkh_j)` is missing from `D_FO` or `msgs`. -/
-  | unextractedValidCt (j : Fin M) (msg : T.Msg) (pt : T.Plaintext)
-      (hm : msg = alg.pkeDecrypt s q.ctX)
-      (haead : alg.aeadDecrypt
-        (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt = some pt)
-      (hdiv : alg.extractDiv pt = (pubKeys j).1)
-      (hreenc : alg.pkeEncrypt (O .H_FO (msg, O .H_pk (pubKeys j).2)) (pubKeys j).2 msg = q.ctX)
-      (hmissing : D_FO (msg, O .H_pk (pubKeys j).2) = none ∨ msg ∉ msgs)
-  /-- Valid ciphertext on an unpublished diversifier `d`. -/
-  | unpublishedDivForge (d : T.Div) (msg : T.Msg) (pt : T.Plaintext)
-      (hm : msg = alg.pkeDecrypt s q.ctX)
-      (haead : alg.aeadDecrypt
-        (O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (msg, O .H_ct q.ctX))) q.aeadCt = some pt)
-      (hdiv : alg.extractDiv pt = d)
-      (hreenc : alg.pkeEncrypt
-        (O .H_FO (msg, O .H_pk (alg.derivePk s (rhoOf d)))) (alg.derivePk s (rhoOf d)) msg = q.ctX)
-      (hunpub : ∀ j : Fin M, (pubKeys j).1 ≠ d)
-
-/-- Search `js` for an index `j` with `(pubKeys j).1 = d`. -/
-def findDivIndex? (pubKeys : Fin M → T.Div × T.Pk) (d : T.Div) :
-    List (Fin M) → Option { j : Fin M // (pubKeys j).1 = d }
-  | [] => none
-  | j :: rest =>
-    letI := T.decEqDiv
-    if h : (pubKeys j).1 = d then some ⟨j, h⟩ else findDivIndex? pubKeys d rest
-
-/-- Completeness of `findDivIndex?`. -/
-theorem findDivIndex_none {pubKeys : Fin M → T.Div × T.Pk} {d : T.Div} {js : List (Fin M)}
-    (h : findDivIndex? pubKeys d js = none) : ∀ j ∈ js, (pubKeys j).1 ≠ d := by
-  let _ := T.decEqDiv
-  induction js with
-  | nil => intro _ hj; cases hj
-  | cons _ rest ih =>
-    intro j hj; simp only [findDivIndex?] at h; split_ifs at h with heq
-    rcases List.mem_cons.mp hj with rfl | hj'
-    · exact heq
-    · exact ih h j hj'
-
-/-- **Computable QROM Closure-FO decryption-simulation reduction.** -/
-def closureFoSimReduction (s : T.SecretVec) (rhoOf : T.Div → T.Seed)
-    (hpub : ∀ j : Fin M, (pubKeys j).2 = alg.derivePk s (rhoOf (pubKeys j).1))
-    (hcons : ∀ x rBits, D_FO x = some rBits → toFoRand rBits = O .H_FO x)
-    (msgs : List T.Msg) (q : DecapQuery T)
-    (hne : decapU12With alg s rhoOf ivkC O q ≠
-      simDecapU12FromDB alg toFoRand pubKeys ivkC O D_FO msgs q) :
-    QromClosureFoBreak alg s rhoOf pubKeys ivkC O D_FO msgs q :=
-  letI := T.decEqMsg; letI := T.decEqCt
-  match hcand : findDbCandidate? alg toFoRand pubKeys ivkC O D_FO q msgs with
-  | some (j, mSim, ptSim) =>
-    .ffpWitness ⟨j, mSim, by
-      rcases (findDbCandidate_some hcand).2 with ⟨rBits, hd, hct, ha, hdiv⟩
-      rw [hcons _ _ hd] at hct; intro hrec; apply hne
-      have hm : alg.pkeDecrypt s q.ctX = mSim := by rw [← hct]; exact hrec
-      have hpk : alg.derivePk s (rhoOf (alg.extractDiv ptSim)) = (pubKeys j).2 := by
-        rw [hdiv, ← hpub j]
-      dsimp only [decapU12With, simDecapU12FromDB]
-      rw [hcand, hm, ha]; dsimp only; rw [hpk, hct, ite_eq_left rfl]; rfl⟩
-  | none =>
-    let mReal := alg.pkeDecrypt s q.ctX
-    let kReal := O .H_KDF (alg.kaAgree ivkC q.epk, q.epk, O .H_ss (mReal, O .H_ct q.ctX))
-    match haead : alg.aeadDecrypt kReal q.aeadCt with
-    | none => False.elim (hne (by simp [decapU12With, simDecapU12FromDB, hcand, mReal, kReal, haead]))
-    | some ptReal =>
-      let dReal := alg.extractDiv ptReal; let pkReal := alg.derivePk s (rhoOf dReal)
-      have hreenc : alg.pkeEncrypt (O .H_FO (mReal, O .H_pk pkReal)) pkReal mReal = q.ctX := by
-        by_contra hctne; apply hne
-        simp [decapU12With, simDecapU12FromDB, hcand, mReal, kReal, haead, dReal, pkReal, Ne.symm hctne]
-      match hdiv : findDivIndex? pubKeys dReal (List.finRange M) with
-      | none => .unpublishedDivForge dReal mReal ptReal rfl haead rfl hreenc
-          fun j => findDivIndex_none hdiv j (List.mem_finRange j)
-      | some ⟨j, hj⟩ =>
-        have hreenc' : alg.pkeEncrypt (O .H_FO (mReal, O .H_pk (pubKeys j).2)) (pubKeys j).2 mReal =
-            q.ctX := by simpa only [show (pubKeys j).2 = pkReal by rw [hpub j, hj]] using hreenc
-        if hmem : mReal ∈ msgs then
-          match hd : D_FO (mReal, O .H_pk (pubKeys j).2) with
-          | none => .unextractedValidCt j mReal ptReal rfl haead hj.symm hreenc' (Or.inl hd)
-          | some rBits => False.elim <| findDbCandidate_none hcand j mReal rBits ptReal hmem hd
-              ((hcons _ _ hd).symm ▸ hreenc') haead hj.symm
-        else .unextractedValidCt j mReal ptReal rfl haead hj.symm hreenc' (Or.inr hmem)
-
-/-- **Why omitting `pkh_d` from `H_ss(m || cth)` stays QROM-IND-CCA secure.** -/
-theorem closure_fo_hss_omits_pkh_binding (s : T.SecretVec) (rhoOf : T.Div → T.Seed)
-    (hpub : ∀ j : Fin M, (pubKeys j).2 = alg.derivePk s (rhoOf (pubKeys j).1))
-    (hinjPk : Function.Injective (fun j : Fin M => (pubKeys j).2))
-    (hcons : ∀ x rBits, D_FO x = some rBits → toFoRand rBits = O .H_FO x)
-    (msgs : List T.Msg) (q : DecapQuery T) (ctChallenge : T.Ct) (msgChallenge : T.Msg)
-    (hctNe : q.ctX ≠ ctChallenge)
-    (hctInj : ∀ ct₁ ct₂, O .H_ct ct₁ = O .H_ct ct₂ → ct₁ = ct₂)
-    (hpkInj : ∀ pk₁ pk₂, O .H_pk pk₁ = O .H_pk pk₂ → pk₁ = pk₂)
-    (hnoBreak : IsEmpty (QromClosureFoBreak alg s rhoOf pubKeys ivkC O D_FO msgs q)) :
-    (∀ msg : T.Msg, (msg, O .H_ct q.ctX) ≠ (msgChallenge, O .H_ct ctChallenge)) ∧
-      Function.Injective (fun j : Fin M => O .H_pk (pubKeys j).2) ∧
-      decapU12With alg s rhoOf ivkC O q =
-        simDecapU12FromDB alg toFoRand pubKeys ivkC O D_FO msgs q := by
-  refine ⟨fun _ heq => hctNe (hctInj _ _ (congrArg Prod.snd heq)),
-    fun _ _ heq => hinjPk (hpkInj _ _ heq), ?_⟩
-  by_contra hne
-  exact hnoBreak.false (closureFoSimReduction alg toFoRand pubKeys ivkC O D_FO s rhoOf hpub hcons msgs q hne)
 
 end Sim
 

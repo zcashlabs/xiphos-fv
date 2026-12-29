@@ -406,20 +406,99 @@ theorem IsSeededPkeGammaSpread.gamma_le_256 {Pk Msg Ct : Type*} [Nonempty Pk] [N
     rwa [one_mul, mul_assoc, ENNReal.inv_mul_cancel hne0 (ENNReal.natCast_ne_top _), mul_one] at hmul
   exact (Nat.pow_le_pow_iff_right (by norm_num : 1 < 2)).mp (Nat.cast_le (α := ℝ≥0∞).mp h2γ_le)
 
-/-- **Assumption A4 (fixed-key seeded `γ`-spreadness).** Postulates that for every fixed public
-key `pk` and message `m`, encrypting with `H_FO` randomness `r ← Uniform (BitVec 256)` via
-`genSecret` is `γ`-spread with a birthday-safe parameter `γ ≤ 255` (honestly `γ ≤ 254` / `255`
-rather than a strict 1-to-1 bijection `γ = 256`).
-
-The random-matrix CBD helper `kopisRandMatCbdCtHelper` averages over a uniform matrix `A` and an
-ideal `CBD_μ` secret `s'`, so it does **not** discharge this fixed-key `H_FO`-seed assumption. -/
+/-- **Legacy Assumption A4 (UNSATISFIABLE for all `γ > 0`, CF-08).**
+Quantifies over all unconstrained algebraic `pk : PkePublicKey P`, including the degenerate zero
+key `pk = ⟨0, 0⟩` where encryption is constant in `r` (see
+`not_fixedKeySeededSpreadAssumptionA4_of_pos`). Retained only for compatibility; use
+`AdmissibleKeySeededSpreadAssumptionA4` instead. -/
 structure FixedKeySeededSpreadAssumptionA4 (P : XiphosParams)
     (genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ) (γ : ℕ) : Prop where
   /-- Birthday-safe exponent ceiling (`γ ≤ 255`). -/
   hγ_le_255 : γ ≤ 255
-  /-- Fixed-key seeded spreadness over `r ← Uniform (BitVec 256)`. -/
+  /-- Fixed-key seeded spreadness over `r ← Uniform (BitVec 256)` for every algebraic key. -/
   hspread : IsSeededPkeGammaSpread
     (fun pk m r => pkeEncryptFromNonce P pk m (genSecret r)) γ
+
+/-- Under the degenerate zero public key `pk = ⟨0, 0⟩`, `pkeEncryptFromNonce` is constant in the
+ephemeral secret `s'`. -/
+theorem pkeEncryptFromNonce_zero_pk_const (P : XiphosParams) (m : Poly2 P)
+    (s' : VecR (ZMod P.q) P.n P.ℓ) :
+    pkeEncryptFromNonce P ⟨0, 0⟩ m s' = pkeEncryptFromNonce P ⟨0, 0⟩ m 0 := by
+  have hm : matVecMul (0 : MatR (ZMod P.q) P.n P.ℓ) s' = 0 := by
+    funext i; ext k; simp [matVecMul]
+  have hm0 : matVecMul (0 : MatR (ZMod P.q) P.n P.ℓ) 0 = 0 := by
+    funext i; ext k; simp [matVecMul]
+  have hd : vecDot (0 : VecR (ZMod P.p) P.n P.ℓ) (vecMap (castQP P) s') = 0 := by
+    ext k; simp [vecDot]
+  have hd0 : vecDot (0 : VecR (ZMod P.p) P.n P.ℓ) (vecMap (castQP P) 0) = 0 := by
+    ext k; simp [vecDot]
+  simp only [pkeEncryptFromNonce, hm, hm0, hd, hd0]
+
+/-- **Counterexample (CF-08):** For every `γ > 0` and every `genSecret`, unconstrained
+`IsSeededPkeGammaSpread` on `pkeEncryptFromNonce` is **false**, witnessed by `pk = ⟨0, 0⟩`
+and `m = 0`. -/
+theorem not_isSeededPkeGammaSpread_pkeEncryptFromNonce_of_pos (P : XiphosParams)
+    (genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ) {γ : ℕ} (hγ : 0 < γ) :
+    ¬ IsSeededPkeGammaSpread (fun pk m r => pkeEncryptFromNonce P pk m (genSecret r)) γ := by
+  intro h
+  set c0 := pkeEncryptFromNonce P ⟨0, 0⟩ 0 0
+  have hmass : (uniformBitVec256.map fun r => pkeEncryptFromNonce P ⟨0, 0⟩ 0 (genSecret r)) c0 = 1 := by
+    have hconst : (fun r => pkeEncryptFromNonce P ⟨0, 0⟩ 0 (genSecret r)) = fun _ => c0 :=
+      funext fun r => pkeEncryptFromNonce_zero_pk_const P 0 (genSecret r)
+    rw [hconst, PMF.map_apply]
+    simp [uniformBitVec256.tsum_coe]
+  have hle := h ⟨0, 0⟩ 0 c0
+  rw [hmass] at hle
+  have hpow : (1 : ℝ≥0∞) < ((2 ^ γ : ℕ) : ℝ≥0∞) := by
+    exact_mod_cast Nat.one_lt_two_pow (by omega : γ ≠ 0)
+  have hlt : ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ < 1 := by
+    rw [ENNReal.inv_lt_one]
+    exact hpow
+  exact not_le_of_gt hlt hle
+
+/-- **Counterexample (CF-08):** `FixedKeySeededSpreadAssumptionA4` is **false for every `γ > 0`**
+and every `genSecret`, because it quantifies over unconstrained algebraic `pk = ⟨0, 0⟩`. -/
+theorem not_fixedKeySeededSpreadAssumptionA4_of_pos (P : XiphosParams)
+    (genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ) {γ : ℕ} (hγ : 0 < γ) :
+    ¬ FixedKeySeededSpreadAssumptionA4 P genSecret γ :=
+  fun h => not_isSeededPkeGammaSpread_pkeEncryptFromNonce_of_pos P genSecret hγ h.hspread
+
+/-- **Repaired Assumption A4 (admissible-key seeded `γ`-spreadness, CF-08).**
+Restricts the fixed-key seeded spreadness claim to an explicit admissible-key predicate
+`admissiblePk : PkePublicKey P → Prop` (which must exclude degenerate keys such as `⟨0, 0⟩`; see
+`not_admissible_zero_pk_of_admissibleKeySeededSpreadA4`), with birthday-safe ceiling `γ ≤ 255`.
+
+**Status:** Unproved residual assumption for real Kopis `genMat`/`genSecret`. The random-matrix
+CBD helper `kopisRandMatCbdCtHelper` averages over uniform `A` and unseeded `CBD` secrets `s'`,
+so it does **not** discharge this assumption. -/
+structure AdmissibleKeySeededSpreadAssumptionA4 (P : XiphosParams)
+    (admissiblePk : PkePublicKey P → Prop)
+    (genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ) (γ : ℕ) : Prop where
+  /-- Birthday-safe exponent ceiling (`γ ≤ 255`). -/
+  hγ_le_255 : γ ≤ 255
+  /-- Fixed-key seeded spreadness over `r ← Uniform (BitVec 256)` for every admissible key. -/
+  hspread : ∀ pk, admissiblePk pk → ∀ m,
+    IsGammaSpread (uniformBitVec256.map fun r => pkeEncryptFromNonce P pk m (genSecret r)) γ
+
+/-- Any admissible-key predicate satisfying `AdmissibleKeySeededSpreadAssumptionA4` for `γ > 0`
+necessarily excludes the degenerate zero public key `⟨0, 0⟩`. -/
+theorem not_admissible_zero_pk_of_admissibleKeySeededSpreadA4 (P : XiphosParams)
+    (admissiblePk : PkePublicKey P → Prop)
+    (genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ) {γ : ℕ} (hγ : 0 < γ)
+    (hA4 : AdmissibleKeySeededSpreadAssumptionA4 P admissiblePk genSecret γ) :
+    ¬ admissiblePk ⟨0, 0⟩ := by
+  intro hadm
+  set c0 := pkeEncryptFromNonce P ⟨0, 0⟩ 0 0
+  have hmass : (uniformBitVec256.map fun r => pkeEncryptFromNonce P ⟨0, 0⟩ 0 (genSecret r)) c0 = 1 := by
+    have hconst : (fun r => pkeEncryptFromNonce P ⟨0, 0⟩ 0 (genSecret r)) = fun _ => c0 :=
+      funext fun r => pkeEncryptFromNonce_zero_pk_const P 0 (genSecret r)
+    rw [hconst, PMF.map_apply]
+    simp [uniformBitVec256.tsum_coe]
+  have hle := hA4.hspread ⟨0, 0⟩ hadm 0 c0
+  rw [hmass] at hle
+  have hpow : (1 : ℝ≥0∞) < ((2 ^ γ : ℕ) : ℝ≥0∞) := by
+    exact_mod_cast Nat.one_lt_two_pow (by omega : γ ≠ 0)
+  exact not_le_of_gt (ENNReal.inv_lt_one.mpr hpow) hle
 
 /-- Random-matrix CBD helper distribution: samples ephemeral secret `s' ← secretDist` and a fresh
 uniform matrix `A ← U(R_q^{ℓ×ℓ})`, then encrypts `m` under `(A, vecB)`.
