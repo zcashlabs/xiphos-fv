@@ -986,24 +986,24 @@ theorem leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
       (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
     (contracts : Stage1LeafCTContracts T)
     (A : InteractiveXiphosLeakQAdv T M m qD W)
-    (hqOwPos : 0 < (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_FO +
-      (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_ss)
-    {εSpreadUnpub εSpread εDfr εFresh : ℝ}
+    {admissiblePk : T.Pk → Prop}
+    {εSpreadUnpub εSpread εBadKey εDfr εFresh : ℝ}
     (hspreadUnpub : SeedAvgUnpubSpreadBound cfg εSpreadUnpub)
-    (hspread : PublishedKeySpreadBound cfg εSpread)
+    (hspread : PublishedKeySpreadBound cfg admissiblePk εSpread)
+    (hbadKey : badPublishedKeyProb cfg admissiblePk ≤ εBadKey)
     (hdfr : PublishedKeyDfrBound cfg εDfr)
     (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
     let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
     |probHonestGame0Leak cfg contracts A false - probHonestGame0Leak cfg contracts A true| ≤
-      implicitHqPerBitBound cfg br A' false hqOwPos εSpreadUnpub εSpread εDfr εFresh +
-      implicitHqPerBitBound cfg br A' true hqOwPos εSpreadUnpub εSpread εDfr εFresh +
+      implicitHqPerBitBound cfg br A' false εSpreadUnpub εSpread εBadKey εDfr εFresh +
+      implicitHqPerBitBound cfg br A' true εSpreadUnpub εSpread εBadKey εDfr εFresh +
       (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
         (implAeadIndCpaAdv cfg br.encodePk br.encodeCt A')).toReal := by
   rw [probHonestGame0Leak_eq_strip_aux cfg contracts A false,
     probHonestGame0Leak_eq_strip_aux cfg contracts A true]
   exact honest_implicit_hq_ind_cca2_u12_prob_le cfg br
     (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A)
-    hqOwPos hspreadUnpub hspread hdfr hfresh
+    hspreadUnpub hspread hbadKey hdfr hfresh
 
 /-- **Witness-free interactive-QROM zero-leakage transfer (linear-in-`δ` `goodCoins` bound).**
 Transfers `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le` directly to any leakage-augmented
@@ -1021,24 +1021,24 @@ theorem leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
       (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
     (contracts : Stage1LeafCTContracts T)
     (A : InteractiveXiphosLeakQAdv T M m qD W)
-    (hqOwPos : 0 < (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_FO +
-      (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_ss)
-    {εSpreadUnpub εSpread εDfr εFresh : ℝ}
+    {admissiblePk : T.Pk → Prop}
+    {εSpreadUnpub εSpread εBadKey εDfr εFresh : ℝ}
     (hspreadUnpub : SeedAvgUnpubSpreadBound cfg εSpreadUnpub)
-    (hspread : PublishedKeySpreadBound cfg εSpread)
+    (hspread : PublishedKeySpreadBound cfg admissiblePk εSpread)
+    (hbadKey : badPublishedKeyProb cfg admissiblePk ≤ εBadKey)
     (hdfr : PublishedKeyDfrBound cfg εDfr)
     (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
     let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
     |probHonestGame0Leak cfg contracts A false - probHonestGame0Leak cfg contracts A true| ≤
-      implicitHqGoodCoinsPerBitBound cfg br A' false hqOwPos εSpreadUnpub εSpread εDfr εFresh +
-      implicitHqGoodCoinsPerBitBound cfg br A' true hqOwPos εSpreadUnpub εSpread εDfr εFresh +
+      implicitHqGoodCoinsPerBitBound cfg br A' false εSpreadUnpub εSpread εBadKey εDfr εFresh +
+      implicitHqGoodCoinsPerBitBound cfg br A' true εSpreadUnpub εSpread εBadKey εDfr εFresh +
       (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
         (implAeadIndCpaAdv cfg br.encodePk br.encodeCt A')).toReal := by
   rw [probHonestGame0Leak_eq_strip_aux cfg contracts A false,
     probHonestGame0Leak_eq_strip_aux cfg contracts A true]
   exact honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le cfg br
     (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A)
-    hqOwPos hspreadUnpub hspread hdfr hfresh
+    hspreadUnpub hspread hbadKey hdfr hfresh
 
 end QromTransfer
 

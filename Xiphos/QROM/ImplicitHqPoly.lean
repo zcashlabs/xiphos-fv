@@ -1320,7 +1320,7 @@ theorem implAeadIndCpaAdvPoly_game_eq (cfg : HonestQromConfig T M m)
       implSampleRunPoly_eq cfg A b hDivU hCtU hSsU hFbU hKdfU hQU _ _ _)
 
 /-- Concrete finite-field `bitVecPolyOraclePMF` instantiation for all 6 non-`H_pk`, non-`H_FO`
-tables of Game 3 (`probImplG3`), with zero `native_decide`. -/
+tables of Game 3 (`probImplG3`), taking explicit injective domain encodings into `GaloisField 2 d`. -/
 theorem probImplG3_bitVecPolyOracle_eq (cfg : HonestQromConfig T M m)
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Secret] [Nonempty Secret] [Fintype EncSecret] [Nonempty EncSecret]
@@ -1331,42 +1331,49 @@ theorem probImplG3_bitVecPolyOracle_eq (cfg : HonestQromConfig T M m)
       (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
     {dDiv dCt dSs dFb dKdf dQ : ℕ}
-    (hdDiv : dDiv ≠ 0) (hmDiv : m ≤ dDiv) (hcDiv : Fintype.card (xiphosQDom T .H_div) ≤ 2 ^ dDiv)
-    (hdCt : dCt ≠ 0) (hmCt : m ≤ dCt) (hcCt : Fintype.card T.Ct ≤ 2 ^ dCt)
-    (hdSs : dSs ≠ 0) (hmSs : m ≤ dSs) (hcSs : Fintype.card (xiphosQDom T .H_ss) ≤ 2 ^ dSs)
-    (hdFb : dFb ≠ 0) (hmFb : m ≤ dFb) (hcFb : Fintype.card (xiphosQDom T .H_fb) ≤ 2 ^ dFb)
-    (hdKdf : dKdf ≠ 0) (hmKdf : m ≤ dKdf) (hcKdf : Fintype.card (xiphosQDom T .H_KDF) ≤ 2 ^ dKdf)
-    (hdQ : dQ ≠ 0) (hmQ : m ≤ dQ) (hcQ : Fintype.card T.Ct ≤ 2 ^ dQ) :
+    [Fintype (GaloisField 2 dDiv)] [DecidableEq (GaloisField 2 dDiv)]
+    [Fintype (GaloisField 2 dCt)] [DecidableEq (GaloisField 2 dCt)]
+    [Fintype (GaloisField 2 dSs)] [DecidableEq (GaloisField 2 dSs)]
+    [Fintype (GaloisField 2 dFb)] [DecidableEq (GaloisField 2 dFb)]
+    [Fintype (GaloisField 2 dKdf)] [DecidableEq (GaloisField 2 dKdf)]
+    [Fintype (GaloisField 2 dQ)] [DecidableEq (GaloisField 2 dQ)]
+    (hmDiv : m ≤ dDiv) {encDiv : xiphosQDom T .H_div → GaloisField 2 dDiv}
+    (hencDiv : Function.Injective encDiv)
+    (hmCt : m ≤ dCt) {encCt : T.Ct → GaloisField 2 dCt}
+    (hencCt : Function.Injective encCt)
+    (hmSs : m ≤ dSs) {encSs : xiphosQDom T .H_ss → GaloisField 2 dSs}
+    (hencSs : Function.Injective encSs)
+    (hmFb : m ≤ dFb) {encFb : xiphosQDom T .H_fb → GaloisField 2 dFb}
+    (hencFb : Function.Injective encFb)
+    (hmKdf : m ≤ dKdf) {encKdf : xiphosQDom T .H_KDF → GaloisField 2 dKdf}
+    (hencKdf : Function.Injective encKdf)
+    (hmQ : m ≤ dQ) {encQ : T.Ct → GaloisField 2 dQ}
+    (hencQ : Function.Injective encQ) :
     letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Nonempty T.AeadKey := T.nonemptyAeadKey
-    ∃ (μDiv : PMF (LiveDivTbl T m)) (μCt : PMF (T.Ct → BitVec m))
-      (μSs : PMF (LiveSsTbl T m)) (μFb : PMF (LiveFbTbl T m))
-      (μKdf : PMF (LiveKdfTbl T m)) (μQ : PMF (T.Ct → BitVec m)),
-      KWiseUniform (2 * A.qRO .H_div) μDiv ∧
-      KWiseUniform (2 * (A.qRO .H_ct + M * A.qRO .H_ss)) μCt ∧
-      KWiseUniform (2 * A.qRO .H_ss) μSs ∧
-      KWiseUniform (2 * A.qRO .H_fb) μFb ∧
-      KWiseUniform (2 * (A.qRO .H_KDF + qD)) μKdf ∧
-      KWiseUniform (2 * (A.qRO .H_ss + qD)) μQ ∧
-      probImplG3 cfg A b =
-        (((mlwrRealDist (br.pke.keyCfg.ofSeeded br.genMat) M).bind fun inst =>
-          (uniform T.Msg).bind fun mStar =>
-          (uniform T.FoRand).bind fun rStar =>
-          (uniform T.AeadKey).bind fun kStar =>
-            implSampleRunPoly cfg A b μDiv μCt μSs μFb μKdf μQ
-              (fun j => br.encodePk (inst.1 j) (inst.2 j))
-              (br.encodeCt (br.pke.encrypt (br.genMat (inst.1 cfg.challengeIdx)) (inst.2 cfg.challengeIdx)
-                (br.genSecret rStar) mStar))
-              (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))) true).toReal := by
-  classical
+    probImplG3 cfg A b =
+      (((mlwrRealDist (br.pke.keyCfg.ofSeeded br.genMat) M).bind fun inst =>
+        (uniform T.Msg).bind fun mStar =>
+        (uniform T.FoRand).bind fun rStar =>
+        (uniform T.AeadKey).bind fun kStar =>
+          implSampleRunPoly cfg A b
+            (bitVecPolyOraclePMF hmDiv encDiv (2 * A.qRO .H_div))
+            (bitVecPolyOraclePMF hmCt encCt (2 * (A.qRO .H_ct + M * A.qRO .H_ss)))
+            (bitVecPolyOraclePMF hmSs encSs (2 * A.qRO .H_ss))
+            (bitVecPolyOraclePMF hmFb encFb (2 * A.qRO .H_fb))
+            (bitVecPolyOraclePMF hmKdf encKdf (2 * (A.qRO .H_KDF + qD)))
+            (bitVecPolyOraclePMF hmQ encQ (2 * (A.qRO .H_ss + qD)))
+            (fun j => br.encodePk (inst.1 j) (inst.2 j))
+            (br.encodeCt (br.pke.encrypt (br.genMat (inst.1 cfg.challengeIdx)) (inst.2 cfg.challengeIdx)
+              (br.genSecret rStar) mStar))
+            (cfg.alg.aeadEncrypt kStar (cfg.challengePt b))) true).toReal := by
   let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
-  obtain ⟨μDiv, hDivU⟩ := exists_bitVec_kWiseUniform_of_card_le hdDiv hmDiv hcDiv (2 * A.qRO .H_div)
-  obtain ⟨μCt, hCtU⟩ := exists_bitVec_kWiseUniform_of_card_le hdCt hmCt hcCt (2 * (A.qRO .H_ct + M * A.qRO .H_ss))
-  obtain ⟨μSs, hSsU⟩ := exists_bitVec_kWiseUniform_of_card_le hdSs hmSs hcSs (2 * A.qRO .H_ss)
-  obtain ⟨μFb, hFbU⟩ := exists_bitVec_kWiseUniform_of_card_le hdFb hmFb hcFb (2 * A.qRO .H_fb)
-  obtain ⟨μKdf, hKdfU⟩ := exists_bitVec_kWiseUniform_of_card_le hdKdf hmKdf hcKdf (2 * (A.qRO .H_KDF + qD))
-  obtain ⟨μQ, hQU⟩ := exists_bitVec_kWiseUniform_of_card_le hdQ hmQ hcQ (2 * (A.qRO .H_ss + qD))
-  exact ⟨μDiv, μCt, μSs, μFb, μKdf, μQ, hDivU, hCtU, hSsU, hFbU, hKdfU, hQU,
-    probImplG3_eq_poly_expect cfg br A b hDivU hCtU hSsU hFbU hKdfU hQU⟩
+  exact probImplG3_eq_poly_expect cfg br A b
+    (bitVecPolyOraclePMF_kWiseUniform hmDiv hencDiv _)
+    (bitVecPolyOraclePMF_kWiseUniform hmCt hencCt _)
+    (bitVecPolyOraclePMF_kWiseUniform hmSs hencSs _)
+    (bitVecPolyOraclePMF_kWiseUniform hmFb hencFb _)
+    (bitVecPolyOraclePMF_kWiseUniform hmKdf hencKdf _)
+    (bitVecPolyOraclePMF_kWiseUniform hmQ hencQ _)
 
 end G3Degrees
 

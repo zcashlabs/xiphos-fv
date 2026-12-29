@@ -65,11 +65,11 @@ Organized into three explicit audit tiers (Findings M-06, CF-11):
   `Stage1LeafCTContracts` / `stage1GameLeak` coupling equations, deterministic DFR algebraic
   link, Rust differential vectors, and Berik F-02/F-04/U-12 regression scenarios.
 - **Tier 1 — Headline Security Theorems**:
-  every top-level classical-ROM, live Hilbert-space QROM, unlinkability, HHM22 no-cliff,
-  constant-time leakage-transfer, and concrete Kopis DFR capstone (plus `Xiphos.TrustedDefs.*`
-  single-file audit aliases).
-- **Tier 2 — Supporting Lemmas**:
+  every top-level classical-ROM IND-CCA2 + U-12, wire-PK `(ρ, b)` unlinkability, and concrete
+  Kopis DFR capstone (plus the Wave 10 `Xiphos.TrustedDefs.*` single-file audit aliases).
+- **Tier 2 — Supporting Lemmas & Conditional QROM Redesign**:
   oracle foundations, intermediate game hops, Hilbert/O2H/compressed-oracle machinery,
+  conditional live QROM / Wave 11 implicit-`H_q(ct)` capstones and leakage-transfer theorems,
   legacy counterexample witnesses, and computable reduction kernels.
 -/
 
@@ -254,6 +254,19 @@ assert_axioms Xiphos.Meta.InhabitanceTests.romWeak_leakage_augmented_rom_inst
 assert_axioms Xiphos.Meta.InhabitanceTests.canonicalWeakFfp_recorded_hybrid_q1_inst
 
 -- ============================================================================
+-- Wave 11 Implicit-H_q(ct) Assumption Predicates & Core Simulator Definitions (Tier 0 audit surface)
+assert_computable Xiphos.QROM.firstGoodPublishedIdx +choice
+assert_computable Xiphos.QROM.hSsOfQ +choice
+assert_axioms Xiphos.QROM.SeedAvgUnpubSpreadBound
+assert_axioms Xiphos.QROM.PublishedKeySpreadBound
+assert_axioms Xiphos.QROM.badPublishedKeyProb
+assert_axioms Xiphos.QROM.PublishedKeyDfrBound
+assert_axioms Xiphos.QROM.publishedKeyDfrAvg_eq
+assert_axioms Xiphos.QROM.implicitHqRecordedOracle
+assert_axioms Xiphos.QROM.KWiseUniform
+assert_axioms Xiphos.Kopis.collWeight
+assert_axioms Xiphos.Kopis.pairCollWeight
+
 -- Tier 1 — Headline Security Theorems
 -- ============================================================================
 
@@ -797,6 +810,12 @@ assert_axioms Xiphos.QROM.absDiff_sum_ite_mask_le
 assert_axioms Xiphos.QROM.absDiff_tsum_ite_mask_le
 assert_axioms Xiphos.QROM.pmf_absDiff_ite_triangle_le
 assert_axioms Xiphos.QROM.pmf_absDiff_ite_mask_le
+assert_axioms Xiphos.QROM.ennAbsDiff_self
+assert_axioms Xiphos.QROM.ennAbsDiff_symm
+assert_axioms Xiphos.QROM.ennAbsDiff_zero_left
+assert_axioms Xiphos.QROM.ennAbsDiff_le_one
+assert_axioms Xiphos.QROM.ennAbsDiff_eq_ofReal_abs
+assert_axioms Xiphos.QROM.abs_pmf_tsum_sub_mask_of_good_le
 assert_axioms Xiphos.QROM.pmf_bind_absDiff_ite_triangle_le
 assert_axioms Xiphos.QROM.abs_pmf_tsum_sub_ite_triangle_le
 assert_axioms Xiphos.QROM.abs_pmf_tsum_sub_ite_mask_le
@@ -806,6 +825,10 @@ assert_axioms Xiphos.QROM.abs_pmf_resample_coord_le
 assert_axioms Xiphos.QROM.resampling_fin2_tight_example
 -- Zhandry 2q-Wise Polynomial Oracle Simulation & P2 Good-Coins Reserve (Xiphos/QROM/PolyOracle.lean)
 assert_axioms Xiphos.QROM.kWiseUniform_iff_inj
+assert_axioms Xiphos.QROM.kWiseUniform_expect_real_eq
+assert_axioms Xiphos.QROM.kWiseUniform_expect_tsum_eq
+assert_axioms Xiphos.QROM.IsIndPoly.add
+assert_axioms Xiphos.QROM.permFamilyOracle_apply
 assert_axioms Xiphos.QROM.uniform_kWiseUniform
 assert_axioms Xiphos.QROM.precomp_injective_kWiseUniform
 assert_axioms Xiphos.QROM.truncate_kWiseUniform
@@ -916,6 +939,7 @@ assert_axioms Xiphos.QROM.hSsOfQ_uniform_eq
 assert_axioms Xiphos.QROM.avg_hSsOfQ_eq
 assert_axioms Xiphos.QROM.findPublishedDivIdx_eq_some_iff
 assert_axioms Xiphos.QROM.findPublishedDivIdx_eq_none_iff
+assert_axioms Xiphos.QROM.implicitHqRecordedOracle_challenge
 assert_axioms Xiphos.QROM.implicitHqRecordedOracle_eq_validHq_of_good
 assert_axioms Xiphos.QROM.norm_sq_subsetProj_stdDecompLocal_none
 assert_axioms Xiphos.QROM.norm_sq_subsetProjAtDB_decompAllOnDB_le
@@ -945,10 +969,11 @@ assert_axioms Xiphos.QROM.impl_hop3_genSecret_prob_le
 assert_axioms Xiphos.QROM.impl_hop34_mlwr_prob_le
 assert_axioms Xiphos.QROM.impl_game4_aead_indCpa_prob_eq
 assert_axioms Xiphos.QROM.honest_implicit_hq_ind_cca2_u12_prob_le
-assert_axioms Xiphos.QROM.honest_implicit_hq_nondegenerate_qD1_inst
+assert_axioms Xiphos.QROM.honest_implicit_hq_qD1_hyps_sat
 assert_axioms Xiphos.QROM.honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le
-assert_axioms Xiphos.QROM.honest_implicit_hq_goodCoins_nondegenerate_qD1_inst
+assert_axioms Xiphos.QROM.honest_implicit_hq_goodCoins_qD1_hyps_sat
 -- Zhandry 2q-Wise Polynomial Simulation & CollWeight Bridges for ImplicitHq (Xiphos/QROM/ImplicitHqPoly.lean; Tier 2)
+assert_axioms Xiphos.QROM.HasIndPolyStep.mono
 assert_axioms Xiphos.QROM.isIndPoly_g3_hDiv
 assert_axioms Xiphos.QROM.isIndPoly_g3_hFb
 assert_axioms Xiphos.QROM.isIndPoly_g3_hSs
@@ -1009,3 +1034,9 @@ assert_axioms Xiphos.Leakage.stripLeakAdv_queryBound
 assert_axioms Xiphos.Leakage.interactiveProbLeak_eq_strip
 assert_axioms Xiphos.Leakage.leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
 assert_axioms Xiphos.Leakage.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
+-- Single-file Audit Entrypoint Aliases for Wave 11 (Xiphos/TrustedDefs.lean; Tier 2)
+assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_ind_cca2_u12_prob_le
+assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le
+assert_axioms Xiphos.TrustedDefs.probImplG3_bitVecPolyOracle_eq
+assert_axioms Xiphos.TrustedDefs.leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
+assert_axioms Xiphos.TrustedDefs.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le

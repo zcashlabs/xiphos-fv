@@ -578,17 +578,17 @@ theorem bitVecPolyOraclePMF_kWiseUniform {X : Type*} [Fintype X] [DecidableEq X]
     (precomp_injective_kWiseUniform (polyOraclePMF_kWiseUniform k) henc)
     (galoisFieldToBitVec_isRegularMap hmd)
 
-/-- Cardinality-only corollary constructing a `k`-wise uniform `PMF (X → BitVec m)` whenever
-`d ≠ 0`, `m ≤ d`, and `Fintype.card X ≤ 2 ^ d`. -/
+/-- Cardinality-only corollary constructing an embedding `enc : X ↪ GaloisField 2 d` for which
+`bitVecPolyOraclePMF hmd enc k` is `k`-wise uniform whenever `d ≠ 0`, `m ≤ d`, and
+`Fintype.card X ≤ 2 ^ d`. -/
 theorem exists_bitVec_kWiseUniform_of_card_le {X : Type*} [Fintype X] [DecidableEq X]
-    {d m : ℕ} (hd : d ≠ 0) (hmd : m ≤ d) (hcard : Fintype.card X ≤ 2 ^ d) (k : ℕ) :
-    ∃ μ : PMF (X → BitVec m), KWiseUniform k μ := by
-  classical
-  let _ : Fintype (GaloisField 2 d) := Fintype.ofFinite (GaloisField 2 d)
+    {d m : ℕ} [Fintype (GaloisField 2 d)] [DecidableEq (GaloisField 2 d)]
+    (hd : d ≠ 0) (hmd : m ≤ d) (hcard : Fintype.card X ≤ 2 ^ d) (k : ℕ) :
+    ∃ enc : X ↪ GaloisField 2 d, KWiseUniform k (bitVecPolyOraclePMF hmd enc k) := by
   have hle : Fintype.card X ≤ Fintype.card (GaloisField 2 d) := by
     rwa [galoisField_two_card hd]
   obtain ⟨enc⟩ := Function.Embedding.nonempty_of_card_le hle
-  exact ⟨bitVecPolyOraclePMF hmd enc k, bitVecPolyOraclePMF_kWiseUniform hmd enc.injective k⟩
+  exact ⟨enc, bitVecPolyOraclePMF_kWiseUniform hmd enc.injective k⟩
 
 /-! ## Indicator-polynomial calculus and Zhandry Theorem 6.1 -/
 

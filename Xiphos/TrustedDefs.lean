@@ -18,6 +18,11 @@ public import Xiphos.QROM.CandidateExtraction
 public import Xiphos.QROM.HonestExperiment
 public import Xiphos.QROM.LiveCapstone
 public import Xiphos.QROM.Capstones
+public import Xiphos.QROM.Resampling
+public import Xiphos.QROM.PolyOracle
+public import Xiphos.QROM.ImplicitHq
+public import Xiphos.QROM.ImplicitHqPoly
+public import Xiphos.Kopis.CollWeight
 public import Xiphos.Leakage.SideChannelBridge
 
 @[expose] public section
@@ -530,5 +535,50 @@ abbrev isCT_pure_accepts_secret_branch :=
 /-- Witness showing empty `Stage1LeafCTContracts` trivially produces zero leakage events. -/
 abbrev vacuous_empty_contracts_leak_nil :=
   @Xiphos.Leakage.vacuous_empty_contracts_leak_nil
+
+/-! ## 8. Wave 11 Implicit-`H_q(ct)` QROM Redesign (Tier 2, Conditional) -/
+
+/-- Seed-and-randomness-averaged encryption spreadness over `s ∈ cfg.secretDist.support`. -/
+abbrev SeedAvgUnpubSpreadBound := @Xiphos.QROM.SeedAvgUnpubSpreadBound
+
+/-- Admissible-key encryption spreadness over `s ∈ cfg.secretDist.support` and `admissiblePk`. -/
+abbrev PublishedKeySpreadBound := @Xiphos.QROM.PublishedKeySpreadBound
+
+/-- Bad-key probability `Pr[∃ j, ¬ admissiblePk pk_j]` under `honestSampleDist cfg`. -/
+noncomputable abbrev badPublishedKeyProb := @Xiphos.QROM.badPublishedKeyProb
+
+/-- Key-averaged worst-key PKE decryption failure rate bound under `honestSampleDist cfg`. -/
+abbrev PublishedKeyDfrBound := @Xiphos.QROM.PublishedKeyDfrBound
+
+/-- Secret-free implicit-`H_q(ct)` U-12 decryption simulator reading recorded `D_FO` entries. -/
+noncomputable abbrev implicitHqRecordedOracle := @Xiphos.QROM.implicitHqRecordedOracle
+
+/-- `k`-wise uniformity over finite subsets (`Finset`-indexed, non-vacuous when `|X| < k`). -/
+abbrev KWiseUniform := @Xiphos.QROM.KWiseUniform
+
+/-- Key-and-message-averaged coin-collision weight. -/
+noncomputable abbrev collWeight := @Xiphos.Kopis.collWeight
+
+/-- Key-and-message-averaged pairwise coin-collision weight. -/
+noncomputable abbrev pairCollWeight := @Xiphos.Kopis.pairCollWeight
+
+/-- Conditional implicit-`H_q(ct)` multi-key IND-CCA2 + U-12 theorem (`√(2 · εDfr)` variant). -/
+abbrev honest_implicit_hq_ind_cca2_u12_prob_le :=
+  @Xiphos.QROM.honest_implicit_hq_ind_cca2_u12_prob_le
+
+/-- Conditional implicit-`H_q(ct)` multi-key IND-CCA2 + U-12 theorem (linear-in-`δ` `goodCoins`). -/
+abbrev honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le :=
+  @Xiphos.QROM.honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le
+
+/-- Explicit `bitVecPolyOraclePMF` Game 3 replacement for the 6 non-`H_pk`, non-`H_FO` tables. -/
+abbrev probImplG3_bitVecPolyOracle_eq := @Xiphos.QROM.probImplG3_bitVecPolyOracle_eq
+
+/-- Conditional interactive-QROM zero-leakage transfer over `honest_implicit_hq_ind_cca2_u12_prob_le`. -/
+abbrev leakage_augmented_implicit_hq_ind_cca2_u12_prob_le :=
+  @Xiphos.Leakage.leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
+
+/-- Conditional interactive-QROM zero-leakage transfer (linear-in-`δ` `goodCoins` variant). -/
+abbrev leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le :=
+  @Xiphos.Leakage.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
 
 end Xiphos.TrustedDefs
