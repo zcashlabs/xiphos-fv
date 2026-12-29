@@ -8644,7 +8644,7 @@ private theorem norm_dbHasBadProj_implCompHssStep_le (cfg : HonestQromConfig T M
   linarith
 
 /-- Non-challenge decryption metadata `(pt, j)` (independent of `H_FO` and `secretVec`). -/
-private def nonCtStarInfo (cfg : HonestQromConfig T M m) (qStar : DecapQuery T)
+def nonCtStarInfo (cfg : HonestQromConfig T M m) (qStar : DecapQuery T)
     (hQ : T.Ct → BitVec m) (hKdf : LiveKdfTbl T m) (q : DecapQuery T) :
     Option (T.Plaintext × Fin M) :=
   letI : DecidableEq T.Ct := T.decEqCt
@@ -8661,7 +8661,7 @@ private def nonCtStarInfo (cfg : HonestQromConfig T M m) (qStar : DecapQuery T)
 
 /-- Target `H_FO` coordinate for the `r`-th decap query in the real/diag modes (returns `none`
 when `q.ctX = ctStar`, AEAD/div fails, or `foKey = xStar`). -/
-private def decapCoordOpt (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
+def decapCoordOpt (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (qStar : DecapQuery T) (hQ : T.Ct → BitVec m) (hPk : T.Pk → BitVec m)
     (hKdf : LiveKdfTbl T m) (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M)
     (r : Fin qD) (a : ImplPref T m qD W) : Option (T.Msg × T.PkHash) :=
@@ -8691,7 +8691,7 @@ private def decapGoodSet (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
       cfg.alg.pkeEncrypt (cfg.codec.toFoRandEquiv rB) (smp.pubKeys cfg j).2 msg = q.ctX
 
 /-- Response function in the real (decompressed-`H_FO`) mode. -/
-private def decapRespReal (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
+def decapRespReal (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (qStar : DecapQuery T) (ctStarDecap : DecapQuery T → U12Outcome T.Note)
     (hQ : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hKdf : LiveKdfTbl T m)
     (q : DecapQuery T) (D : DB (T.Msg × T.PkHash) m) : U12Outcome T.Note :=
@@ -8716,7 +8716,7 @@ private def decapRespReal (cfg : HonestQromConfig T M m) (smp : HonestSample T m
       else .botStage1
 
 /-- Response function in the diag mode (reads `D foKey` directly, rejecting `none`). -/
-private def decapRespDiag (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
+def decapRespDiag (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (qStar : DecapQuery T) (ctStarDecap : DecapQuery T → U12Outcome T.Note)
     (hQ : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hKdf : LiveKdfTbl T m)
     (q : DecapQuery T) (D : DB (T.Msg × T.PkHash) m) : U12Outcome T.Note :=
@@ -8767,7 +8767,7 @@ theorem implRecUnitary_isUnitary (A : InteractiveXiphosQAdv T M m qD W) (pv : Pu
     simp [Function.update_self, Function.update_idem, swapVal_involutive]
 
 /-- Real compressed-`H_FO` decap operator (decompresses `decapCoordOpt`, records, recompresses). -/
-private noncomputable def implDecapRealOp (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
+noncomputable def implDecapRealOp (cfg : HonestQromConfig T M m) (smp : HonestSample T m)
     (qStar : DecapQuery T) (ctStarDecap : DecapQuery T → U12Outcome T.Note)
     (hQ : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hKdf : LiveKdfTbl T m)
     (A : InteractiveXiphosQAdv T M m qD W) (pv : PublicView T M) (r : Fin qD) :
@@ -9894,7 +9894,7 @@ noncomputable def implCompOutProj (A : InteractiveXiphosQAdv T M m qD W) (pv : P
   liftAdvOp (m := m) (liftRight2 (mixedPurifiedOutProj (A.toInteractiveQAlg pv)))
 
 /-- Final state of compressed Game 1f_real. -/
-private noncomputable def implCompRealState (cfg : HonestQromConfig T M m)
+noncomputable def implCompRealState (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) (smp : HonestSample T m)
     (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m) :
     ISt (T := T) (m := m) (qD := qD) (W := W) :=
@@ -9910,7 +9910,7 @@ private noncomputable def implCompRealState (cfg : HonestQromConfig T M m)
     (mixedInitState (A.toInteractiveQAlg pv) .H_FO xStar) qD (le_refl qD)
 
 /-- Final state of compressed Game 1f_diag (replaces `implDecapRealOp` with `decapRespDiag`). -/
-private noncomputable def implCompDiagState (cfg : HonestQromConfig T M m)
+noncomputable def implCompDiagState (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) (smp : HonestSample T m)
     (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m) :
     ISt (T := T) (m := m) (qD := qD) (W := W) :=
@@ -9927,7 +9927,7 @@ private noncomputable def implCompDiagState (cfg : HonestQromConfig T M m)
 
 /-- Final state of compressed Game 1g_recorded (secret-free `ssFnRecOpt` and
 `implicitHqRecordedOracle`). -/
-private noncomputable def implCompRecState (cfg : HonestQromConfig T M m)
+noncomputable def implCompRecState (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) (smp : HonestSample T m)
     (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m) (hQ : T.Ct → BitVec m) :
     ISt (T := T) (m := m) (qD := qD) (W := W) :=
@@ -9945,7 +9945,7 @@ private noncomputable def implCompRecState (cfg : HonestQromConfig T M m)
     (mixedInitState (A.toInteractiveQAlg pv) .H_FO xStar) qD (le_refl qD)
 
 /-- Acceptance probability of compressed Game 1f_real. -/
-private noncomputable def probImplCompReal (cfg : HonestQromConfig T M m)
+noncomputable def probImplCompReal (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) : ℝ :=
   honestSampleAvg cfg fun smp =>
     (∑ hCt : T.Ct → BitVec m, ∑ hPk : T.Pk → BitVec m,
@@ -9958,7 +9958,7 @@ private noncomputable def probImplCompReal (cfg : HonestQromConfig T M m)
     ((Fintype.card (T.Ct → BitVec m) : ℝ) * (Fintype.card (T.Pk → BitVec m) : ℝ))
 
 /-- Acceptance probability of compressed Game 1f_diag. -/
-private noncomputable def probImplCompDiag (cfg : HonestQromConfig T M m)
+noncomputable def probImplCompDiag (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) : ℝ :=
   honestSampleAvg cfg fun smp =>
     (∑ hCt : T.Ct → BitVec m, ∑ hPk : T.Pk → BitVec m,
@@ -9971,7 +9971,7 @@ private noncomputable def probImplCompDiag (cfg : HonestQromConfig T M m)
     ((Fintype.card (T.Ct → BitVec m) : ℝ) * (Fintype.card (T.Pk → BitVec m) : ℝ))
 
 /-- Acceptance probability of compressed Game 1g_recorded (secret-free `.H_ss` and `O_dec`). -/
-private noncomputable def probImplCompRecorded (cfg : HonestQromConfig T M m)
+noncomputable def probImplCompRecorded (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) : ℝ :=
   honestSampleAvg cfg fun smp =>
     (∑ hCt : T.Ct → BitVec m, ∑ hPk : T.Pk → BitVec m,
@@ -10483,7 +10483,7 @@ omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash] [Fintype T.SharedSec
   [DecidableEq T.Div] [DecidableEq T.Epk] in
 /-- **Exact equivalence `G1e' = G1f_real` (zero error):** compressing `H_FO` leaves the game
 probability completely unchanged. -/
-private theorem probImplG1eNoXStar_eq_compReal (cfg : HonestQromConfig T M m)
+theorem probImplG1eNoXStar_eq_compReal (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) :
     probImplG1eNoXStar cfg A b = probImplCompReal cfg A b := by
   have hcard_fo : ∀ (inst : Fintype (T.Msg × T.PkHash → BitVec m)),
@@ -10743,7 +10743,7 @@ omit [Fintype T.Seed] [Fintype T.CtHash] [Fintype T.SharedSecret]
   [DecidableEq T.Div] [DecidableEq T.Epk] [DecidableEq T.CtHash] in
 /-- **Hop G1f_real → G1f_diag:** replacing decompressed decap with diagonal `D_FO` check costs at
 most `εBadKey + 2 * qD * √(2 * εSpread)` under admissible-key spreadness. -/
-private theorem impl_compReal_to_compDiag_prob_le (cfg : HonestQromConfig T M m)
+theorem impl_compReal_to_compDiag_prob_le (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
     {admissiblePk : T.Pk → Prop} {εSpread εBadKey : ℝ}
     (hspread : PublishedKeySpreadBound cfg admissiblePk εSpread)
@@ -12820,7 +12820,7 @@ noncomputable def implG2bStateBeforeRaw (cfg : HonestQromConfig T M m)
     (mixedInitState (A.toInteractiveQAlg pv) .H_FO a0) pos
 
 /-- Acceptance probability of secret-free, `mStar`-free Game 2b. -/
-private noncomputable def probImplG2b (cfg : HonestQromConfig T M m)
+noncomputable def probImplG2b (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) : ℝ :=
   honestSampleAvg cfg fun smp =>
     (∑ hCt : T.Ct → BitVec m, ∑ hPk : T.Pk → BitVec m,
@@ -13104,7 +13104,7 @@ private theorem uniform_map_restrict_equiv_ihq {ι α β : Type*} [Fintype ι] [
 two-oracle O2H and `jensen_sqrt_pmf_le`, reducing to `implOwCpaAdversary` when
 `0 < A.qRO .H_FO + A.qRO .H_ss` and giving exact `0` otherwise, with no `D xStar = none` invariant
 or `msgEnum`. -/
-private theorem impl_compRecorded_to_game2b_ow_le {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
+theorem impl_compRecorded_to_game2b_ow_le {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Sample]
     (cfg : HonestQromConfig T M m)
     (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
@@ -13945,7 +13945,7 @@ noncomputable def implG3StateRaw (cfg : HonestQromConfig T M m)
     (mixedInitState (A.toInteractiveQAlg pv) .H_FO a0) qD (le_refl qD)
 
 /-- Acceptance probability of `ssStar`-free Game 2d_clean. -/
-private noncomputable def probImplG2dClean (cfg : HonestQromConfig T M m)
+noncomputable def probImplG2dClean (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) : ℝ :=
   honestSampleAvg cfg fun smp =>
     (∑ hCt : T.Ct → BitVec m, ∑ hPk : T.Pk → BitVec m,
@@ -14248,7 +14248,7 @@ omit [Fintype T.Seed] [Fintype T.FoRand] [Fintype T.CtHash]
 /-- **Hop G2b → G2d_clean:** guards different-`epk` challenge forgeries and decouples `ss*` from
 `A`'s `.H_KDF` queries with zero `matchCap`, costing at most
 `2 * qD / 2^m + qD * εFresh + 10 * q_KDF / √(2^m)`. -/
-private theorem impl_game2b_to_game2d_prob_le (cfg : HonestQromConfig T M m)
+theorem impl_game2b_to_game2d_prob_le (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) {εFresh : ℝ}
     (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
     |probImplG2b cfg A b - probImplG2dClean cfg A b| ≤
@@ -15244,7 +15244,7 @@ private theorem impl_game2d_to_game3_dist_eq {β : Type} (cfg : HonestQromConfig
 omit [Fintype T.FoRand] in
 /-- **Hop G2d_clean → G3:** guards same-`epk` challenge forgeries, dropping `kStar` completely
 and reducing directly to `aeadIntCtxtAdvantage` of `implIntCtxtAdversary`. -/
-private theorem impl_game2d_to_game3_intCtxt_le (cfg : HonestQromConfig T M m)
+theorem impl_game2d_to_game3_intCtxt_le (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool) :
     |probImplG2dClean cfg A b - probImplG3 cfg A b| ≤
       (aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b) (implIntCtxtAdversary cfg A)).toReal := by
