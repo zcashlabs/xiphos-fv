@@ -10,6 +10,8 @@ public import Xiphos.Kopis.Spread
 public import Xiphos.Kopis.CollWeight
 public import Xiphos.Kopis.Bridge
 public import Xiphos.Kopis.DFR
+public import Xiphos.Kopis.DFRBridge
+public import Xiphos.Kopis.SpreadBridge
 public import Xiphos.Spec
 public import Xiphos.Batch
 public import Xiphos.U12
@@ -44,7 +46,11 @@ public import Xiphos.QROM.FailureReduction
 public import Xiphos.QROM.UnpublishedAndIntegrity
 public import Xiphos.QROM.LiveCapstone
 public import Xiphos.QROM.ImplicitHq
+public import Xiphos.QROM.ImplicitHqTight
 public import Xiphos.QROM.ImplicitHqPoly
+public import Xiphos.QROM.SparseDFO
+public import Xiphos.QROM.ImplicitHqActiveTest
+public import Xiphos.QROM.ResidualReductions
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge

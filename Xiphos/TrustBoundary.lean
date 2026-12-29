@@ -10,6 +10,8 @@ public import Xiphos.Kopis.Spread
 public import Xiphos.Kopis.CollWeight
 public import Xiphos.Kopis.Bridge
 public import Xiphos.Kopis.DFR
+public import Xiphos.Kopis.DFRBridge
+public import Xiphos.Kopis.SpreadBridge
 public import Xiphos.Spec
 public import Xiphos.Batch
 public import Xiphos.U12
@@ -44,7 +46,11 @@ public import Xiphos.QROM.FailureReduction
 public import Xiphos.QROM.UnpublishedAndIntegrity
 public import Xiphos.QROM.LiveCapstone
 public import Xiphos.QROM.ImplicitHq
+public import Xiphos.QROM.ImplicitHqTight
 public import Xiphos.QROM.ImplicitHqPoly
+public import Xiphos.QROM.SparseDFO
+public import Xiphos.QROM.ImplicitHqActiveTest
+public import Xiphos.QROM.ResidualReductions
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge
@@ -1040,3 +1046,285 @@ assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_ind_cca2_u12_prob_
 assert_axioms Xiphos.TrustedDefs.probImplG3_bitVecPolyOracle_eq
 assert_axioms Xiphos.TrustedDefs.leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
+
+-- ============================================================================
+-- Wave 12 Gap-Closing Bridges, Tightened Bounds & All-7-Oracle *Poly (Tier 2)
+-- ============================================================================
+
+-- Newly public ImplicitHq.lean helpers (private removed in Wave 12; zero logic changes)
+assert_axioms Xiphos.QROM.nonCtStarInfo
+assert_axioms Xiphos.QROM.decapCoordOpt
+assert_axioms Xiphos.QROM.decapRespReal
+assert_axioms Xiphos.QROM.decapRespDiag
+assert_axioms Xiphos.QROM.implDecapRealOp
+assert_axioms Xiphos.QROM.implCompRealState
+assert_axioms Xiphos.QROM.implCompDiagState
+assert_axioms Xiphos.QROM.implCompRecState
+assert_axioms Xiphos.QROM.probImplCompReal
+assert_axioms Xiphos.QROM.probImplCompDiag
+assert_axioms Xiphos.QROM.probImplCompRecorded
+assert_axioms Xiphos.QROM.probImplG2b
+assert_axioms Xiphos.QROM.probImplG2dClean
+assert_axioms Xiphos.QROM.probImplG1eNoXStar_eq_compReal
+assert_axioms Xiphos.QROM.impl_compReal_to_compDiag_prob_le
+assert_axioms Xiphos.QROM.impl_compRecorded_to_game2b_ow_le
+assert_axioms Xiphos.QROM.impl_game2b_to_game2d_prob_le
+assert_axioms Xiphos.QROM.impl_game2d_to_game3_intCtxt_le
+
+-- P0 DFR Bridge (Xiphos/Kopis/DFRBridge.lean; Fourier/Bahadur-Rao + msg independence + max-key sharpness)
+assert_axioms Xiphos.Kopis.bahadur_rao_zpow_sum_add_asymm_prob_le
+assert_axioms Xiphos.Kopis.kopis_single_coeff_bahadur_rao_prob_le
+assert_axioms Xiphos.Kopis.kopis768_single_coeff_dfr_tight_bound
+assert_axioms Xiphos.Kopis.kopis1024_single_coeff_dfr_tight_bound
+assert_axioms Xiphos.Kopis.kopis768_cbd_dfr_tight_bound
+assert_axioms Xiphos.Kopis.kopis1024_cbd_dfr_tight_bound
+assert_axioms Xiphos.Kopis.kopis768_pke_decrypt_fail_prob_le_of_independence_tight
+assert_axioms Xiphos.Kopis.kopis1024_pke_decrypt_fail_prob_le_of_independence_tight
+assert_axioms Xiphos.Kopis.pkeDecrypt_pkeEncrypt_eq_iff_zero_msg
+assert_axioms Xiphos.Kopis.kopis_pkeKeyDfr_eq_zero_msg
+assert_axioms Xiphos.Kopis.unifiedRom_hDFR_of_key_marginal
+assert_axioms Xiphos.Kopis.publishedKeyDfrBound_of_key_marginal
+assert_axioms Xiphos.Kopis.kopis768_pke_multi_key_all_msg_union_bound_tight
+assert_axioms Xiphos.Kopis.kopis1024_pke_multi_key_all_msg_union_bound_tight
+assert_axioms Xiphos.Kopis.max_key_expect_sharp_counterexample
+assert_axioms Xiphos.Kopis.kopis768_publishedKeyDfrBound_of_independence
+assert_axioms Xiphos.Kopis.kopis1024_publishedKeyDfrBound_of_independence
+assert_axioms Xiphos.Kopis.kopis768_dfr_bridge_rom_arith
+assert_axioms Xiphos.Kopis.kopis1024_dfr_bridge_rom_arith
+assert_axioms Xiphos.Kopis.kopis768_dfr_bridge_qrom_goodCoins_arith
+assert_axioms Xiphos.Kopis.kopis1024_dfr_bridge_qrom_goodCoins_arith
+
+-- P0 Spread Bridge (Xiphos/Kopis/SpreadBridge.lean; Markov on collWeight + A4 + QROM/ROM discharges)
+assert_axioms Xiphos.Kopis.SpreadBridge.admissibleKopisPk
+assert_axioms Xiphos.Kopis.SpreadBridge.vecBPrimeCollProb
+assert_axioms Xiphos.Kopis.SpreadBridge.admissibleKopisMat
+assert_axioms Xiphos.Kopis.SpreadBridge.kopisSpreadVecDist
+assert_axioms Xiphos.Kopis.SpreadBridge.kopisSpreadEmbedDist
+assert_axioms Xiphos.Kopis.SpreadBridge.kopisBadMatDist
+assert_axioms Xiphos.Kopis.SpreadBridge.kopisBadMatMultiDist
+assert_axioms Xiphos.Kopis.SpreadBridge.KopisQromWiring
+assert_axioms Xiphos.Kopis.SpreadBridge.qromAdmissiblePk
+assert_axioms Xiphos.Kopis.SpreadBridge.clampKopisPke
+assert_axioms Xiphos.Kopis.SpreadBridge.clampKopisAlg
+assert_axioms Xiphos.Kopis.SpreadBridge.clampKopisUnifiedConfig
+assert_axioms Xiphos.Kopis.SpreadBridge.GoodDivLog
+assert_axioms Xiphos.Kopis.SpreadBridge.not_admissibleKopisPk_zero
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_not_admissibleKopisPk_id
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_badKey_prob_le_of_tau
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_badKey_prob_le_of_tau
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_badKey_prob_le_tau512
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_badKey_prob_le_tau512
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_avg_vecBPrimeCollProb_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_avg_vecBPrimeCollProb_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_badMat_prob_le_of_tau
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_badMat_prob_le_of_tau
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_badMat_prob_le_tau512
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_badMat_prob_le_tau512
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_uniform_mat_cbd_target_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_uniform_mat_cbd_target_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_uniform_mat_cbd_target_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_castQP_target_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_castQP_target_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_castQP_target_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_seeded_vecBPrime_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_badMat_genMat_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_badMat_multi_genMat_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_admissibleKeySeededSpreadA4_255
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_admissibleKeySeededSpreadA4_255
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_publishedKeySpreadBound_of_sampler
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_badPublishedKeyProb_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_seedAvgUnpubSpreadBound_of_published
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_implicit_hq_spread_discharged_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_implicit_hq_spread_discharged_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_implicit_hq_goodCoins_spread_discharged_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_clamp_hSpread
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_clamp_hDFR_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_unifiedGame0Dist_clamp_le
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis768_unified_rom_spread_discharged
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis1024_unified_rom_spread_discharged
+assert_axioms Xiphos.Kopis.SpreadBridge.kopis_spread_rom_arith
+
+-- P1 q = 2^64 QROM Tightening (Xiphos/QROM/ImplicitHqTight.lean)
+assert_axioms Xiphos.QROM.norm_decompList_firstMatch_sub_le
+assert_axioms Xiphos.QROM.norm_ctHssCompOp_sub_clean_le
+assert_axioms Xiphos.QROM.impl_game1c_to_game1d_tight_prob_le
+assert_axioms Xiphos.QROM.impl_compDiag_to_compRecorded_tight_prob_le
+assert_axioms Xiphos.QROM.implicitHqTightPerBitBound
+assert_axioms Xiphos.QROM.honest_implicit_hq_tight_ind_cca2_u12_prob_le
+assert_axioms Xiphos.QROM.implicitHqGoodCoinsStatSubtotal
+assert_axioms Xiphos.QROM.implicitHqTightStatSubtotal
+assert_axioms Xiphos.QROM.xiphos768_implicit_hq_goodCoins_wave11_stat_arith
+assert_axioms Xiphos.QROM.xiphos1024_implicit_hq_goodCoins_wave11_stat_arith
+assert_axioms Xiphos.QROM.xiphos768_implicit_hq_tight_stat_arith
+assert_axioms Xiphos.QROM.xiphos1024_implicit_hq_tight_stat_arith
+
+-- P1 All-7-Oracle *Poly Promotion & CollWeight Bridge (Xiphos/QROM/ImplicitHqPoly.lean)
+assert_axioms Xiphos.QROM.implBind7TablesAllPoly
+assert_axioms Xiphos.QROM.implSampleRunAllPoly
+assert_axioms Xiphos.QROM.implOwCpaAdversaryAllPoly
+assert_axioms Xiphos.QROM.implIntCtxtAdversaryAllPoly
+assert_axioms Xiphos.QROM.implGame3GenSecretDistAllPoly
+assert_axioms Xiphos.QROM.implGame34KeysDistAllPoly
+assert_axioms Xiphos.QROM.implGame34CtDistAllPoly
+assert_axioms Xiphos.QROM.implAeadIndCpaAdvAllPoly
+assert_axioms Xiphos.QROM.implicitHqPolyPerBitBound
+assert_axioms Xiphos.QROM.implicitHqGoodCoinsPolyPerBitBound
+assert_axioms Xiphos.QROM.implBind7TablesAllPoly_eq_of_isIndPoly
+assert_axioms Xiphos.QROM.implSampleRunAllPoly_eq
+assert_axioms Xiphos.QROM.implOwCpaAdversaryAllPoly_eq
+assert_axioms Xiphos.QROM.implIntCtxtAdversaryAllPoly_eq
+assert_axioms Xiphos.QROM.implGame3GenSecretDistAllPoly_eq
+assert_axioms Xiphos.QROM.implGame34KeysDistAllPoly_eq
+assert_axioms Xiphos.QROM.implGame34CtDistAllPoly_eq
+assert_axioms Xiphos.QROM.implAeadIndCpaAdvAllPoly_game_eq
+assert_axioms Xiphos.QROM.implAeadIndCpaAdvAllPoly_adv_eq
+assert_axioms Xiphos.QROM.probImplG3_all7_bitVecPolyOracle_eq
+assert_axioms Xiphos.QROM.implOwCpaAdversary_bitVecPolyOracle_eq
+assert_axioms Xiphos.QROM.implIntCtxtAdversary_bitVecPolyOracle_eq
+assert_axioms Xiphos.QROM.implGame3GenSecretDist_bitVecPolyOracle_eq
+assert_axioms Xiphos.QROM.honest_implicit_hq_poly_ind_cca2_u12_prob_le
+assert_axioms Xiphos.QROM.honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le
+assert_axioms Xiphos.QROM.kopis768_collWeight_markov_badKey_le
+assert_axioms Xiphos.QROM.kopis1024_collWeight_markov_badKey_le
+assert_axioms Xiphos.QROM.kopis768_implSampleRun_bitVecPolyOracle_collWeight_bridge
+assert_axioms Xiphos.QROM.kopis1024_implSampleRun_bitVecPolyOracle_collWeight_bridge
+
+-- P1 Executable Sparse D_FO & Quantum Support-Size Bounds (Xiphos/QROM/SparseDFO.lean)
+assert_computable Xiphos.QROM.SparseDB.empty
+assert_computable Xiphos.QROM.SparseDB.lookup
+assert_computable Xiphos.QROM.SparseDB.set
+assert_computable Xiphos.QROM.implicitHqRecordedOracleSparse +choice
+assert_computable Xiphos.QROM.foMatchChecks +choice
+assert_axioms Xiphos.QROM.SparseDB
+assert_axioms Xiphos.QROM.SparseDB.NoDupKeys
+assert_axioms Xiphos.QROM.SparseDB.Represents
+assert_axioms Xiphos.QROM.sparseSupport
+assert_axioms Xiphos.QROM.toSparseDB
+assert_axioms Xiphos.QROM.ImplSupportSizeLe
+assert_axioms Xiphos.QROM.SparseDB.noDupKeys_empty
+assert_axioms Xiphos.QROM.SparseDB.lookup_empty
+assert_axioms Xiphos.QROM.SparseDB.represents_empty
+assert_axioms Xiphos.QROM.SparseDB.lookup_eq_some_iff_mem
+assert_axioms Xiphos.QROM.SparseDB.noDupKeys_set
+assert_axioms Xiphos.QROM.SparseDB.lookup_set
+assert_axioms Xiphos.QROM.SparseDB.represents_set
+assert_axioms Xiphos.QROM.SparseDB.length_set_le
+assert_axioms Xiphos.QROM.mem_sparseSupport_iff
+assert_axioms Xiphos.QROM.sparseSupport_card_eq_dbSize
+assert_axioms Xiphos.QROM.SparseDB.length_eq_dbSize
+assert_axioms Xiphos.QROM.toSparseDB_noDupKeys
+assert_axioms Xiphos.QROM.toSparseDB_represents
+assert_axioms Xiphos.QROM.toSparseDB_length_eq_dbSize
+assert_axioms Xiphos.QROM.implicitHqRecordedOracleSparse_eq
+assert_axioms Xiphos.QROM.implicitHqRecordedOracle_eq_sparseSupport
+assert_axioms Xiphos.QROM.foMatchChecks_le_length
+assert_axioms Xiphos.QROM.foMatchChecks_le_dbSize
+assert_axioms Xiphos.QROM.ImplSupportSizeLe.mono
+assert_axioms Xiphos.QROM.implSupportSizeLe_mixedInitState
+assert_axioms Xiphos.QROM.implSupportSizeLe_compO
+assert_axioms Xiphos.QROM.implSupportSizeLe_implCompHssStepOpt
+assert_axioms Xiphos.QROM.implSupportSizeLe_implRecUnitary
+assert_axioms Xiphos.QROM.implSupportSizeLe_mixedStateAtAux2
+assert_axioms Xiphos.QROM.implSupportSizeLe_mixedStateAtAux2_pure
+assert_axioms Xiphos.QROM.implSupportSizeLe_implG3StateRaw
+assert_axioms Xiphos.QROM.implSupportSizeLe_implG2bStateBeforeRaw
+assert_axioms Xiphos.QROM.implSupportSizeLe_implG2bStateRaw
+assert_axioms Xiphos.QROM.pure_compO_sparse_cost_le
+assert_axioms Xiphos.QROM.implG3StateRaw_sparse_cost_le
+
+-- P1 Active qD = 1 Live QROM Witness Tests (Xiphos/QROM/ImplicitHqActiveTest.lean)
+assert_axioms Xiphos.QROM.activeTypes
+assert_axioms Xiphos.QROM.activeAlg
+assert_axioms Xiphos.QROM.activeCfg
+assert_axioms Xiphos.QROM.activeBridge
+assert_axioms Xiphos.QROM.activeAdmissiblePk
+assert_axioms Xiphos.QROM.activeTweak
+assert_axioms Xiphos.QROM.activeQuery
+assert_axioms Xiphos.QROM.activeZeroReg
+assert_axioms Xiphos.QROM.activeAdv
+assert_axioms Xiphos.QROM.activeNoDecapAdv
+assert_axioms Xiphos.QROM.activeQuery_ne_challenge
+assert_axioms Xiphos.QROM.activeAdv_qRO_eq_one
+assert_axioms Xiphos.QROM.activeAdmissiblePk_nontrivial
+assert_axioms Xiphos.QROM.active_pkeChallengeDfr_eq
+assert_axioms Xiphos.QROM.active_hdfr
+assert_axioms Xiphos.QROM.active_badPublishedKeyProb_eq
+assert_axioms Xiphos.QROM.active_hspreadUnpub
+assert_axioms Xiphos.QROM.active_hspread
+assert_axioms Xiphos.QROM.active_hfresh
+assert_axioms Xiphos.QROM.activeAdv_interactiveProb_eq
+assert_axioms Xiphos.QROM.activeNoDecapAdv_lhs_eq_zero
+assert_axioms Xiphos.QROM.active_probHonestGame0_true_ge
+assert_axioms Xiphos.QROM.active_probHonestGame0_false_le
+assert_axioms Xiphos.QROM.active_lhs_gt_one_div_32
+assert_axioms Xiphos.QROM.active_aeadIndCpaAdvantage_eq_zero
+assert_axioms Xiphos.QROM.active_sampler_adv_eq_zero
+assert_axioms Xiphos.QROM.active_mlwrKeys_adv_eq_zero
+assert_axioms Xiphos.QROM.active_mlwrCt_adv_eq_zero
+assert_axioms Xiphos.QROM.active_aeadIntCtxtAdvantage_le
+assert_axioms Xiphos.QROM.active_ow_prob_le
+assert_axioms Xiphos.QROM.honest_implicit_hq_goodCoins_active_qD1_test
+assert_axioms Xiphos.QROM.honest_implicit_hq_active_qD1_test
+
+-- P2 Residual Reductions: Seeded OW Bridge, 66->28 ReducedLiveHop12Witness & Spec Bridges (Xiphos/QROM/ResidualReductions.lean)
+assert_computable Xiphos.QROM.HonestCtxNoSs.toNoK +choice
+assert_computable Xiphos.QROM.HonestCtxNoK.toNoKSsKdf +choice
+assert_computable Xiphos.QROM.HonestCtxNoSsKdf.toNoKSsKdf +choice
+assert_computable Xiphos.QROM.HonestSample.toNoKSsKdf +choice
+assert_computable Xiphos.QROM.canonicalFoCheckWithKey +choice
+assert_computable Xiphos.QROM.canonicalDiffOtherDecap +choice
+assert_computable Xiphos.QROM.canonicalIntRealDecap +choice
+assert_computable Xiphos.QROM.canonicalDiffRealDecap +choice
+assert_computable Xiphos.QROM.canonicalIntOtherDecap +choice
+assert_computable Xiphos.QROM.canonicalKdfDecap +choice
+assert_axioms Xiphos.QROM.seededOwCpaGame
+assert_axioms Xiphos.QROM.owGenSecretDist
+assert_axioms Xiphos.QROM.implicitHqOwTerm
+assert_axioms Xiphos.QROM.HonestCtxNoKSsKdf
+assert_axioms Xiphos.QROM.ReducedLiveHop12Witness
+assert_axioms Xiphos.QROM.canonicalKdfAlg
+assert_axioms Xiphos.QROM.canonicalKdfProj
+assert_axioms Xiphos.QROM.pmfDist_seededOwCpaGame_mKeyOwCpaGame_eq
+assert_axioms Xiphos.QROM.seededOwCpaGame_dist_mKeyOwCpaGame_le
+assert_axioms Xiphos.QROM.seededOwCpaGame_le_mKeyOwCpaGame_add_sampler
+assert_axioms Xiphos.QROM.sqrt_seededOwCpaGame_le_add_sqrt_sampler
+assert_axioms Xiphos.QROM.seededOwCpaGame_le_seededMlwr
+assert_axioms Xiphos.QROM.seeded_mKeyOwCpa_of_matrix_le
+assert_axioms Xiphos.QROM.implicitHqOwTerm_le_mKeyOwCpa_sqrt
+assert_axioms Xiphos.QROM.implicitHqPerBitBound_le_mKeyOwCpa
+assert_axioms Xiphos.QROM.implicitHqGoodCoinsPerBitBound_le_mKeyOwCpa
+assert_axioms Xiphos.QROM.honest_implicit_hq_ind_cca2_u12_mKeyOwCpa_prob_le
+assert_axioms Xiphos.QROM.honest_implicit_hq_goodCoins_ind_cca2_u12_mKeyOwCpa_prob_le
+assert_axioms Xiphos.QROM.liveOwStepBound_le_mKeyOwCpa_sqrt
+assert_axioms Xiphos.QROM.canonicalIntRealDecap_agree
+assert_axioms Xiphos.QROM.canonicalDiffRealDecap_agree
+assert_axioms Xiphos.QROM.canonicalIntOtherDecap_guardSame_eq_diffReal
+assert_axioms Xiphos.QROM.canonicalKdfProj_isProj
+assert_axioms Xiphos.QROM.reducedProbSameGuard_eq_diffStart
+assert_axioms Xiphos.QROM.ReducedLiveHop12Witness.toLiveHop12Witness
+assert_axioms Xiphos.QROM.reduced_live_hop12_conditional_prob_le
+assert_axioms Xiphos.QROM.uniform_foOutput_pkeRand_eq
+assert_axioms Xiphos.QROM.uniform_foTable_pkeRand_eq
+assert_axioms Xiphos.QROM.kopis_serializePk_bijective
+
+-- Single-file Audit Entrypoint Aliases for Wave 12 (Xiphos/TrustedDefs.lean; Tier 2)
+assert_axioms Xiphos.TrustedDefs.kopis768_pke_decrypt_fail_prob_le_of_independence_tight
+assert_axioms Xiphos.TrustedDefs.kopis1024_pke_decrypt_fail_prob_le_of_independence_tight
+assert_axioms Xiphos.TrustedDefs.kopis768_publishedKeyDfrBound_of_independence
+assert_axioms Xiphos.TrustedDefs.kopis1024_publishedKeyDfrBound_of_independence
+assert_axioms Xiphos.TrustedDefs.max_key_expect_sharp_counterexample
+assert_axioms Xiphos.TrustedDefs.kopis768_admissibleKeySeededSpreadA4_255
+assert_axioms Xiphos.TrustedDefs.kopis1024_admissibleKeySeededSpreadA4_255
+assert_axioms Xiphos.TrustedDefs.kopis768_implicit_hq_goodCoins_spread_discharged_prob_le
+assert_axioms Xiphos.TrustedDefs.kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le
+assert_axioms Xiphos.TrustedDefs.kopis768_unified_rom_spread_discharged
+assert_axioms Xiphos.TrustedDefs.kopis1024_unified_rom_spread_discharged
+assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_tight_ind_cca2_u12_prob_le
+assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_poly_ind_cca2_u12_prob_le
+assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le
+assert_axioms Xiphos.TrustedDefs.implicitHqRecordedOracleSparse
+assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_active_qD1_test
+assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_active_qD1_test
+assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_ind_cca2_u12_mKeyOwCpa_prob_le
+assert_axioms Xiphos.TrustedDefs.reduced_live_hop12_conditional_prob_le

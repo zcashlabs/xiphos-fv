@@ -6,6 +6,8 @@ public import Xiphos.U12
 public import Xiphos.Kopis.Spread
 public import Xiphos.Kopis.Bridge
 public import Xiphos.Kopis.DFR
+public import Xiphos.Kopis.DFRBridge
+public import Xiphos.Kopis.SpreadBridge
 public import Xiphos.Security.Model
 public import Xiphos.Security.Game12
 public import Xiphos.Security.MLWR
@@ -21,7 +23,11 @@ public import Xiphos.QROM.Capstones
 public import Xiphos.QROM.Resampling
 public import Xiphos.QROM.PolyOracle
 public import Xiphos.QROM.ImplicitHq
+public import Xiphos.QROM.ImplicitHqTight
 public import Xiphos.QROM.ImplicitHqPoly
+public import Xiphos.QROM.SparseDFO
+public import Xiphos.QROM.ImplicitHqActiveTest
+public import Xiphos.QROM.ResidualReductions
 public import Xiphos.Kopis.CollWeight
 public import Xiphos.Leakage.SideChannelBridge
 
@@ -30,14 +36,15 @@ public import Xiphos.Leakage.SideChannelBridge
 /-!
 # Xiphos Trusted Definitions & Single-File Audit Entrypoint
 
-Single-file, zero-proof TCB audit entrypoint for the Xiphos formalization (updated for Wave 10).
+Single-file, zero-proof TCB audit entrypoint for the Xiphos formalization (updated for Wave 12).
 Re-exports (via transparent `abbrev` aliases) every headline definition, bridge, cryptographic
 assumption, residual hypothesis, negative counterexample, canonical Game 0 experiment, headline
 classical-ROM theorem, and conditional QROM sub-reduction statement that an external auditor
 needs to inspect.
 
 Contains **no `sorry`, no bespoke `axiom`, no `native_decide`, and no proof bodies**.
-See `docs/wave10-status.md` for the authoritative per-finding status and residual-assumptions ledger.
+See `docs/wave12-status.md` (extending `docs/wave11-status.md` and `docs/wave10-status.md`) for
+the authoritative per-finding status and residual-assumptions ledger.
 
 ## Reading Guide
 
@@ -580,5 +587,97 @@ abbrev leakage_augmented_implicit_hq_ind_cca2_u12_prob_le :=
 /-- Conditional interactive-QROM zero-leakage transfer (linear-in-`δ` `goodCoins` variant). -/
 abbrev leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le :=
   @Xiphos.Leakage.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
+
+/-! ## 9. Wave 12 Gap-Closing Bridges, Tightened Bounds & All-7-Oracle `*Poly` (Tier 2) -/
+
+/-- Tightened single-key Kopis-768 PKE DFR (`≤ 2⁻¹³⁶`, conditional on
+`KopisDfrIndependenceAssumption` via Fourier/Bahadur–Rao). -/
+abbrev kopis768_pke_decrypt_fail_prob_le_of_independence_tight :=
+  @Xiphos.Kopis.kopis768_pke_decrypt_fail_prob_le_of_independence_tight
+
+/-- Tightened single-key Kopis-1024 PKE DFR (`≤ 2⁻¹⁶⁵`, conditional on
+`KopisDfrIndependenceAssumption` via Fourier/Bahadur–Rao). -/
+abbrev kopis1024_pke_decrypt_fail_prob_le_of_independence_tight :=
+  @Xiphos.Kopis.kopis1024_pke_decrypt_fail_prob_le_of_independence_tight
+
+/-- Kopis-768 key-averaged `PublishedKeyDfrBound` (`≤ 2⁻¹¹⁶` at `M = 10⁶`, conditional on
+`KopisDfrIndependenceAssumption` per key at `m = 0`). -/
+abbrev kopis768_publishedKeyDfrBound_of_independence :=
+  @Xiphos.Kopis.kopis768_publishedKeyDfrBound_of_independence
+
+/-- Kopis-1024 key-averaged `PublishedKeyDfrBound` (`≤ 2⁻¹⁴⁵` at `M = 10⁶`, conditional on
+`KopisDfrIndependenceAssumption` per key at `m = 0`). -/
+abbrev kopis1024_publishedKeyDfrBound_of_independence :=
+  @Xiphos.Kopis.kopis1024_publishedKeyDfrBound_of_independence
+
+/-- Sharpness counterexample showing `𝔼[⨆_j X_j] = M · δ` cannot be improved from per-key
+marginals `𝔼[X_j] = δ` alone. -/
+abbrev max_key_expect_sharp_counterexample := @Xiphos.Kopis.max_key_expect_sharp_counterexample
+
+/-- Kopis-768 repaired Assumption A4 (`γ = 255`, conditional on `(A, c)`-indexed
+`samplerDistAdvantage ≤ 2⁻²⁵⁶`, which asserts injectivity on admissible `A`). -/
+abbrev kopis768_admissibleKeySeededSpreadA4_255 :=
+  @Xiphos.Kopis.SpreadBridge.kopis768_admissibleKeySeededSpreadA4_255
+
+/-- Kopis-1024 repaired Assumption A4 (`γ = 255`, conditional on `(A, c)`-indexed
+`samplerDistAdvantage ≤ 2⁻²⁵⁶`, which asserts injectivity on admissible `A`). -/
+abbrev kopis1024_admissibleKeySeededSpreadA4_255 :=
+  @Xiphos.Kopis.SpreadBridge.kopis1024_admissibleKeySeededSpreadA4_255
+
+/-- Kopis-768 QROM IND-CCA2 + U-12 capstone with spread and `εBadKey` discharged via
+`SpreadBridge` (DFR and `samplerDistAdvantage`/`genMatDistAdvantage` remain explicit). -/
+abbrev kopis768_implicit_hq_goodCoins_spread_discharged_prob_le :=
+  @Xiphos.Kopis.SpreadBridge.kopis768_implicit_hq_goodCoins_spread_discharged_prob_le
+
+/-- Kopis-1024 QROM IND-CCA2 + U-12 capstone with spread and `εBadKey` discharged via
+`SpreadBridge` (DFR and `samplerDistAdvantage`/`genMatDistAdvantage` remain explicit). -/
+abbrev kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le :=
+  @Xiphos.Kopis.SpreadBridge.kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le
+
+/-- Kopis-768 classical-ROM capstone with spread discharged by clamping bad matrices. -/
+abbrev kopis768_unified_rom_spread_discharged :=
+  @Xiphos.Kopis.SpreadBridge.kopis768_unified_rom_spread_discharged
+
+/-- Kopis-1024 classical-ROM capstone with spread discharged by clamping bad matrices. -/
+abbrev kopis1024_unified_rom_spread_discharged :=
+  @Xiphos.Kopis.SpreadBridge.kopis1024_unified_rom_spread_discharged
+
+/-- Tightened implicit-`H_q(ct)` QROM IND-CCA2 + U-12 theorem eliminating `2(M+1)·q_ss` from `Qct³`
+and `M` and `q_ss` from `goodCoins` (`48·q_FO²·εDfr`, pays `4·εBadKey`). -/
+abbrev honest_implicit_hq_tight_ind_cca2_u12_prob_le :=
+  @Xiphos.QROM.honest_implicit_hq_tight_ind_cca2_u12_prob_le
+
+/-- End-to-end `*Poly` implicit-`H_q(ct)` IND-CCA2 + U-12 theorem replacing all 7 non-`H_FO` random
+oracles across all 6 Game 3/4 reductions with explicit `bitVecPolyOraclePMF` tables (`0` loss). -/
+abbrev honest_implicit_hq_poly_ind_cca2_u12_prob_le :=
+  @Xiphos.QROM.honest_implicit_hq_poly_ind_cca2_u12_prob_le
+
+/-- End-to-end `*Poly` implicit-`H_q(ct)` IND-CCA2 + U-12 theorem (`goodCoins` variant). -/
+abbrev honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le :=
+  @Xiphos.QROM.honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le
+
+/-- Computable sparse `D_FO` lookup oracle equivalent to `implicitHqRecordedOracle`. -/
+abbrev implicitHqRecordedOracleSparse := @Xiphos.QROM.implicitHqRecordedOracleSparse
+
+/-- Active `qD = 1` witness for `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le` with
+`1/32 < |LHS| ≤ RHS < 1/4 < 1`, `εDfr = 1/2²⁰`, `badPublishedKeyProb = 2047/1048576 ≤ 1/512`,
+and `aeadIndCpaAdvantage = 0`. -/
+abbrev honest_implicit_hq_goodCoins_active_qD1_test :=
+  @Xiphos.QROM.honest_implicit_hq_goodCoins_active_qD1_test
+
+/-- Active `qD = 1` witness for `honest_implicit_hq_ind_cca2_u12_prob_le` with
+`1/32 < |LHS| ≤ RHS < 1/2 < 1`. -/
+abbrev honest_implicit_hq_active_qD1_test :=
+  @Xiphos.QROM.honest_implicit_hq_active_qD1_test
+
+/-- Implicit-`H_q(ct)` QROM capstone with seeded single-guess OW bridged to `mKeyOwCpaGame` plus
+`samplerDistAdvantage`. -/
+abbrev honest_implicit_hq_goodCoins_ind_cca2_u12_mKeyOwCpa_prob_le :=
+  @Xiphos.QROM.honest_implicit_hq_goodCoins_ind_cca2_u12_mKeyOwCpa_prob_le
+
+/-- Reduced 28-field `LiveHop12Witness` (down from 66 fields; `εTable13`/`εTable32` remain unreduced
+and the Wave 11 `ImplicitHq` stack bypasses this structure). -/
+abbrev reduced_live_hop12_conditional_prob_le :=
+  @Xiphos.QROM.reduced_live_hop12_conditional_prob_le
 
 end Xiphos.TrustedDefs
