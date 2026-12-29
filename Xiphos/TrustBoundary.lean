@@ -1048,7 +1048,8 @@ assert_axioms Xiphos.TrustedDefs.leakage_augmented_implicit_hq_ind_cca2_u12_prob
 assert_axioms Xiphos.TrustedDefs.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
 
 -- ============================================================================
--- Wave 12 Gap-Closing Bridges, Tightened Bounds & All-7-Oracle *Poly (Tier 2)
+-- Wave 12 Gap-Closing Bridges, Tightened Bounds & All-7-Oracle *Poly
+-- (Tier 2 section; includes computable defs pinned assert_computable +choice)
 -- ============================================================================
 
 -- Newly public ImplicitHq.lean helpers (private removed in Wave 12; zero logic changes)

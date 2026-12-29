@@ -588,7 +588,7 @@ abbrev leakage_augmented_implicit_hq_ind_cca2_u12_prob_le :=
 abbrev leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le :=
   @Xiphos.Leakage.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
 
-/-! ## 9. Wave 12 Gap-Closing Bridges, Tightened Bounds & All-7-Oracle `*Poly` (Tier 2) -/
+/-! ## 9. Wave 12 Gap-Closing Bridges, Tightened Bounds & All-7-Oracle `*Poly` (Tier 2; `implicitHqRecordedOracleSparse` is Tier 0) -/
 
 /-- Tightened single-key Kopis-768 PKE DFR (`≤ 2⁻¹³⁶`, conditional on
 `KopisDfrIndependenceAssumption` via Fourier/Bahadur–Rao). -/

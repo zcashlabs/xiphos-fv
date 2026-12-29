@@ -835,7 +835,7 @@ private theorem stdDecompLocal_subset_decomp (S : Finset (BitVec m))
     ext d; simp only [PiLp.add_apply, PiLp.sub_apply, PiLp.smul_apply, smul_eq_mul]
     have hcs_c : (c : ℂ) ^ 2 + (s : ℂ) ^ 2 = 1 := by exact_mod_cast hcs
     linear_combination (αU * ketU d + βW * ketW d) * hcs_c
-  have hrem_eq : frem = rP + rQ := by dsimp only [frem]; rw [sub_sub, hspan_eq, hf_split]; abel
+  have hrem_eq : frem = rP + rQ := by dsimp only [frem]; rw [sub_sub, hspan_eq, hf_split]; abel_nf
   have hrem_sub : frem - P frem = rQ := by
     rw [hrem_eq, map_add, hrP_P, hrQ_P, add_zero]; abel
   refine ⟨by rw [hrem_sub, hK_f, ← ha]; conv_lhs => rw [hf_split, ← hspan_eq]; abel, ?_, ?_⟩
@@ -1591,6 +1591,7 @@ private theorem dedupFstAux_mem {X : Type*} [DecidableEq X] {α : Type*} (seen :
       · have h := ih (insert t.1 seen) hr
         exact ⟨List.mem_cons_of_mem _ h.1, fun hmem => h.2 (Finset.mem_insert_of_mem hmem)⟩
 
+/-- Every entry kept by `dedupFst` belongs to the input list. -/
 theorem dedupFst_mem {X : Type*} [DecidableEq X] {α : Type*} {l : List (X × α)}
     {u : X × α} (hu : u ∈ dedupFst l) : u ∈ l :=
   (dedupFstAux_mem ∅ l hu).1
@@ -2394,6 +2395,7 @@ def ctHssCleanOp {Ct Z Xss : Type*} [Fintype Ct] [DecidableEq Ct] [Fintype Z] {m
   involUnitary fun ⟨a, b, z, D⟩ =>
     (a, b, acc.setY z (acc.getY z ^^^ firstMatchVec (slots z) (dflt z) D), D)
 
+/-- `ctHssCleanOp` is unitary (it is an involution permuting basis states). -/
 theorem ctHssCleanOp_isUnitary {Ct Z Xss : Type*} [Fintype Ct] [DecidableEq Ct] [Fintype Z] {m : ℕ}
     (acc : HssRegAccess Z Xss m)
     (slots : Z → List (Ct × Finset (BitVec m) × BitVec m))
@@ -2412,6 +2414,7 @@ theorem ctHssCleanOp_isUnitary {Ct Z Xss : Type*} [Fintype Ct] [DecidableEq Ct] 
   exact Fintype.sum_equiv e _ _ fun p => by
     simp [ctHssCleanOp, involUnitary_apply, e, f]
 
+/-- `ctHssCleanOp` preserves any subspace defined by a predicate on `D_ct`. -/
 theorem ctHssCleanOp_fixDB {Ct Z Xss : Type*} [Fintype Ct] [DecidableEq Ct] [Fintype Z] {m : ℕ}
     (acc : HssRegAccess Z Xss m)
     (slots : Z → List (Ct × Finset (BitVec m) × BitVec m))
@@ -2442,6 +2445,7 @@ noncomputable def ctDecompListOp {Ct Z : Type*} [Fintype Ct] [DecidableEq Ct] [F
     change decompList m (xs z) (c • WithLp.toLp 2 (fun D' => φ (a, b, z, D'))) D = _
     rw [map_smul]; rfl
 
+/-- `ctDecompListOp` is unitary (fiberwise composition of unitary `decompList` maps). -/
 theorem ctDecompListOp_isUnitary {Ct Z : Type*} [Fintype Ct] [DecidableEq Ct] [Fintype Z] {m : ℕ}
     (xs : Z → List Ct) : IsUnitary (ctDecompListOp (m := m) xs) := fun φ ψ => by
   simp only [QState.inner_eq_sum]
@@ -2469,6 +2473,7 @@ noncomputable def ctHssCompOp {Ct Z Xss : Type*} [Fintype Ct] [DecidableEq Ct] [
   let Dp := ctDecompListOp (m := m) (fun z => (slots z).map Prod.fst)
   Dp.comp ((ctHssCleanOp acc slots dflt hslots_indep hdflt_indep).comp Dp)
 
+/-- `ctHssCompOp` is unitary as a composition of unitary operators `D_P ∘ ctHssCleanOp ∘ D_P`. -/
 theorem ctHssCompOp_isUnitary {Ct Z Xss : Type*} [Fintype Ct] [DecidableEq Ct] [Fintype Z] {m : ℕ}
     (acc : HssRegAccess Z Xss m)
     (slots : Z → List (Ct × Finset (BitVec m) × BitVec m))
