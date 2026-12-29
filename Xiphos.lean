@@ -47,6 +47,7 @@ public import Xiphos.QROM.UnpublishedAndIntegrity
 public import Xiphos.QROM.LiveCapstone
 public import Xiphos.QROM.ImplicitHq
 public import Xiphos.QROM.ImplicitHqTight
+public import Xiphos.QROM.KopisTight
 public import Xiphos.QROM.ImplicitHqPoly
 public import Xiphos.QROM.SparseDFO
 public import Xiphos.QROM.ImplicitHqActiveTest

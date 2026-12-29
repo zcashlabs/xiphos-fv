@@ -39,7 +39,10 @@ evaluation, 256-coordinate union bounds, and fixed-message multi-key union bound
 3. **Key-averaged max over `M` keys and messages** (`𝔼_{s,rho}[pkeMaxKeyDfr]` where
    `pkeMaxKeyDfr = ⨆ j : Fin M, ⨆ m : Msg, Pr_r[Fail]`): used in `Xiphos.Security.UnifiedROM`
    and `Xiphos.Capstones` with external targets `2 ^ (-136)` / `2 ^ (-165)`. **Not** proved from
-   (2) in Lean (the `⨆ j, ⨆ m` sits inside the expectation).
+   (2) in `DFR.lean` (the `⨆ j, ⨆ m` sits inside the expectation). See `Xiphos.Kopis.DFRBridge`
+   for Fourier/Bahadur–Rao single-key bounds (`2 ^ (-136)` / `2 ^ (-165)`), algebraic message
+   invariance (`⨆ m`, 0 bits lost given `hfail`), and honest `M = 10 ^ 6` union bridges
+   (`2 ^ (-116)` / `2 ^ (-145)`).
 4. **HHM22 fixed-candidate bound** (`∀ (j, m, r), Pr_sk[Fail] ≤ δ_ind` in
    `Xiphos.QROM.FailingGracefully`): distinct from (2) and (3); external and unproved in Lean.
 -/

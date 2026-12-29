@@ -24,6 +24,7 @@ public import Xiphos.QROM.Resampling
 public import Xiphos.QROM.PolyOracle
 public import Xiphos.QROM.ImplicitHq
 public import Xiphos.QROM.ImplicitHqTight
+public import Xiphos.QROM.KopisTight
 public import Xiphos.QROM.ImplicitHqPoly
 public import Xiphos.QROM.SparseDFO
 public import Xiphos.QROM.ImplicitHqActiveTest
@@ -55,11 +56,13 @@ the authoritative per-finding status and residual-assumptions ledger.
 3. **Named Cryptographic Assumptions & Residual Hypotheses** — every undischarged assumption and
    hypothesis surfaced by the headline theorems: `MLWR` / `seededMlwrAdvantage`, AEAD
    IND-CPA/INT-CTXT, XOF pseudorandomness (`genMat`/`genSecret`), `AdmissibleKeySeededSpreadAssumptionA4`
-   (alongside the disproved `FixedKeySeededSpreadAssumptionA4`), Kopis DFR coefficient-independence
-   `hmarg` (yielding fixed-message single-key `2⁻¹³¹` / `2⁻¹⁵⁹`, *not* `2⁻¹³⁶` / `2⁻¹⁶⁵`),
-   key-averaged `pkeMaxKeyDfr`, HHM22 `CanonicalMFfpNgGame`, `canonicalMFfpNgGameOfCfg`,
-   `LiveHop12Witness`, `HonestMlwrBridge`, `liveOwStepBound`, `honestCtCollProb`,
-   `simCandSsSet`, and external `Stage1LeafCTContracts`.
+   (alongside the disproved algebraic `FixedKeySeededSpreadAssumptionA4`), Kopis DFR one-sided
+   marginal tail domination (`KopisDfrIndependenceAssumption` / `KopisCoeffTailBound`, yielding
+   single-key `2⁻¹³¹` / `2⁻¹⁵⁹` in `DFR.lean`, Fourier/Bahadur–Rao single-key `2⁻¹³⁶` / `2⁻¹⁶⁵`
+   and `M = 10⁶` union `2⁻¹¹⁶` / `2⁻¹⁴⁵` in `DFRBridge.lean` given explicit `hfail`), key-averaged
+   `pkeMaxKeyDfr`, HHM22 `CanonicalMFfpNgGame`, `canonicalMFfpNgGameOfCfg`, `LiveHop12Witness`,
+   `HonestMlwrBridge`, `liveOwStepBound`, `honestCtCollProb`, `simCandSsSet`, and external
+   `Stage1LeafCTContracts`.
 4. **Experiment Configurations & Canonical ROM / QROM Game 0** — `UnifiedConfig`,
    `HonestQromConfig`, `HonestCtxNoSsKdf`, `unifiedGame0Dist`, `decapU12Game0Comp`,
    `probHonestGame0`, `firstCandidate`, `liveSimOracleFull`, `mkSecretFreeMFfpNgAdv`, and coupled
@@ -96,10 +99,15 @@ the authoritative per-finding status and residual-assumptions ledger.
   (`isCT_pure_accepts_secret_branch`); `Stage1LeafCTContracts` are external per-leaf assumptions
   (`vacuous_empty_contracts_leak_nil`). Rust/LLVM CT preservation is audited externally.
 - **Non-discharged seeded spreadness & DFR**: `FixedKeySeededSpreadAssumptionA4` is **disproved**
-  for every `γ > 0` (`not_fixedKeySeededSpreadAssumptionA4_of_pos`). Repaired
-  `AdmissibleKeySeededSpreadAssumptionA4` remains unproved for real Kopis. `Kopis.DFR` proves
-  fixed-message single-key `2⁻¹³¹` / `2⁻¹⁵⁹` (union-bounded over `10^6` keys to `2⁻¹¹¹` / `2⁻¹³⁹`)
-  conditional on `KopisDfrIndependenceAssumption`, *not* `2⁻¹³⁶` / `2⁻¹⁶⁵` or `pkeMaxKeyDfr`.
+  for every `γ > 0` at unconstrained algebraic `pk = ⟨0, 0⟩`
+  (`not_fixedKeySeededSpreadAssumptionA4_of_pos`). Algebraic `AdmissibleKeySeededSpreadAssumptionA4`
+  without restricting `matA ∈ Set.range genMat` is also false at `γ = 255`; Wave 12 restricts to
+  `admissibleSeededKopisPk` and generated admissible matrices (`γ = 242, εSam ≤ 2⁻²⁴³`,
+  conditional on non-PPT `genMatDistAdvantage` and `(rho, c)`-indexed `samplerDistAdvantage`).
+  `Kopis.DFR` proves single-key `2⁻¹³¹` / `2⁻¹⁵⁹`; `DFRBridge` upgrades single-key bounds to
+  `2⁻¹³⁶` / `2⁻¹⁶⁵` (Fourier/Bahadur–Rao) and `M = 10⁶` union `pkeMaxKeyDfr` /
+  `PublishedKeyDfrBound` to `2⁻¹¹⁶` / `2⁻¹⁴⁵` (conditional on `hfail` and one-sided marginal tail
+  domination `KopisCoeffTailBound` / `KopisDfrIndependenceAssumption`, zero additive XOF slack).
 - **Independent key sampling vs. deployed `H_kg`**: Classical/QROM games sample `(s, matSeed, z)`
   independently rather than running deployed `H_kg` expansion (`kopis_idealHkg_to_modelKeyDist_le`).
 -/
@@ -225,29 +233,31 @@ algebraic `PkePublicKey P`, including `pk = ⟨0, 0⟩` where encryption is cons
 `AdmissibleKeySeededSpreadAssumptionA4` for the repaired predicate. -/
 abbrev FixedKeySeededSpreadAssumptionA4 := @Xiphos.Kopis.FixedKeySeededSpreadAssumptionA4
 
-/-- **Repaired Assumption A4 (`γ ≤ 255`)**: restricts fixed-key seeded `γ`-spreadness to an
-explicit `admissiblePk` subset (excluding `pk = ⟨0, 0⟩` by
-`not_admissible_zero_pk_of_admissibleKeySeededSpreadA4`). Still an unproved residual assumption
-for real Kopis. -/
+/-- **Repaired Assumption A4 (admissible-key seeded `γ`-spreadness, CF-08)**:
+restricts fixed-key seeded spreadness to `admissiblePk` (excluding `⟨0, 0⟩`; see
+`not_admissible_zero_pk_of_admissibleKeySeededSpreadA4`). Without restricting `pk.matA` to
+`Set.range genMat`, `γ = 255` is still false over all algebraic admissible matrices; see
+`SpreadBridge.admissibleSeededKopisPk` and `kopis{768,1024}_admissibleSeededKeySpreadA4_242`. -/
 abbrev AdmissibleKeySeededSpreadAssumptionA4 := @Xiphos.Kopis.AdmissibleKeySeededSpreadAssumptionA4
 
 /-- Predicate stating that a seeded PKE encryption algorithm is `γ`-spread under uniform
 256-bit `H_FO` randomness seeds (`max_{pk, m, ct} Pr_r[Enc(pk, m; r) = ct] ≤ 2⁻ᵞ`, `γ ≤ 256`). -/
 abbrev IsSeededPkeGammaSpread := @Xiphos.Kopis.IsSeededPkeGammaSpread
 
-/-- **Kopis DFR Coefficient-Independence Assumption (`hmarg`)**:
-explicit independence/marginal assumption on the inner-product and rounding-error terms of the
-exact deterministic noise linear form `Xiphos.Kopis.pkeNoiseQ_coeff_eq_dfrLinearForm`. Under this
-assumption, the Lean discrete Chernoff/MGF bounds prove fixed-message single-key DFR
-**`2⁻¹³¹` (Kopis-768) and `2⁻¹⁵⁹` (Kopis-1024)** (union-bounded over `10^6` keys to
-`2⁻¹¹¹` / `2⁻¹³⁹`) — **not** the external published discrete-convolution figures
-`2⁻¹³⁶` / `2⁻¹⁶⁵` and **not** `pkeMaxKeyDfr` (CF-12). -/
+/-- **Kopis DFR One-Sided Marginal Tail-Domination Assumption (`hmarg`)**:
+states that each coefficient's real rounding-noise tail is bounded by the exact
+`kopisCoeffSamplePMF` model tail (zero additive XOF slack; not literal joint independence).
+In `Kopis.DFR` (Chernoff) this yields single-key `2⁻¹³¹` / `2⁻¹⁵⁹`; in `Kopis.DFRBridge`
+(Fourier/Bahadur–Rao, plus explicit `hfail`) it yields single-key `2⁻¹³⁶` / `2⁻¹⁶⁵` and `M = 10⁶`
+union `pkeMaxKeyDfr` / `PublishedKeyDfrBound` `2⁻¹¹⁶` / `2⁻¹⁴⁵` (see also weakened
+`KopisCoeffTailBound` at `2⁻¹⁴⁴` / `2⁻¹⁷³`). -/
 abbrev KopisDfrIndependenceAssumption := @Xiphos.Kopis.KopisDfrIndependenceAssumption
 
 /-- **Per-Key Worst-Case-Over-Messages HHK17 DFR Quantity**:
 `max_{(d, pk_j)} max_m Pr_{r}[Dec(s, pk_j, Enc(pk_j, m; r)) ≠ m]`.
-In the unified ROM bounds, this is **key-averaged** over `(s, rho)` (H-03 / H-04). It is *not*
-proved equal to `Kopis.DFR`'s fixed-message single-key Chernoff bounds `2⁻¹³¹` / `2⁻¹⁵⁹`. -/
+In the unified ROM bounds, this is **key-averaged** over `(s, rho)` (H-03 / H-04). Given `hfail`
+and per-key `KopisCoeffTailBound` at `2⁻¹⁴⁴` / `2⁻¹⁷³`, `DFRBridge` proves `2⁻¹¹⁶` / `2⁻¹⁴⁵` at
+`M = 10⁶` (the `20`-bit `M`-union gap inside `𝔼` remains open). -/
 noncomputable abbrev pkeMaxKeyDfr := @Xiphos.Security.pkeMaxKeyDfr
 
 /-- **Canonical Multi-Key HHM22 Non-Generic Failure-Finding Game**:
@@ -588,7 +598,7 @@ abbrev leakage_augmented_implicit_hq_ind_cca2_u12_prob_le :=
 abbrev leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le :=
   @Xiphos.Leakage.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
 
-/-! ## 9. Wave 12 Gap-Closing Bridges, Tightened Bounds & All-7-Oracle `*Poly` (Tier 2; `implicitHqRecordedOracleSparse` is Tier 0) -/
+/-! ## 9. Wave 12 Gap-Closing Bridges, Tightened Bounds & All-7-Oracle `*Poly` (Tier 2, incl. `assert_computable +choice` pins) -/
 
 /-- Tightened single-key Kopis-768 PKE DFR (`≤ 2⁻¹³⁶`, conditional on
 `KopisDfrIndependenceAssumption` via Fourier/Bahadur–Rao). -/
@@ -600,47 +610,79 @@ abbrev kopis768_pke_decrypt_fail_prob_le_of_independence_tight :=
 abbrev kopis1024_pke_decrypt_fail_prob_le_of_independence_tight :=
   @Xiphos.Kopis.kopis1024_pke_decrypt_fail_prob_le_of_independence_tight
 
-/-- Kopis-768 key-averaged `PublishedKeyDfrBound` (`≤ 2⁻¹¹⁶` at `M = 10⁶`, conditional on
-`KopisDfrIndependenceAssumption` per key at `m = 0`). -/
+/-- Weakened single-key Kopis-768 PKE DFR (`≤ 2⁻¹³⁶`, from `KopisCoeffTailBound` at `2⁻¹⁴⁴`). -/
+abbrev kopis768_pke_decrypt_fail_prob_le_of_tail_le :=
+  @Xiphos.Kopis.kopis768_pke_decrypt_fail_prob_le_of_tail_le
+
+/-- Weakened single-key Kopis-1024 PKE DFR (`≤ 2⁻¹⁶⁵`, from `KopisCoeffTailBound` at `2⁻¹⁷³`). -/
+abbrev kopis1024_pke_decrypt_fail_prob_le_of_tail_le :=
+  @Xiphos.Kopis.kopis1024_pke_decrypt_fail_prob_le_of_tail_le
+
+/-- Kopis-768 key-averaged `PublishedKeyDfrBound` (`≤ 2⁻¹¹⁶` at `M = 10⁶`, conditional on `hfail`
+and per-key `KopisDfrIndependenceAssumption` at `m = 0`). -/
 abbrev kopis768_publishedKeyDfrBound_of_independence :=
   @Xiphos.Kopis.kopis768_publishedKeyDfrBound_of_independence
 
-/-- Kopis-1024 key-averaged `PublishedKeyDfrBound` (`≤ 2⁻¹⁴⁵` at `M = 10⁶`, conditional on
-`KopisDfrIndependenceAssumption` per key at `m = 0`). -/
+/-- Kopis-1024 key-averaged `PublishedKeyDfrBound` (`≤ 2⁻¹⁴⁵` at `M = 10⁶`, conditional on `hfail`
+and per-key `KopisDfrIndependenceAssumption` at `m = 0`). -/
 abbrev kopis1024_publishedKeyDfrBound_of_independence :=
   @Xiphos.Kopis.kopis1024_publishedKeyDfrBound_of_independence
 
-/-- Sharpness counterexample showing `𝔼[⨆_j X_j] = M · δ` cannot be improved from per-key
-marginals `𝔼[X_j] = δ` alone. -/
+/-- Kopis-768 concrete `UnifiedROM.hDFR` bridge (`≤ 2⁻¹¹⁶` at `M = 10⁶`, conditional on `hfail`
+and per-key `KopisCoeffTailBound` at `2⁻¹⁴⁴`). -/
+abbrev kopis768_unifiedRom_hDFR_of_tail_le := @Xiphos.Kopis.kopis768_unifiedRom_hDFR_of_tail_le
+
+/-- Kopis-1024 concrete `UnifiedROM.hDFR` bridge (`≤ 2⁻¹⁴⁵` at `M = 10⁶`, conditional on `hfail`
+and per-key `KopisCoeffTailBound` at `2⁻¹⁷³`). -/
+abbrev kopis1024_unifiedRom_hDFR_of_tail_le := @Xiphos.Kopis.kopis1024_unifiedRom_hDFR_of_tail_le
+
+/-- Abstract disjoint-indicator sharpness toy showing `𝔼[⨆_j X_j] = M · δ` cannot be improved from
+per-key marginals `𝔼[X_j] = δ` alone (not a Kopis shared-secret witness). -/
 abbrev max_key_expect_sharp_counterexample := @Xiphos.Kopis.max_key_expect_sharp_counterexample
 
-/-- Kopis-768 repaired Assumption A4 (`γ = 255`, conditional on `(A, c)`-indexed
-`samplerDistAdvantage ≤ 2⁻²⁵⁶`, which asserts injectivity on admissible `A`). -/
-abbrev kopis768_admissibleKeySeededSpreadA4_255 :=
-  @Xiphos.Kopis.SpreadBridge.kopis768_admissibleKeySeededSpreadA4_255
+/-- Kopis-768 seeded-range admissible A4 (`γ = 242`, `admissibleSeededKopisPk`, conditional on
+`hSam` restricted to generated admissible matrices with `εSam ≤ 2⁻²⁴³`). -/
+abbrev kopis768_admissibleSeededKeySpreadA4_242 :=
+  @Xiphos.Kopis.SpreadBridge.kopis768_admissibleSeededKeySpreadA4_242
 
-/-- Kopis-1024 repaired Assumption A4 (`γ = 255`, conditional on `(A, c)`-indexed
-`samplerDistAdvantage ≤ 2⁻²⁵⁶`, which asserts injectivity on admissible `A`). -/
-abbrev kopis1024_admissibleKeySeededSpreadA4_255 :=
-  @Xiphos.Kopis.SpreadBridge.kopis1024_admissibleKeySeededSpreadA4_255
+/-- Kopis-1024 seeded-range admissible A4 (`γ = 242`, `admissibleSeededKopisPk`, conditional on
+`hSam` restricted to generated admissible matrices with `εSam ≤ 2⁻²⁴³`). -/
+abbrev kopis1024_admissibleSeededKeySpreadA4_242 :=
+  @Xiphos.Kopis.SpreadBridge.kopis1024_admissibleSeededKeySpreadA4_242
+
+/-- Kopis-768 composed tight QROM IND-CCA2 + U-12 capstone discharging spread (restricted `hSam`),
+`PublishedKeyDfrBound ≤ 2⁻¹¹⁶`, and `pkeChallengeDfr ≤ 2⁻¹³⁶`. -/
+abbrev kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le :=
+  @Xiphos.QROM.kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le
+
+/-- Kopis-1024 composed tight QROM IND-CCA2 + U-12 capstone discharging spread (restricted `hSam`),
+`PublishedKeyDfrBound ≤ 2⁻¹⁴⁵`, and `pkeChallengeDfr ≤ 2⁻¹⁶⁵`. -/
+abbrev kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le :=
+  @Xiphos.QROM.kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le
 
 /-- Kopis-768 QROM IND-CCA2 + U-12 capstone with spread and `εBadKey` discharged via
-`SpreadBridge` (DFR and `samplerDistAdvantage`/`genMatDistAdvantage` remain explicit). -/
+`SpreadBridge` (restricted `hSam` on generated admissible matrices; DFR and statistical
+`genMatDistAdvantage` remain explicit). -/
 abbrev kopis768_implicit_hq_goodCoins_spread_discharged_prob_le :=
   @Xiphos.Kopis.SpreadBridge.kopis768_implicit_hq_goodCoins_spread_discharged_prob_le
 
 /-- Kopis-1024 QROM IND-CCA2 + U-12 capstone with spread and `εBadKey` discharged via
-`SpreadBridge` (DFR and `samplerDistAdvantage`/`genMatDistAdvantage` remain explicit). -/
+`SpreadBridge` (restricted `hSam` on generated admissible matrices; DFR and statistical
+`genMatDistAdvantage` remain explicit). -/
 abbrev kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le :=
   @Xiphos.Kopis.SpreadBridge.kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le
 
-/-- Kopis-768 classical-ROM capstone with spread discharged by clamping bad matrices. -/
-abbrev kopis768_unified_rom_spread_discharged :=
-  @Xiphos.Kopis.SpreadBridge.kopis768_unified_rom_spread_discharged
+/-- Kopis-768 classical-ROM capstone with spread discharged at `γ = 242` (`εSamVec ≤ 2⁻²⁴³`,
+`εSamEmb ≤ 2⁻²⁵⁶`, restricted to generated admissible matrices) and all 15 computational terms in
+`unifiedCapTotal` coupled back to real unclamped `ucfg`. -/
+abbrev kopis768_unified_rom_spread_discharged_242 :=
+  @Xiphos.Kopis.SpreadBridge.kopis768_unified_rom_spread_discharged_242
 
-/-- Kopis-1024 classical-ROM capstone with spread discharged by clamping bad matrices. -/
-abbrev kopis1024_unified_rom_spread_discharged :=
-  @Xiphos.Kopis.SpreadBridge.kopis1024_unified_rom_spread_discharged
+/-- Kopis-1024 classical-ROM capstone with spread discharged at `γ = 242` (`εSamVec ≤ 2⁻²⁴³`,
+`εSamEmb ≤ 2⁻²⁵⁶`, restricted to generated admissible matrices) and all 15 computational terms in
+`unifiedCapTotal` coupled back to real unclamped `ucfg`. -/
+abbrev kopis1024_unified_rom_spread_discharged_242 :=
+  @Xiphos.Kopis.SpreadBridge.kopis1024_unified_rom_spread_discharged_242
 
 /-- Tightened implicit-`H_q(ct)` QROM IND-CCA2 + U-12 theorem eliminating `2(M+1)·q_ss` from `Qct³`
 and `M` and `q_ss` from `goodCoins` (`48·q_FO²·εDfr`, pays `4·εBadKey`). -/
@@ -656,28 +698,33 @@ abbrev honest_implicit_hq_poly_ind_cca2_u12_prob_le :=
 abbrev honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le :=
   @Xiphos.QROM.honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le
 
-/-- Computable sparse `D_FO` lookup oracle equivalent to `implicitHqRecordedOracle`. -/
+/-- Computable sparse `D_FO` lookup oracle equivalent to `implicitHqRecordedOracle` (Tier 2
+`assert_computable +choice`; games still call `implicitHqRecordedOracle`). -/
 abbrev implicitHqRecordedOracleSparse := @Xiphos.QROM.implicitHqRecordedOracleSparse
 
 /-- Active `qD = 1` witness for `honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le` with
-`1/32 < |LHS| ≤ RHS < 1/4 < 1`, `εDfr = 1/2²⁰`, `badPublishedKeyProb = 2047/1048576 ≤ 1/512`,
-and `aeadIndCpaAdvantage = 0`. -/
+`1/32 < |LHS| ≤ RHS < 1/4`, `εDfr = 1/2²⁰`, `badPublishedKeyProb = 2047/1048576 ≤ 1/512`, and
+`aeadIndCpaAdvantage = 0` (RO answers inert; signal flows through U-12 tweak forgery). -/
 abbrev honest_implicit_hq_goodCoins_active_qD1_test :=
   @Xiphos.QROM.honest_implicit_hq_goodCoins_active_qD1_test
 
 /-- Active `qD = 1` witness for `honest_implicit_hq_ind_cca2_u12_prob_le` with
-`1/32 < |LHS| ≤ RHS < 1/2 < 1`. -/
+`1/32 < |LHS| ≤ RHS < 1/2`. -/
 abbrev honest_implicit_hq_active_qD1_test :=
   @Xiphos.QROM.honest_implicit_hq_active_qD1_test
 
 /-- Implicit-`H_q(ct)` QROM capstone with seeded single-guess OW bridged to `mKeyOwCpaGame` plus
-`samplerDistAdvantage`. -/
+`samplerDistAdvantage` (`2·(q_FO+q_ss)·(√mKeyOwCpaGame + √samplerDistAdvantage)`). -/
 abbrev honest_implicit_hq_goodCoins_ind_cca2_u12_mKeyOwCpa_prob_le :=
   @Xiphos.QROM.honest_implicit_hq_goodCoins_ind_cca2_u12_mKeyOwCpa_prob_le
 
-/-- Reduced 28-field `LiveHop12Witness` (down from 66 fields; `εTable13`/`εTable32` remain unreduced
-and the Wave 11 `ImplicitHq` stack bypasses this structure). -/
+/-- Reduced 28-field `LiveHop12Witness` (down from 66 fields; `qD = 0` witness inhabited via
+`reducedLiveHop12_q0_witness_exists`; `εTable13`/`εTable32` remain unreduced and the Wave 11/12
+`ImplicitHq` stack bypasses this structure). -/
 abbrev reduced_live_hop12_conditional_prob_le :=
   @Xiphos.QROM.reduced_live_hop12_conditional_prob_le
+
+/-- Concrete `M = 2, m = 1, qD = 0, qRO = 0` inhabitance witness for `ReducedLiveHop12Witness`. -/
+abbrev reducedLiveHop12_q0_witness_exists := @Xiphos.QROM.reducedLiveHop12_q0_witness_exists
 
 end Xiphos.TrustedDefs
