@@ -43,6 +43,7 @@ public import Xiphos.QROM.CandidateExtraction
 public import Xiphos.QROM.FailureReduction
 public import Xiphos.QROM.UnpublishedAndIntegrity
 public import Xiphos.QROM.LiveCapstone
+public import Xiphos.QROM.ImplicitHq
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge
@@ -905,6 +906,45 @@ assert_axioms Xiphos.QROM.legacy_liveHop12_coll_drop_unsat
 assert_axioms Xiphos.QROM.legacy_liveHop12_c2_gap_unsat
 assert_axioms Xiphos.QROM.legacy_liveHop12_c2_gap_hyps_sat
 assert_axioms Xiphos.QROM.colliding_pke_simCandSsSet_ge_two
+-- Implicit H_q(ct) Multi-Key Xiphos QROM Redesign (Xiphos/QROM/ImplicitHq.lean; Tier 2)
+-- Eliminates liveSimOracleFull, hMsgComplete, hMatchCap, εTable13, εTable32, and LiveHop12Witness.
+assert_axioms Xiphos.QROM.firstGoodPublishedIdx_spec
+assert_axioms Xiphos.QROM.firstGoodPublishedIdx_isSome_of_exists
+assert_axioms Xiphos.QROM.hSsSlot_injective
+assert_axioms Xiphos.QROM.hSsOfQ_uniform_eq
+assert_axioms Xiphos.QROM.avg_hSsOfQ_eq
+assert_axioms Xiphos.QROM.findPublishedDivIdx_eq_some_iff
+assert_axioms Xiphos.QROM.findPublishedDivIdx_eq_none_iff
+assert_axioms Xiphos.QROM.implicitHqRecordedOracle_eq_validHq_of_good
+assert_axioms Xiphos.QROM.norm_sq_subsetProj_stdDecompLocal_none
+assert_axioms Xiphos.QROM.norm_sq_subsetProjAtDB_decompAllOnDB_le
+assert_axioms Xiphos.QROM.norm_sq_eq_pair_decompLocal2_le
+assert_axioms Xiphos.QROM.norm_sq_eq_pair_decompAllOnDB_le
+assert_axioms Xiphos.QROM.avg_norm_sq_isSome_coord_le
+assert_axioms Xiphos.QROM.avg_norm_sq_isSome_coord_except_le
+assert_axioms Xiphos.QROM.avg_programFiber_eq
+assert_axioms Xiphos.QROM.multi_hidden_fiber_event_prob_le
+assert_axioms Xiphos.QROM.impl_game0_to_game1a_prob_le
+assert_axioms Xiphos.QROM.impl_game1a_to_game1b_prob_le
+assert_axioms Xiphos.QROM.impl_game1b_to_game1c_eq
+assert_axioms Xiphos.QROM.impl_game1c_to_game1d_prob_le
+assert_axioms Xiphos.QROM.badFoEntry_card_div_le
+assert_axioms Xiphos.QROM.impl_game1d_to_game1e_prob_le
+assert_axioms Xiphos.QROM.mixedStateAtAux2_norm
+assert_axioms Xiphos.QROM.impl_game1e_to_noXStar_prob_le
+assert_axioms Xiphos.QROM.implRecUnitary_isUnitary
+assert_axioms Xiphos.QROM.implCompHssStepOpt_isUnitary
+assert_axioms Xiphos.QROM.norm_mixedInitState_ihq
+assert_axioms Xiphos.QROM.schedMatchingPos_length
+assert_axioms Xiphos.QROM.mixedStateBeforePos_norm
+assert_axioms Xiphos.QROM.schedMatchingPos_foSs_length
+assert_axioms Xiphos.QROM.implCompOutProj_isProj
+assert_axioms Xiphos.QROM.probImplG3_eq_game3Gen
+assert_axioms Xiphos.QROM.impl_hop3_genSecret_prob_le
+assert_axioms Xiphos.QROM.impl_hop34_mlwr_prob_le
+assert_axioms Xiphos.QROM.impl_game4_aead_indCpa_prob_eq
+assert_axioms Xiphos.QROM.honest_implicit_hq_ind_cca2_u12_prob_le
+assert_axioms Xiphos.QROM.honest_implicit_hq_nondegenerate_qD1_inst
 
 -- Stage-1 Constant-Time Leakage Supporting Lemmas & Adapters (Xiphos/Leakage/*.lean)
 assert_computable Xiphos.Leakage.symDecryptSelectMasked

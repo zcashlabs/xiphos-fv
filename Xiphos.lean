@@ -43,6 +43,7 @@ public import Xiphos.QROM.CandidateExtraction
 public import Xiphos.QROM.FailureReduction
 public import Xiphos.QROM.UnpublishedAndIntegrity
 public import Xiphos.QROM.LiveCapstone
+public import Xiphos.QROM.ImplicitHq
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge
