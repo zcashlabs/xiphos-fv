@@ -42,3 +42,16 @@
 | `./scripts/check_build_coverage.sh` | **PASS** | `3 target(s)`, `66 module(s), all covered` |
 | `python3 scripts/check_rust_vectors.py --vectors-json vectors/xiphos768.json --require-ref` | **PASS** | `EXTERNAL-REF VERIFIED`, SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7` |
 | Physical `TrustBoundary.lean` pin census | **PASS** | `1,205` total (`991 assert_axioms` [`T0=113, T1=77, T2=801`] + `214 assert_computable` [`T0=59, T1=0, T2=155`], `0 +native`) |
+
+## Named FV Skill Runs on `c31316a` (`git diff 52ba33c..c31316a`)
+
+Remote Lean CI on `c31316a`: run [`52639241821`](https://github.com/zcashlabs/xiphos-fv/actions/runs/52639241821) `completed / success` (`2m16s`).
+
+| Skill / Check | SHA Audited | Result | Key Output |
+|---|---|---|---|
+| `fv-preflight` | `c31316a` | **PASS** | Zero code/proof/pin/trust changes (`TrustBoundary.lean` unchanged: `1,205` pins, `991 assert_axioms [T0=113, T1=77, T2=801]` + `214 assert_computable [T0=59, T1=0, T2=155]`, `0 +native`); `0` forbidden tokens, `0` `set_option`, `0` `noncomputable def` additions, `0` umbrella imports. |
+| `spec-fidelity-audit` | `c31316a` | **PASS** | All Part A items (`G1–G5`, `M4`, `M5/I1`, `D1`, `D2`) match actual Lean statements; `docs/claims-relabel-gates.md` accurately lists open `M1–M3` (Wave 14) and `C4-01..04`; `0` overstated headline hits (`IND-CCA2 + U-12`, `Adaptive IND-CCA2`, `full hybrid IND-CCA2`, `ciphertext/key anonymity`, `constant-time fallback`); all referenced SHAs valid (`52ba33c`, `e99726e`, `95b78d1`, `e517076`). |
+| `proof-comment-style` | `c31316a` | **PASS** | `8/8` `.lean` files comment-stripped byte-identical to `52ba33c` (`Capstones`, `QROM/Capstones`, `QROM/InteractiveQROM`, `QROM/KopisTight`, `Security/Game234`, `Security/Model`, `Security/UnifiedROM`, `TrustedDefs`); `0` added lines `> 100` cols (`doc_long = 0`, `code_long = 0`); `0` red flags (`§[0-9]`, `Step [0-9]`, `Fiat-Shamir`, unspaced em-dashes); `0` undocumented new declarations (mechanical regex false-positive on `Model.lean:443` docstring phrase `"structure only"` confirmed prose); `bad_rows = 0` across all `6` Markdown files. |
+| `auditor` (swarm seq `74`, read-only) | `c31316a` | **PASS** (`0 CRIT, 0 HIGH, 0 MED, 0 LOW` blocking) | Independently verified `fv-preflight`, `spec-fidelity-audit`, and `proof-comment-style` across `52ba33c..c31316a`; zero findings. |
+
+*Note on ledger policy:* Every ledger (`wave13-status.md`, `claims-relabel-gates.md`, `wave14-gates.md`, and later waves) records each named FV skill run (`fv-preflight`, `spec-fidelity-audit`, `proof-comment-style`, `auditor`) per SHA with `PASS`/`FAIL` and key output.
