@@ -28,7 +28,8 @@
 | Gate / Skill | Result | Evidence |
 |---|---|---|
 | Committee audit on `e99726e` (pre-follow-up) | **FIX-BEFORE-SIGN-OFF** | Astra `0/0/4/5`, Fable `0/0/4/9`, Carbon `0/1/3/3` (+ `C4-01..04`); prose/GFM only, `0 CRIT`, all fixed in `e517076` |
-| Committee confirmation on `95b78d1` | **PASS / 3 LOW** | Carbon `PASS`, Fable 5.2 `PASS`, Astra 6.3 `0/0/0/3 LOW` (all 3 LOW + 2 Fable nits fixed in this polish commit) |
+| Committee confirmation on `95b78d1` | **PASS / 3 LOW** | Carbon `PASS`, Fable 5.2 `PASS`, Astra 6.3 `0/0/0/3 LOW` (all 3 LOW + 2 Fable nits fixed in `c31316a`) |
+| Committee confirmation on `c31316a` | **PASS** | Astra 6.3 **`PASS`** (all 3 LOW + 2 Fable nits closed; `8/8` byte-identical, `19` tables / `182` rows / `740` cells) |
 | Remote Lean CI on `95b78d1` | **PASS** | Run [`52638696150`](https://github.com/zcashlabs/xiphos-fv/actions/runs/52638696150) `completed / success` (`2m41s`) |
 | Prose-only diff vs. `52ba33c` (comment-stripped byte-equality) | **PASS** | `8/8` `.lean` files byte-identical (exact string/char-aware Lean lexer) |
 | `proof-comment-style` line width (`≤ 100` cols) & red-flag grep | **PASS** | `STYLE CHECK: PASS` (`0` added lines `> 100` cols, `0` red flags; `UnifiedROM.lean:70-72` wrapped before commit) |
