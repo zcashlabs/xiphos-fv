@@ -20,6 +20,13 @@ Wave 13 branches off `main` at `52ba33c` (`52ba33cf2417f3319453b4a9e8ec4ae4349e1
 
 ## 3. Mutation Tests & Verification
 
-- **`RES-M2`** (`smp.programHFO` → `ctx.hFO` in `canonicalKdfDecap`): **KILLED** (semantically fails in `canonicalKdfDecap_sameEpk_uses_programHFO` and `r0Diff_reducedProbNoUnpub_eq_eighth`).
-- **`RES-M3`** (drop `isDiffEpkForgery` branch in `canonicalKdfDecap`): **KILLED** (semantically fails in `r0Diff_reducedProbNoUnpub_eq_eighth`).
-- Joint-inhabitant & `MED-N4` mutation suite + full CI gates (`lake build --wfail Xiphos MetaCheck CensusCheck`, `check_endpoint_census.sh`, `check_csimp_census.sh`, `check_no_umbrella_imports.sh`, `check_build_coverage.sh`, `check_rust_vectors.py --require-ref`) run on the integrated HEAD before committee review.
+Executed on `8f0f7b5` in isolated `/tmp` scratch copies (all cleaned up afterwards), zero repo edits:
+- **`RES-M2`** (`smp.programHFO` → `ctx.hFO` in `canonicalKdfDecap`): **SEMANTIC-KILL** (`L1969` `rfl` failed in `canonicalKdfDecap_sameEpk_uses_programHFO`; `L2507` `simp` failed in `r0Diff_reducedProbNoUnpub_eq_eighth`).
+- **`RES-M3`** (`else if isDiffEpkForgery qStar q then` → `else if false then` in `canonicalKdfDecap`): **SEMANTIC-KILL** (`L2488` `rewrite` failed in `r0Diff_reducedProbNoUnpub_eq_eighth`).
+- **`RES-M4`** (`r0Diff_reducedProbNoUnpub_eq_eighth`: `1 / 8 → 1 / 4`): **SEMANTIC-KILL** (`L2426`, `L2641`).
+- **`W13-M1`** (`kopisDivs1M`: `j.val → j.val / 2`): **SEMANTIC-KILL** (`L2611` type mismatch).
+- **`W13-M2`** (`kopis768_implicit_hq_tight_joint_witness`: `2 ^ 136 → 2 ^ 137`): **`RESOURCE-EXHAUSTION`** (`maxRecDepth` at `L3053`; not counted as a semantic kill).
+- **`W13-M3`** (`kopis_scaledIdMat_noiseP_bounds`: `P.shiftPT - 1 < P.logP - 2` → `P.shiftPT ≤ P.logP`): **SEMANTIC-KILL** (`L2824`, `L2863` type mismatch).
+- **`W13-M4`** (`r0SsKdf_reducedProbNoUnpub_eq`: `3 / 4 → 7 / 8`): **SEMANTIC-KILL** (`L3415`, `L3597` unsolved goals).
+
+All 6 local CI gates passed on `8f0f7b5` (`lake build --wfail Xiphos MetaCheck CensusCheck`: `3,262` jobs, `0` errors/warnings; `289/289` endpoints; `0` `csimp`; `0` umbrella imports; `3` targets / `66` modules; Rust vectors `EXTERNAL-REF VERIFIED`, SHA-256 `a81e00db0d3b33c5ea32dbc3b1887545ec8dfc0a02e4e164609363363cae87b7`), and all `14/14` new pins report strictly `[propext, Classical.choice, Quot.sound]`.
