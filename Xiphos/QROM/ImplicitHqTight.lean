@@ -45,11 +45,14 @@ The concrete arithmetic theorems are formula evaluations of the statistical subt
 `εSpreadUnpub := εSpread` and `pkeChallengeDfr ≤ δ`, excluding `8 * εBadKey` (two-bit;
 `6 * εBadKey` for Wave 11), `2 * qD * εBadSingle` (when `εSpreadUnpub` carries a bad-matrix tail),
 `2 * qD * εFresh`, and computational terms (`2 * (q_FO + q_ss) * √Adv_OW`, sampler, and MLWR terms).
-They treat `PublishedKeyDfrBound` as a parameter `δ`: even independence across the `M` keys still
-yields `𝔼[max_j X_j] ≈ 1 - (1 - δ)^M ≈ M * δ`. Closing the 20-bit gap between single-key DFRs
-(`2^-136`/`2^-165`) and `M`-key union-bound marginals (`2^-116`/`2^-145`) requires sub-exponential
-tail concentration of the per-key DFR over `(s, ρ_j)` (or pulling `⨆ j` outside `𝔼`). At
-`δ = 2^-116`, Kopis-768 exceeds `2^18 > 1` at `q = 2^64` (max `q = 2^54`).
+They treat `PublishedKeyDfrBound` as a parameter `δ`: independence across the `M` keys alone
+still permits `M * δ`-order `𝔼[max_j X_j]` (`1 - (1 - δ)^M` holds only for independent Bernoulli
+indicators of mean `δ`, whereas `pkeKeyDfr` takes values in `[0, 1]`), so independence cannot
+establish a better universal guarantee; the Lean union bound itself is sound. Closing the 20-bit
+gap between single-key DFRs (`2^-136`/`2^-165`) and `M`-key union-bound marginals
+(`2^-116`/`2^-145`) requires sub-exponential tail concentration of the per-key DFR over `(s, ρ_j)`
+(or pulling `⨆ j` outside `𝔼`). At `δ = 2^-116`, Kopis-768 exceeds `2^18 > 1` at `q = 2^64`
+(max `q = 2^54`).
 -/
 
 namespace Xiphos.QROM

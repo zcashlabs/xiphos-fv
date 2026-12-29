@@ -53,9 +53,10 @@ the classical-ROM capstone (`UnifiedROM.hSpread`, discharged via matrix clamping
   `SeedAvgUnpubSpreadBound`, `PublishedKeySpreadBound`, and `badPublishedKeyProb` discharged
   to explicit restricted `genSecret` and `genMat` XOF advantages.
 * `kopis{768,1024}_unified_rom_spread_discharged` and `_242` — classical-ROM capstones removing
-  the unsatisfiable global `hSpread` hypothesis (see `not_fixedKeySeededSpreadAssumptionA4_of_pos`)
-  via matrix clamping inside the proof and coupling all 15 computational terms in
-  `unifiedCapTotal` back to the real unclamped `ucfg`.
+  the global `UnifiedROM.hSpread` hypothesis (ASSUMED — plausible, unproved;
+  `not_fixedKeySeededSpreadAssumptionA4_of_pos` refutes only unconstrained algebraic `pk = ⟨0, 0⟩`,
+  not wire-level `genMat (pkSeed pk)`) via matrix clamping inside the proof and coupling all 15
+  computational terms in `unifiedCapTotal` back to the real unclamped `ucfg`.
 
 ## Quantifier and efficiency disclosures
 * **Restricted non-uniform `genSecret` distinguishers:** All theorems restrict `hSam` / `hSamVec`
@@ -5157,11 +5158,12 @@ theorem kopis_unifiedCapTotal_clamp_le
     A hqRO hqD hbad1
 
 /-- **Kopis-768 Classical-ROM IND-CCA2 + U-12 Capstone with `hSpread` discharged (`M = 10 ^ 6`,
-parametric in `γ, τHalf, εSamVec, εSamEmb, dfrExp`).** Eliminates the unsatisfiable global
-`UnifiedROM.hSpread` hypothesis via matrix clamping inside the proof and couples all 15
-computational terms back to the real unclamped `unifiedCapTotal ucfg` via
-`kopis_unifiedCapTotal_clamp_le`. Restricts `hSamVec` to generated admissible matrices; keeps
-`hSamEmb`, `genMatDistAdvantage`, and `dfrExp` explicit. -/
+parametric in `γ, τHalf, εSamVec, εSamEmb, dfrExp`).** Eliminates the global
+`UnifiedROM.hSpread` hypothesis (ASSUMED — plausible, unproved;
+`not_fixedKeySeededSpreadAssumptionA4_of_pos` refutes only unconstrained algebraic `pk = ⟨0, 0⟩`)
+via matrix clamping inside the proof and couples all 15 computational terms back to the real
+unclamped `unifiedCapTotal ucfg` via `kopis_unifiedCapTotal_clamp_le`. Restricts `hSamVec` to
+generated admissible matrices; keeps `hSamEmb`, `genMatDistAdvantage`, and `dfrExp` explicit. -/
 theorem kopis768_unified_rom_spread_discharged
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
