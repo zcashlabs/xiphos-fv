@@ -5,6 +5,7 @@ public import Xiphos.QROM.MixedCompressed
 public import Xiphos.QROM.LocalValidation
 public import Xiphos.QROM.CandidateExtraction
 public import Xiphos.QROM.FailureReduction
+public import Xiphos.QROM.FailingGracefully
 public import Xiphos.QROM.UnpublishedAndIntegrity
 public import Xiphos.Security.MLWR
 public import Xiphos.Security.Game234
@@ -25,19 +26,29 @@ collisions / unpublished diversifiers / guarded AEAD integrity (`UnpublishedAndI
 two-oracle `O2H` (`MultiOracle` + `O2H`), seeded-to-MLWR reduction (`MLWR`), and AEAD IND-CPA
 (`Game234`).
 
-## Honest Status of Each Hop (Wave 9 R2)
+## Honest Status of Each Hop (Wave 10)
 * **Game 0 → 1** (*CLOSED, internal*): `honest_game01_hop_prob_le`.
-* **Game 1 → 2** (*CONDITIONAL on `LiveHop12Witness`*): `live_hop12_zero_residual_prob_le`
-  (name retained for API compatibility; **not** zero-residual!).
-  - *Fixed in Wave 9*: (1) `hDiffStart`/`hDiffEnd` now use the real sampled `hKdf` (eliminating
+* **Game 1 → 2** (*CONDITIONAL on `LiveHop12Witness`*): `live_hop12_conditional_prob_le`
+  (renamed from `live_hop12_zero_residual_prob_le`; **not** zero-residual!).
+  - *Fixed in Wave 9*: (1) `hDiffStart`/`hDiffEnd` use the real sampled `hKdf` (eliminating
     the `9366914` random-vs-zero KDF contradiction, proved internally via
     `diff_epk_guard_real_kdf_sampled_prob_le` + `programHKdfDiffEpk`); (2) `pkHashNoColl` is
     carried consistently through `hSame*`/`hDiff*`/`hFfpEnd` and restored internally via
     `honest_game2_to_noColl_prob_le`.
-  - *Still OPEN / CONDITIONAL*: (a) endpoints run on `honestGame1Tables` while middle fields
-    run on `honestGame3Tables` (Fable C2); (b) `kdfAlg`/`kdfProj`, `intRealDecap`,
-    `diffRealDecap`, `extSpecs`, and `ffpGame` are witness-chosen rather than structurally
-    compiled from `A` and `cfg.alg` (Carbon 3.1 / Fable C3).
+  - *Fixed in Wave 10*: (3) **Fable C2 table-programming separation**: `honestGame1Tables`
+    vs `honestGame3Tables` mismatches are no longer forced under a statistical budget; they are
+    explicitly separated into nonnegative terms `εTable13` and `εTable32` in `liveHop12Bound`
+    (outside `liveQromStatOverhead`; still **unreduced**!). (4) **Pinned `ffpGame`**:
+    `LiveHop12Witness.ffpGame` is no longer witness-chosen; `ffpLink` and `hFfpInd` are pinned
+    directly to `(canonicalMFfpNgGameOfCfg cfg).toGame` (using `cfg.alg`,
+    `cfg.secretDist × uniform (Fin M → T.Seed)`, and the real PKE `failCheck`).
+    (5) `kdfG` and `kdfH` are pinned directly to `programHKdf` and `ctx.hKdf` (`kdfAgree`
+    proved internally via `programAt_ne`).
+  - *Still OPEN / CONDITIONAL*: `εTable13`/`εTable32` are unreduced explicit gaps;
+    `kdfAlg`/`kdfProj` (coupled only to `A.qRO .H_KDF`), `intOtherDecap`/`intRealDecap`,
+    `diffOtherDecap`/`diffRealDecap`, `extSpecs`/`extFinalSteps`/`extProj`/`extInit`, and
+    `ffpChain`/`ffpInit`/`ffpPreStep`/`ffpRS`/`ffpLastState`/`ffpReadCand` remain witness-chosen
+    rather than structurally compiled from `A` and `cfg.alg` (Carbon 3.1 / Fable C3).
 * **Game 2 → 2.25** (*INTERNAL, unbounded term*): `live_game2_to_game225_ctColl_le` charges
   published-key collisions plus `honestCtCollProb` (left as an explicit term on the RHS).
 * **Game 2.25 → 2.5** (*CLOSED, internal — CF-02*): `live_game225_to_game25_ow_le` proves the
@@ -53,10 +64,12 @@ two-oracle `O2H` (`MultiOracle` + `O2H`), seeded-to-MLWR reduction (`MLWR`), and
   `live_hop3_genSecret_prob_le`, `live_hop34_mlwr_prob_le` (`HonestMlwrBridge` uses seeded MLWR
   with seed visible to the distinguisher).
 * **Simulator scope**: `liveSimOracleFull` brute-forces `msgEnum × Fin M` over a total `hFO`
-  table (unbounded/information-theoretic simulator); `honest_live_qrom_ind_cca2_u12_prob_le`
-  requires `hMsgComplete : ∀ msg : T.Msg, msg ∈ msgEnum`.
+  table (unbounded/information-theoretic simulator). The decorative unused `hMsgComplete`
+  parameter was dropped in Wave 10: the reduction holds for any fixed `msgEnum : List T.Msg`,
+  while faithful simulation of the full message space requires passing a complete `msgEnum`.
 * **Mechanized R2 counterexamples**: `legacy_liveHop12_kdf_mismatch_unsat`,
-  `legacy_liveHop12_coll_drop_unsat`, and `colliding_pke_simCandSsSet_ge_two`.
+  `legacy_liveHop12_coll_drop_unsat`, `legacy_liveHop12_c2_gap_unsat`, and
+  `colliding_pke_simCandSsSet_ge_two`.
 -/
 
 namespace Xiphos.QROM
@@ -98,33 +111,36 @@ abbrev LiveFbTbl (T : XiphosTypes) (m : ℕ) := T.Seed × T.CtHash → BitVec m
 abbrev LiveFoTbl (T : XiphosTypes) (m : ℕ) := T.Msg × T.PkHash → BitVec m
 
 /-- Shorthand for the Hop 1 → 2 overhead bound with tight `(qD + 1) * δInd` failure term,
-symmetric Game 1 / Game 2 collision-free truncation, and real-`hKdf` hidden-`ss*` fiber decoupling
-in the different-`epk` challenge guard. -/
+symmetric Game 1 / Game 2 collision-free truncation, real-`hKdf` hidden-`ss*` fiber decoupling
+in the different-`epk` challenge guard, and explicit unreduced table-programming gaps
+`εTable13` / `εTable32` (separating `honestGame1Tables` from `honestGame3Tables`). -/
 noncomputable abbrev liveHop12Bound {T : XiphosTypes} {M m qD γ : ℕ}
     {PubData SecData State_ffp : Type} [Fintype PubData] [Fintype SecData] [Fintype State_ffp]
     (cfg : HonestQromConfig T M m) (qRO : XiphosOracleId → ℕ) (pt : T.Plaintext)
     (intAdv : AeadIntCtxtAdversary T.AeadCt) (εFresh : ℝ)
     (ffpGm : MFfpNgGame PubData SecData (Fin M) T.Msg T.FoRand)
     (ffpAdv : MFfpNgAdv PubData (Fin M) T.Msg T.FoRand State_ffp qD)
-    (δInd : ℝ) : ℝ :=
+    (δInd εTable13 εTable32 : ℝ) : ℝ :=
   2 * (((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ m : ℝ)) +
   unpubDivError M (qRO .H_div) (qRO .H_pk) qD (2 ^ m) (2 ^ m) γ +
+  εTable13 +
   ((aeadIntCtxtAdvantage cfg.alg pt intAdv).toReal + (qD : ℝ) * εFresh +
     4 * (qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ)) +
   gammaSpreadError qD (qRO .H_FO) γ +
-  (2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv ffpGm ffpAdv + ((qD : ℝ) + 1) * δInd)
+  (2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv ffpGm ffpAdv + ((qD : ℝ) + 1) * δInd) +
+  εTable32
 
-/-- Total per-bit overhead expression for the honest live QROM capstone. -/
+/-- Total per-bit overhead expression for the honest live QROM conditional sub-reduction. -/
 noncomputable abbrev liveQromPerBitBound {T : XiphosTypes} {M m qD γ : ℕ}
     {PubData SecData State_ffp : Type} [Fintype PubData] [Fintype SecData] [Fintype State_ffp]
     (cfg : HonestQromConfig T M m) (qRO : XiphosOracleId → ℕ) (pt : T.Plaintext)
     (intAdv : AeadIntCtxtAdversary T.AeadCt) (εFresh : ℝ)
     (ffpGm : MFfpNgGame PubData SecData (Fin M) T.Msg T.FoRand)
     (ffpAdv : MFfpNgAdv PubData (Fin M) T.Msg T.FoRand State_ffp qD)
-    (δInd ctCollTerm owTerm : ℝ) (matchCap : ℕ)
+    (δInd εTable13 εTable32 ctCollTerm owTerm : ℝ) (matchCap : ℕ)
     (εGenSecret εMlwrKeys εMlwrCt : ℝ) : ℝ :=
   2 * ((qRO .H_div : ℝ) + (qRO .H_fb : ℝ)) / Real.sqrt (2 ^ m : ℝ) +
-  liveHop12Bound (γ := γ) cfg qRO pt intAdv εFresh ffpGm ffpAdv δInd +
+  liveHop12Bound (γ := γ) cfg qRO pt intAdv εFresh ffpGm ffpAdv δInd εTable13 εTable32 +
   (((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ m : ℝ) + ctCollTerm) +
   owTerm +
   (2 * (qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ) + (qD : ℝ) * (matchCap : ℝ) / (2 ^ m : ℝ)) +
@@ -1619,11 +1635,11 @@ theorem live_hop1_extract_hybrid_prob_le {X Z α : Type*} [Fintype X] [Decidable
 section Hop12
 
 variable {T : XiphosTypes} {M m qD γ : ℕ}
-  {W X_ext Z_ext α_ext PubData SecData State_ffp Z_int : Type}
+  {W X_ext Z_ext α_ext State_ffp Z_int : Type}
   [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
   [Fintype X_ext] [DecidableEq X_ext] [Fintype Z_ext] [Fintype α_ext] [DecidableEq α_ext]
-  [Fintype PubData] [Fintype SecData] [Fintype State_ffp] [Fintype Z_int]
+  [Fintype State_ffp] [Fintype Z_int]
 
 /-- Program `H_KDF` on the distinct-`epk` challenge-`ss*` entries
 `{(kaAgree ivkC epk, epk, ss*) | epk ≠ cfg.epkStar}` to return `kFresh epk`. -/
@@ -2134,32 +2150,98 @@ theorem same_epk_guard_sampled_masked_prob_le {Ctx : Type*} {T : XiphosTypes} {M
     exact div_nonneg (Finset.sum_nonneg fun _ _ =>
       Finset.sum_nonneg fun _ _ => by split_ifs <;> positivity) (Nat.cast_nonneg _)
 
+/-- Canonical multi-key HHM22 `M-FFP-NG` game pinned directly to `cfg.alg` and `cfg`'s honest
+key-generation distribution `cfg.secretDist × uniform (Fin M → T.Seed)`. Prevents a
+`LiveHop12Witness` from choosing a degenerate `failCheck` or favorable `keyDist`. -/
+noncomputable def canonicalMFfpNgGameOfCfg {T : XiphosTypes} {M m : ℕ}
+    [Fintype T.SecretVec] [Fintype T.Pk]
+    (cfg : HonestQromConfig T M m) : CanonicalMFfpNgGame T M where
+  alg := cfg.alg
+  keyDist :=
+    letI : Fintype T.Seed := T.fintypeSeed
+    letI : Nonempty T.Seed := T.nonemptySeed
+    { w := fun sec => (cfg.secretDist sec.1).toReal * (Fintype.card (Fin M → T.Seed) : ℝ)⁻¹
+      w_nonneg := fun _ => mul_nonneg ENNReal.toReal_nonneg (by positivity)
+      sum_w_eq_one := by
+        rw [Fintype.sum_prod_type]
+        simp_rw [← Finset.mul_sum, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+        have hne : (Fintype.card (Fin M → T.Seed) : ℝ) ≠ 0 :=
+          Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+        simp_rw [mul_inv_cancel₀ hne, mul_one]
+        exact pmf_sum_toReal_eq_one cfg.secretDist }
+
+/-- `canonicalMFfpNgGameOfCfg` uses `cfg.alg` definitionally. -/
+@[simp] theorem canonicalMFfpNgGameOfCfg_alg {T : XiphosTypes} {M m : ℕ}
+    [Fintype T.SecretVec] [Fintype T.Pk] (cfg : HonestQromConfig T M m) :
+    (canonicalMFfpNgGameOfCfg cfg).alg = cfg.alg := rfl
+
+/-- `canonicalMFfpNgGameOfCfg` assigns exact honest weight `cfg.secretDist(s) / |Seed|^M`. -/
+theorem canonicalMFfpNgGameOfCfg_keyDist_w {T : XiphosTypes} {M m : ℕ}
+    [Fintype T.SecretVec] [Fintype T.Pk] (cfg : HonestQromConfig T M m)
+    (sec : T.SecretVec × (Fin M → T.Seed)) :
+    letI : Fintype T.Seed := T.fintypeSeed
+    (canonicalMFfpNgGameOfCfg cfg).keyDist.w sec =
+      (cfg.secretDist sec.1).toReal * (Fintype.card (Fin M → T.Seed) : ℝ)⁻¹ := rfl
+
 /-- **Hop 1 → 2 witness (CF-01, CONDITIONAL — NOT zero-residual).**
 * **Fixed in Wave 9 R2**:
   1. Random-vs-zero KDF contradiction (`9366914` Astra CRITICAL-1 / Fable C1) eliminated:
-     `hDiffStart` and `hDiffEnd` now integrate over `honestCtxNoSsKdfDist × uniform ss × uniform hKdf`
+     `hDiffStart` and `hDiffEnd` integrate over `honestCtxNoSsKdfDist × uniform ss × uniform hKdf`
      with the **actual sampled `hKdf`** (never `ctx.withKdf (fun _ => 0#m)`).
   2. Dropped collision-free restriction (`9366914` Astra CRITICAL-2) eliminated:
      `hSameStart`, `hSameEnd`, `hDiffStart`, `hDiffEnd`, and `hFfpEnd` (`probHonestGame2NoColl`)
      all carry `pkHashNoColl` consistently.
+* **Fixed in Wave 10**:
+  3. **Fable C2 table-programming separation**: `probKdfGuard → probSameStart` (`honestGame3Tables`)
+     and `probFfpEnd` (`honestGame3Tables` end) `→ probHonestGame2NoColl` (`honestGame1Tables`)
+     now carry explicit nonnegative gaps `εTable13` and `εTable32` (added to `liveHop12Bound`,
+     outside `liveQromStatOverhead`), so the computational Game-1 ↔ Game-3 gap is no longer forced
+     under a statistical budget.
+  4. **Pinned `ffpGame` (Workstream 4)**: `ffpGame` is removed as a witness-chosen field;
+     `ffpLink` and `hFfpInd` are pinned directly to `(canonicalMFfpNgGameOfCfg cfg).toGame`
+     (exact `cfg.alg`, `cfg.secretDist × uniform (Fin M → T.Seed)`, real PKE `failCheck`).
+  5. **Pinned `kdfG` / `kdfH`**: `hKdfStart` and `hKdfEnd` now use `programHKdf` and `ctx.hKdf`
+     directly; off-fiber agreement is proved internally via `programAt_ne`.
 * **Still OPEN / CONDITIONAL**:
-  1. Endpoints (`probHonestGame1NoColl`, `probHonestGame2NoColl`) run on programmed
-     `honestGame1Tables` while `hSame*`/`hDiff*` run on unprogrammed `honestGame3Tables`
-     (Fable C2: computational gap routed through a statistical intermediate).
-  2. `kdfAlg`/`kdfProj`, `intRealDecap`, `diffRealDecap`, `extSpecs`, and `ffpGame` are
-     witness-chosen and not structurally coupled to `A` or `cfg.alg` (Carbon 3.1 / Fable C3). -/
-structure LiveHop12Witness (cfg : HonestQromConfig T M m)
+  1. `εTable13` and `εTable32` are explicit unreduced table-programming gaps (not bounded by
+     MLWR/OW-CPA in Lean).
+  2. `kdfAlg`/`kdfProj` (typed with `A.qRO .H_KDF`), `intOtherDecap`/`intRealDecap`,
+     `diffOtherDecap`/`diffRealDecap`, `extSpecs`/`extFinalSteps`/`extProj`/`extInit`, and
+     `ffpChain`/`ffpInit`/`ffpPreStep`/`ffpRS`/`ffpLastState`/`ffpReadCand` remain witness-chosen
+     rather than structurally compiled from `A` and `cfg.alg` (Carbon 3.1 / Fable C3). -/
+structure LiveHop12Witness [Fintype T.SecretVec] [DecidableEq T.SecretVec]
+    (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (msgEnum : List T.Msg) (b : Bool) where
   /-- Unpublished-free intermediate probability (full outer average, collision-free). -/
   probNoUnpub : ℝ
   /-- `H_KDF`-decoupled intermediate probability (full outer average over `honestCtxNoSsDist`). -/
   probKdfGuard : ℝ
+  /-- Intermediate probability at `hSameStart` (on `honestGame3Tables`, separated from
+  `probKdfGuard` by the explicit unreduced gap `εTable13`). -/
+  probSameStart : ℝ
+  /-- Explicit nonnegative gap separating `probKdfGuard` from `probSameStart`
+  (Game-1 programmed vs Game-3 unprogrammed table-programming transition; unreduced). -/
+  εTable13 : ℝ
+  /-- `0 ≤ εTable13`. -/
+  hεTable13 : 0 ≤ εTable13
+  /-- Table-programming gap bound `|probKdfGuard - probSameStart| ≤ εTable13`. -/
+  hTable13 : |probKdfGuard - probSameStart| ≤ εTable13
   /-- Same-`epk`-guarded intermediate probability (full outer average over `honestCtxNoKDist`). -/
   probSameGuard : ℝ
   /-- Challenge-guarded intermediate probability (full outer average over `honestCtxNoSsKdfDist`). -/
   probGuarded : ℝ
   /-- Extracted + locally-validated probability. -/
   probExtracted : ℝ
+  /-- Terminal probability of `ffpChain` (on `honestGame3Tables`, separated from
+  `probHonestGame2NoColl` on `honestGame1Tables` by the explicit unreduced gap `εTable32`). -/
+  probFfpEnd : ℝ
+  /-- Explicit nonnegative gap separating `probFfpEnd` from `probHonestGame2NoColl`
+  (Game-3 unprogrammed vs Game-1 programmed table-programming transition; unreduced). -/
+  εTable32 : ℝ
+  /-- `0 ≤ εTable32`. -/
+  hεTable32 : 0 ≤ εTable32
+  /-- Table-programming gap bound `|probFfpEnd - probHonestGame2NoColl| ≤ εTable32`. -/
+  hTable32 : |probFfpEnd - probHonestGame2NoColl cfg A msgEnum b| ≤ εTable32
   /-- `H_div` hidden-prefix sub-probability. -/
   pDiv : ℝ
   /-- `H_pk` hidden-seed-fiber sub-probability. -/
@@ -2182,31 +2264,29 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
     (qD : ℝ) * (M : ℝ) / (2 ^ m : ℝ) + (qD : ℝ) * (M : ℝ) / (2 ^ m : ℝ)
   /-- Re-encryption spread bound. -/
   hUnpubSpread : pSpread ≤ (qD : ℝ) * ((2 : ℝ) ^ γ)⁻¹
-  /-- Per-sample `H_KDF` hidden-`ss*`-fiber algorithm (indexed by full `HonestCtxNoSs`). -/
+  /-- Per-sample `H_KDF` hidden-`ss*`-fiber algorithm (witness-chosen; query budget `A.qRO .H_KDF`). -/
   kdfAlg : HonestCtxNoSs T m → LiveKdfQAlg T m (A.qRO .H_KDF) Z_int
-  /-- Per-sample `H_KDF` oracle family programmed on the `ss*` fiber. -/
-  kdfG : HonestCtxNoSs T m → T.SharedSecret → LiveKdfTbl T m
-  /-- Per-sample base `H_KDF` oracle table. -/
-  kdfH : HonestCtxNoSs T m → LiveKdfTbl T m
-  /-- Agreement off the hidden `ss*` fiber. -/
-  kdfAgree : ∀ ctx ss t, t.2.2 ≠ ss → kdfG ctx ss t = kdfH ctx t
   /-- Per-sample measurement projector for `kdfAlg`. -/
   kdfProj : HonestCtxNoSs T m →
     QState (LiveKdfDom T × BitVec m × Z_int) →ₗ[ℂ] QState (LiveKdfDom T × BitVec m × Z_int)
   /-- Projector proof for `kdfProj`. -/
   kdfProj_isProj : ∀ ctx,
     letI : Fintype T.SharedSecret := T.fintypeSharedSecret; IsProj (kdfProj ctx)
-  /-- `probNoUnpub` equals the full outer expectation over `honestCtxNoSsDist` of `kdfG`. -/
+  /-- `probNoUnpub` equals the full outer expectation over `honestCtxNoSsDist` of `kdfAlg`
+  against the structurally pinned `programHKdf` table. -/
   hKdfStart : letI : Fintype T.SharedSecret := T.fintypeSharedSecret
     probNoUnpub = ∑' ctx : HonestCtxNoSs T m, (honestCtxNoSsDist cfg ctx).toReal *
-      ((∑ ss : T.SharedSecret, measProb (kdfProj ctx) (runQAlgBitVec (kdfAlg ctx) (kdfG ctx ss))) /
+      ((∑ ss : T.SharedSecret, measProb (kdfProj ctx)
+        (runQAlgBitVec (kdfAlg ctx)
+          ((ctx.withSs (cfg.codec.toSharedSecretEquiv.symm ss)).programHKdf cfg))) /
         (Fintype.card T.SharedSecret : ℝ))
-  /-- `probKdfGuard` equals the full outer expectation over `honestCtxNoSsDist` of `kdfH`. -/
+  /-- `probKdfGuard` equals the full outer expectation over `honestCtxNoSsDist` of `kdfAlg`
+  against the structurally pinned base table `ctx.hKdf`. -/
   hKdfEnd : probKdfGuard = ∑' ctx : HonestCtxNoSs T m, (honestCtxNoSsDist cfg ctx).toReal *
-    measProb (kdfProj ctx) (runQAlgBitVec (kdfAlg ctx) (kdfH ctx))
-  /-- Per-sample `kStar`-free `otherDecap` oracle for `qromSampledIntCtxtAdversary`. -/
+    measProb (kdfProj ctx) (runQAlgBitVec (kdfAlg ctx) ctx.hKdf)
+  /-- Per-sample `kStar`-free `otherDecap` oracle for `qromSampledIntCtxtAdversary` (witness-chosen). -/
   intOtherDecap : HonestCtxNoK T m → DecapQuery T → U12Outcome T.Note
-  /-- Per-sample real decryption oracle family for the same-`epk` guard step. -/
+  /-- Per-sample real decryption oracle family for the same-`epk` guard step (witness-chosen). -/
   intRealDecap : HonestCtxNoK T m → T.AeadKey → DecapQuery T → U12Outcome T.Note
   /-- Pointwise agreement outside valid same-`epk` forgeries on the real sample `(ctx, kStar)`. -/
   hSameAgree : ∀ (ctx : HonestCtxNoK T m) (kStar : T.AeadKey) (q : DecapQuery T),
@@ -2215,10 +2295,10 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
       ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), smp.challengeCt cfg⟩
     ¬ (isSameEpkForgery qStar q ∧ (cfg.alg.aeadDecrypt kStar q.aeadCt).isSome) →
     intRealDecap ctx kStar q = guardSameEpkOracle qStar (intOtherDecap ctx) q
-  /-- `probKdfGuard` equals the `pkHashNoColl`-masked `honestCtxNoKDist × uniform T.AeadKey`
-  expectation of `intRealDecap`. -/
+  /-- `probSameStart` equals the `pkHashNoColl`-masked `honestCtxNoKDist × uniform T.AeadKey`
+  expectation of `intRealDecap` on `honestGame3Tables`. -/
   hSameStart : letI : Fintype T.AeadKey := T.fintypeAeadKey
-    probKdfGuard = ∑' ctx : HonestCtxNoK T m, (honestCtxNoKDist cfg ctx).toReal *
+    probSameStart = ∑' ctx : HonestCtxNoK T m, (honestCtxNoKDist cfg ctx).toReal *
       ((∑ kStar : T.AeadKey,
         let smp := ctx.withK (cfg.codec.toAeadKeyEquiv.symm kStar)
         let qStar : DecapQuery T :=
@@ -2230,7 +2310,7 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
             (fun _ => intRealDecap ctx kStar)
         else 0) / (Fintype.card T.AeadKey : ℝ))
   /-- `probSameGuard` equals the `pkHashNoColl`-masked `honestCtxNoKDist × uniform T.AeadKey`
-  expectation of `guardSameEpkOracle` (with the actual sampled `ctx.hKdf`). -/
+  expectation of `guardSameEpkOracle` on `honestGame3Tables` (with actual sampled `ctx.hKdf`). -/
   hSameEnd : letI : Fintype T.AeadKey := T.fintypeAeadKey
     probSameGuard = ∑' ctx : HonestCtxNoK T m, (honestCtxNoKDist cfg ctx).toReal *
       ((∑ kStar : T.AeadKey,
@@ -2247,10 +2327,10 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
   εFresh : ℝ
   /-- `εFresh` dominates `aeadFreshAcceptProb cfg.alg c`. -/
   hFresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh
-  /-- Per-sample guarded fallback oracle for the different-`epk` guard step. -/
+  /-- Per-sample guarded fallback oracle for the different-`epk` guard step (witness-chosen). -/
   diffOtherDecap : HonestCtxNoSsKdf T m → DecapQuery T → U12Outcome T.Note
   /-- Per-sample real decryption oracle family for the different-`epk` guard step (receiving the
-  actual sampled `hKdf`). -/
+  actual sampled `hKdf`; witness-chosen). -/
   diffRealDecap : HonestCtxNoSsKdf T m → T.SharedSecret → LiveKdfTbl T m →
     DecapQuery T → U12Outcome T.Note
   /-- Pointwise agreement outside valid different-`epk` forgeries against the real `hKdf`. -/
@@ -2263,7 +2343,7 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
         (hKdf (cfg.alg.kaAgree cfg.ivkC q.epk, q.epk, ss))) q.aeadCt).isSome) →
     diffRealDecap ctx ss hKdf q = guardDiffEpkOracle pv.challenge (diffOtherDecap ctx) q
   /-- `probSameGuard` equals the `pkHashNoColl`-masked `honestCtxNoSsKdfDist × uniform ss × uniform hKdf`
-  expectation with the **actual sampled `hKdf`** (no all-zero KDF replacement). -/
+  expectation on `honestGame3Tables` with the **actual sampled `hKdf`**. -/
   hDiffStart : letI : Fintype T.SharedSecret := T.fintypeSharedSecret
     probSameGuard = ∑' ctx : HonestCtxNoSsKdf T m, (honestCtxNoSsKdfDist cfg ctx).toReal *
       ((∑ ss : T.SharedSecret, ∑ hKdf : LiveKdfTbl T m,
@@ -2274,7 +2354,7 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
             (fun _ => diffRealDecap ctx ss hKdf)
         else 0) / ((Fintype.card T.SharedSecret : ℝ) * (Fintype.card (LiveKdfTbl T m) : ℝ)))
   /-- `probGuarded` equals the `pkHashNoColl`-masked `honestCtxNoSsKdfDist × uniform ss × uniform hKdf`
-  expectation of `guardDiffEpkOracle` with the **actual sampled `hKdf`**. -/
+  expectation of `guardDiffEpkOracle` on `honestGame3Tables` with the **actual sampled `hKdf`**. -/
   hDiffEnd : letI : Fintype T.SharedSecret := T.fintypeSharedSecret
     probGuarded = ∑' ctx : HonestCtxNoSsKdf T m, (honestCtxNoSsKdfDist cfg ctx).toReal *
       ((∑ ss : T.SharedSecret, ∑ hKdf : LiveKdfTbl T m,
@@ -2284,13 +2364,13 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
             (smp.honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
             (fun _ => guardDiffEpkOracle (honestView cfg smp b).challenge (diffOtherDecap ctx))
         else 0) / ((Fintype.card T.SharedSecret : ℝ) * (Fintype.card (LiveKdfTbl T m) : ℝ)))
-  /-- Round specs for `CandidateExtraction`'s hybrid. -/
+  /-- Round specs for `CandidateExtraction`'s hybrid (witness-chosen). -/
   extSpecs : Fin qD → RoundSpec X_ext Z_ext α_ext m qD
-  /-- Suffix steps for `CandidateExtraction`'s hybrid. -/
+  /-- Suffix steps for `CandidateExtraction`'s hybrid (witness-chosen). -/
   extFinalSteps : List (SuffixStep X_ext Z_ext α_ext m qD)
-  /-- Measurement projector for `CandidateExtraction`'s hybrid. -/
+  /-- Measurement projector for `CandidateExtraction`'s hybrid (witness-chosen). -/
   extProj : CandState X_ext Z_ext α_ext m qD →ₗ[ℂ] CandState X_ext Z_ext α_ext m qD
-  /-- Initial state for `CandidateExtraction`'s hybrid. -/
+  /-- Initial state for `CandidateExtraction`'s hybrid (witness-chosen). -/
   extInit : CandState X_ext Z_ext α_ext m qD
   /-- `‖extInit‖ ≤ 1`. -/
   extInit_norm : ‖extInit‖ ≤ 1
@@ -2302,24 +2382,22 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
   hExtStart : probGuarded = measProb extProj (hybridDiag extSpecs extFinalSteps 0 extInit)
   /-- `probExtracted = measProb extProj (hybridRecord ... qD extInit)`. -/
   hExtEnd : probExtracted = measProb extProj (hybridRecord extSpecs extFinalSteps qD extInit)
-  /-- `RecordedHybridChain` for the linear `M-FFP-NG` failure reduction. -/
+  /-- `RecordedHybridChain` for the linear `M-FFP-NG` failure reduction (witness-chosen). -/
   ffpChain : RecordedHybridChain State_ffp qD
-  /-- `M-FFP-NG` game. -/
-  ffpGame : MFfpNgGame PubData SecData (Fin M) T.Msg T.FoRand
-  /-- Secret-free initial state map. -/
-  ffpInit : PubData → QState State_ffp
+  /-- Secret-free initial state map on published keys `Fin M → T.Pk`. -/
+  ffpInit : (Fin M → T.Pk) → QState State_ffp
   /-- Norm bound on `ffpInit`. -/
   ffpInit_norm : ∀ pub, ‖ffpInit pub‖ ≤ 1
-  /-- Secret-free pre-round step map. -/
-  ffpPreStep : PubData → Fin qD → (QState State_ffp →ₗ[ℂ] QState State_ffp)
+  /-- Secret-free pre-round step map on published keys `Fin M → T.Pk`. -/
+  ffpPreStep : (Fin M → T.Pk) → Fin qD → (QState State_ffp →ₗ[ℂ] QState State_ffp)
   /-- Contraction proof for `ffpPreStep`. -/
   ffpPreStep_contr : ∀ pub i, IsContraction (ffpPreStep pub i)
-  /-- Secret-free simulator round operator map. -/
-  ffpRS : PubData → Fin qD → (QState State_ffp →ₗ[ℂ] QState State_ffp)
+  /-- Secret-free simulator round operator map on published keys `Fin M → T.Pk`. -/
+  ffpRS : (Fin M → T.Pk) → Fin qD → (QState State_ffp →ₗ[ℂ] QState State_ffp)
   /-- Contraction proof for `ffpRS`. -/
   ffpRS_contr : ∀ pub i, IsContraction (ffpRS pub i)
-  /-- Secret-free terminal state map. -/
-  ffpLastState : PubData → QState State_ffp
+  /-- Secret-free terminal state map on published keys `Fin M → T.Pk`. -/
+  ffpLastState : (Fin M → T.Pk) → QState State_ffp
   /-- Norm bound on `ffpLastState`. -/
   ffpLastState_norm : ∀ pub, ‖ffpLastState pub‖ ≤ 1
   /-- Candidate readout function. -/
@@ -2328,57 +2406,89 @@ structure LiveHop12Witness (cfg : HonestQromConfig T M m)
   δStar : ℝ
   /-- `0 ≤ δStar`. -/
   hδStar : 0 ≤ δStar
-  /-- `StoppingSimLink` connecting `mkSecretFreeMFfpNgAdv` to `ffpChain`. -/
-  ffpLink : StoppingSimLink ffpGame (mkSecretFreeMFfpNgAdv ffpInit ffpInit_norm ffpPreStep
-    ffpPreStep_contr ffpRS ffpRS_contr ffpLastState ffpLastState_norm ffpReadCand)
-    ffpChain.roundFailProb δStar
+  /-- `StoppingSimLink` connecting `mkSecretFreeMFfpNgAdv` to `ffpChain` against the
+  structurally pinned `(canonicalMFfpNgGameOfCfg cfg).toGame`. -/
+  ffpLink :
+    letI : Fintype T.Seed := T.fintypeSeed
+    letI : DecidableEq T.Pk := T.decEqPk
+    letI : DecidableEq T.Seed := T.decEqSeed
+    StoppingSimLink (canonicalMFfpNgGameOfCfg cfg).toGame
+      (mkSecretFreeMFfpNgAdv ffpInit ffpInit_norm ffpPreStep ffpPreStep_contr
+        ffpRS ffpRS_contr ffpLastState ffpLastState_norm ffpReadCand)
+      ffpChain.roundFailProb δStar
   /-- Swapped-expectation independent-key failure bound `δInd`. -/
   δInd : ℝ
-  /-- `mFfpNgGameIndProb ffpGame ffpAdv ≤ δInd`. -/
-  hFfpInd : mFfpNgGameIndProb ffpGame (mkSecretFreeMFfpNgAdv ffpInit ffpInit_norm ffpPreStep
-    ffpPreStep_contr ffpRS ffpRS_contr ffpLastState ffpLastState_norm ffpReadCand) ≤ δInd
+  /-- `mFfpNgGameIndProb (canonicalMFfpNgGameOfCfg cfg).toGame ffpAdv ≤ δInd`. -/
+  hFfpInd :
+    letI : Fintype T.Seed := T.fintypeSeed
+    letI : DecidableEq T.Pk := T.decEqPk
+    letI : DecidableEq T.Seed := T.decEqSeed
+    mFfpNgGameIndProb (canonicalMFfpNgGameOfCfg cfg).toGame
+      (mkSecretFreeMFfpNgAdv ffpInit ffpInit_norm ffpPreStep ffpPreStep_contr
+        ffpRS ffpRS_contr ffpLastState ffpLastState_norm ffpReadCand) ≤ δInd
   /-- `probExtracted = ffpChain.hybridProb 0`. -/
   hFfpStart : probExtracted = ffpChain.hybridProb 0
-  /-- `probHonestGame2NoColl = ffpChain.hybridProb (Fin.last qD)` (symmetric collision-free mask). -/
-  hFfpEnd : probHonestGame2NoColl cfg A msgEnum b = ffpChain.hybridProb (Fin.last qD)
+  /-- `probFfpEnd = ffpChain.hybridProb (Fin.last qD)` (separated from `probHonestGame2NoColl`
+  by `εTable32` via `hTable32`). -/
+  hFfpEnd : probFfpEnd = ffpChain.hybridProb (Fin.last qD)
+
+/-- Structurally pinned canonical `M-FFP-NG` game for `LiveHop12Witness` (equals
+`canonicalMFfpNgGameOfCfg cfg` definitionally — never witness-chosen). -/
+noncomputable def LiveHop12Witness.ffpGame [Fintype T.SecretVec] [DecidableEq T.SecretVec]
+    {cfg : HonestQromConfig T M m}
+    {A : InteractiveXiphosQAdv T M m qD W} {msgEnum : List T.Msg} {b : Bool}
+    (_W12 : LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
+      (State_ffp := State_ffp) (Z_int := Z_int) (γ := γ) cfg A msgEnum b) :
+    CanonicalMFfpNgGame T M :=
+  canonicalMFfpNgGameOfCfg cfg
 
 /-- Explicit secret-free `MFfpNgAdv` extracted from `LiveHop12Witness`. -/
-def LiveHop12Witness.ffpAdv {cfg : HonestQromConfig T M m}
+def LiveHop12Witness.ffpAdv [Fintype T.SecretVec] [DecidableEq T.SecretVec]
+    {cfg : HonestQromConfig T M m}
     {A : InteractiveXiphosQAdv T M m qD W} {msgEnum : List T.Msg} {b : Bool}
     (W12 : LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
-      (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
-      (γ := γ) cfg A msgEnum b) : MFfpNgAdv PubData (Fin M) T.Msg T.FoRand State_ffp qD :=
+      (State_ffp := State_ffp) (Z_int := Z_int) (γ := γ) cfg A msgEnum b) :
+    MFfpNgAdv (Fin M → T.Pk) (Fin M) T.Msg T.FoRand State_ffp qD :=
   mkSecretFreeMFfpNgAdv W12.ffpInit W12.ffpInit_norm W12.ffpPreStep W12.ffpPreStep_contr
     W12.ffpRS W12.ffpRS_contr W12.ffpLastState W12.ffpLastState_norm W12.ffpReadCand
 
 /-- Explicit sampled (non-collapsed), secret-free, and `kStar`-free `AeadIntCtxtAdversary`
 extracted from `LiveHop12Witness` over `honestCtxNoKDist cfg`. -/
-noncomputable def LiveHop12Witness.intCtxtAdv {cfg : HonestQromConfig T M m}
+noncomputable def LiveHop12Witness.intCtxtAdv [Fintype T.SecretVec] [DecidableEq T.SecretVec]
+    {cfg : HonestQromConfig T M m}
     {A : InteractiveXiphosQAdv T M m qD W} {msgEnum : List T.Msg} {b : Bool}
     (W12 : LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
-      (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
-      (γ := γ) cfg A msgEnum b) : AeadIntCtxtAdversary T.AeadCt :=
+      (State_ffp := State_ffp) (Z_int := Z_int) (γ := γ) cfg A msgEnum b) :
+    AeadIntCtxtAdversary T.AeadCt :=
   qromSampledIntCtxtAdversary cfg (honestCtxNoKDist cfg)
     (fun ctx j => ((ctx.withK (0#m)).pubKeys cfg j).2)
     (fun ctx => (ctx.withK (0#m)).challengeCt cfg)
     (fun ctx => (ctx.withK (0#m)).honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
     W12.intOtherDecap A
 
-/-- **Conditional Hop 1 → 2 theorem (CF-01; name retained for API compatibility).**
-Fixes the `9366914` random-vs-zero KDF contradiction and dropped collision-free restriction;
-still **CONDITIONAL** on `LiveHop12Witness` (see its docstring for open Fable C2 / Carbon 3.1 caveats). -/
-theorem live_hop12_zero_residual_prob_le (cfg : HonestQromConfig T M m)
+/-- **Conditional Hop 1 → 2 sub-reduction (CF-01; renamed from `live_hop12_zero_residual_prob_le`).**
+Fixes the `9366914` random-vs-zero KDF contradiction and dropped collision-free restriction,
+pins `ffpGame` to `canonicalMFfpNgGameOfCfg cfg` and `kdfG`/`kdfH` to `programHKdf`/`ctx.hKdf`,
+and separates the `honestGame1Tables` ↔ `honestGame3Tables` table-programming gaps into explicit
+unreduced terms `W12.εTable13` and `W12.εTable32` (Fable C2). Remains **CONDITIONAL** on
+`LiveHop12Witness` (see its docstring for remaining witness-chosen C3 fields). -/
+theorem live_hop12_conditional_prob_le [Fintype T.SecretVec] [DecidableEq T.SecretVec]
+    (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (msgEnum : List T.Msg) (b : Bool)
     (W12 : LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
-      (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
-      (γ := γ) cfg A msgEnum b) :
+      (State_ffp := State_ffp) (Z_int := Z_int) (γ := γ) cfg A msgEnum b) :
+    letI : Fintype T.Seed := T.fintypeSeed
+    letI : DecidableEq T.Pk := T.decEqPk
+    letI : DecidableEq T.Seed := T.decEqSeed
     |probHonestGame1 cfg A b - probHonestGame2 cfg A msgEnum b| ≤
       liveHop12Bound (γ := γ) cfg A.qRO (cfg.challengePt b) W12.intCtxtAdv W12.εFresh
-        W12.ffpGame W12.ffpAdv W12.δInd := by
+        W12.ffpGame.toGame W12.ffpAdv W12.δInd W12.εTable13 W12.εTable32 := by
   let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
   let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
   let _ : DecidableEq T.SharedSecret := T.decEqSharedSecret
   let _ : Nonempty T.SharedSecret := T.nonemptySharedSecret
+  let _ : Fintype T.Seed := T.fintypeSeed
+  let _ : DecidableEq T.Pk := T.decEqPk; let _ : DecidableEq T.Seed := T.decEqSeed
   have hColl1 := honest_game1_to_noColl_prob_le cfg A b
   have hColl2 := honest_game2_to_noColl_prob_le cfg A msgEnum b
   have hUnpub := W12.hUnpubEq.trans (unpub_div_total_prob_le (N_seed := 2 ^ m) (N_h := 2 ^ m)
@@ -2389,8 +2499,14 @@ theorem live_hop12_zero_residual_prob_le (cfg : HonestQromConfig T M m)
       2 * (A.qRO .H_KDF : ℝ) / Real.sqrt (@Fintype.card T.SharedSecret T.fintypeSharedSecret : ℝ) := by
     rw [W12.hKdfStart, W12.hKdfEnd]
     exact kdf_hidden_fiber_sampled_prob_le (honestCtxNoSsDist cfg)
-      W12.kdfAlg W12.kdfG W12.kdfH W12.kdfProj W12.kdfProj_isProj W12.kdfAgree
-  have hSame : |W12.probKdfGuard - W12.probSameGuard| ≤
+      W12.kdfAlg
+      (fun ctx ss => (ctx.withSs (cfg.codec.toSharedSecretEquiv.symm ss)).programHKdf cfg)
+      (fun ctx => ctx.hKdf)
+      W12.kdfProj W12.kdfProj_isProj fun ctx ss t ht =>
+        programAt_ne (fun heq => ht (by
+          have := congrArg (fun x : LiveKdfDom T => x.2.2) heq
+          simpa [HonestSample.challengeKdfKey, HonestSample.ssStar, HonestCtxNoSs.withSs] using this)) _ _
+  have hSame : |W12.probSameStart - W12.probSameGuard| ≤
       (aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b) W12.intCtxtAdv).toReal := by
     rw [W12.hSameStart, W12.hSameEnd]
     exact same_epk_guard_sampled_masked_prob_le cfg (honestCtxNoKDist cfg)
@@ -2408,8 +2524,9 @@ theorem live_hop12_zero_residual_prob_le (cfg : HonestQromConfig T M m)
   have hExt : |W12.probGuarded - W12.probExtracted| ≤ gammaSpreadError qD (A.qRO .H_FO) γ := by
     rw [W12.hExtStart, W12.hExtEnd]
     exact live_hop1_extract_hybrid_prob_le W12.extValid W12.extQFO W12.extInit_norm
-  have hFfp : |W12.probExtracted - probHonestGame2NoColl cfg A msgEnum b| ≤
-      2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv W12.ffpGame W12.ffpAdv + ((qD : ℝ) + 1) * W12.δInd := by
+  have hFfp : |W12.probExtracted - W12.probFfpEnd| ≤
+      2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv W12.ffpGame.toGame W12.ffpAdv +
+        ((qD : ℝ) + 1) * W12.δInd := by
     rw [W12.hFfpStart, W12.hFfpEnd]
     exact recorded_hybrid_le_mFfpNg_indBound W12.ffpChain W12.hδStar W12.ffpLink W12.hFfpInd
   rw [abs_sub_comm (probHonestGame2 cfg A msgEnum b)] at hColl2
@@ -2417,13 +2534,15 @@ theorem live_hop12_zero_residual_prob_le (cfg : HonestQromConfig T M m)
   have hk_sum : 2 * (A.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ) +
       2 * (A.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ) =
       4 * (A.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ) := by ring
-  linarith [hk_sum,
+  linarith [hk_sum, W12.hTable13, W12.hTable32,
     abs_sub_le (probHonestGame1 cfg A b) (probHonestGame1NoColl cfg A b) W12.probNoUnpub,
     abs_sub_le (probHonestGame1 cfg A b) W12.probNoUnpub W12.probKdfGuard,
-    abs_sub_le (probHonestGame1 cfg A b) W12.probKdfGuard W12.probSameGuard,
+    abs_sub_le (probHonestGame1 cfg A b) W12.probKdfGuard W12.probSameStart,
+    abs_sub_le (probHonestGame1 cfg A b) W12.probSameStart W12.probSameGuard,
     abs_sub_le (probHonestGame1 cfg A b) W12.probSameGuard W12.probGuarded,
     abs_sub_le (probHonestGame1 cfg A b) W12.probGuarded W12.probExtracted,
-    abs_sub_le (probHonestGame1 cfg A b) W12.probExtracted (probHonestGame2NoColl cfg A msgEnum b),
+    abs_sub_le (probHonestGame1 cfg A b) W12.probExtracted W12.probFfpEnd,
+    abs_sub_le (probHonestGame1 cfg A b) W12.probFfpEnd (probHonestGame2NoColl cfg A msgEnum b),
     abs_sub_le (probHonestGame1 cfg A b) (probHonestGame2NoColl cfg A msgEnum b)
       (probHonestGame2 cfg A msgEnum b)]
 
@@ -3362,25 +3481,29 @@ theorem live_game4_aead_indCpa_prob_eq (cfg : HonestQromConfig T M m)
 
 end Hop234
 
-/-! ## Section 4: End-to-End Honest Live QROM Capstone (CONDITIONAL on `LiveHop12Witness` & `hMatchCap`) -/
+/-! ## Section 4: End-to-End Honest Live QROM Conditional Sub-Reduction -/
 
-/-- **Honest Live QROM IND-CCA2 + Berik U-12 Capstone (Wave 9 R2 — CONDITIONAL).**
+/-- **Honest Live QROM IND-CCA2 + Berik U-12 Conditional Sub-Reduction (Wave 10).**
 Chains Games `0 → 1 → 2 → 2.25 → 2.5 → 2.75 → 3 → 3Gen → 3Mlwr → 4` and Game 4 AEAD IND-CPA.
 * **Proved internally (zero hypothesis)**: Game `0 → 1`, Game `1/2 → NoColl`, Game `2 → 2.25`
   (explicit `honestCtCollProb` term), **Game `2.25 → 2.5` (`live_game225_to_game25_ow_le`, CF-02
   CLOSED — `hOwStep` eliminated!)**, Game `2.75 → 3`, `probHonestGame3_eq_game3Gen`,
   `live_hop3_genSecret_prob_le`, `live_hop34_mlwr_prob_le`, and `live_game4_aead_indCpa_prob_eq`.
-* **Still CONDITIONAL on**: `W12 : ∀ b, LiveHop12Witness ...` (CF-01: Fable C2 / Carbon 3.1
-  remain open), `hMatchCap` (worst-case candidate multiplicity), and `hMsgComplete`
-  (completeness of `msgEnum` for the unbounded total-table simulator `liveSimOracleFull`). -/
+* **Still CONDITIONAL on**: `W12 : ∀ b, LiveHop12Witness ...` (CF-01: `ffpGame` is now pinned to
+  `canonicalMFfpNgGameOfCfg cfg` and Game-1 ↔ Game-3 table mismatches are separated into explicit
+  unreduced `εTable13`/`εTable32` terms, while several C3 fields remain witness-chosen) and
+  `hMatchCap` (worst-case candidate multiplicity). The unused `hMsgComplete` hypothesis was removed
+  in Wave 10: the theorem holds for any fixed `msgEnum : List T.Msg` (faithful simulation of the
+  full message space requires passing a complete `msgEnum`). -/
 theorem honest_live_qrom_ind_cca2_u12_prob_le
     {T : XiphosTypes} {M m qD γ : ℕ}
-    {W X_ext Z_ext α_ext PubData SecData State_ffp Z_int : Type}
+    {W X_ext Z_ext α_ext State_ffp Z_int : Type}
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
+    [Fintype T.SecretVec] [DecidableEq T.SecretVec]
     [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
     [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
     [Fintype X_ext] [DecidableEq X_ext] [Fintype Z_ext] [Fintype α_ext] [DecidableEq α_ext]
-    [Fintype PubData] [Fintype SecData] [Fintype State_ffp] [Fintype Z_int]
+    [Fintype State_ffp] [Fintype Z_int]
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
     [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
     [Fintype CtTag] [Nonempty CtTag]
@@ -3388,7 +3511,6 @@ theorem honest_live_qrom_ind_cca2_u12_prob_le
     (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
       (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
     (A : InteractiveXiphosQAdv T M m qD W) (msgEnum : List T.Msg)
-    (hMsgComplete : ∀ msg : T.Msg, msg ∈ msgEnum)
     (_hqOwPos : 0 < A.qRO .H_FO + A.qRO .H_ss)
     (matchCap : ℕ)
     (hMatchCap : ∀ (smp : HonestSample T m) (hCt : T.Ct → BitVec m) (hPk : T.Pk → BitVec m)
@@ -3396,15 +3518,16 @@ theorem honest_live_qrom_ind_cca2_u12_prob_le
       (simCandSsSet cfg (fun j => (smp.pubKeys cfg j).2) hCt smp.hSs hPk hFO msgEnum q).card ≤
         matchCap)
     (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
-      (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
-      (γ := γ) cfg A msgEnum b) :
+      (State_ffp := State_ffp) (Z_int := Z_int) (γ := γ) cfg A msgEnum b) :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
     letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Nonempty T.AeadKey := T.nonemptyAeadKey
     letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
+    letI : DecidableEq T.Pk := T.decEqPk; letI : DecidableEq T.Seed := T.decEqSeed
     let perBit (b : Bool) : ℝ :=
       liveQromPerBitBound (γ := γ) cfg A.qRO (cfg.challengePt b)
-        (W12 b).intCtxtAdv (W12 b).εFresh (W12 b).ffpGame (W12 b).ffpAdv (W12 b).δInd
+        (W12 b).intCtxtAdv (W12 b).εFresh (W12 b).ffpGame.toGame (W12 b).ffpAdv (W12 b).δInd
+        (W12 b).εTable13 (W12 b).εTable32
         (honestCtCollProb cfg A msgEnum b)
         (liveOwStepBound cfg br A msgEnum b)
         matchCap
@@ -3417,16 +3540,16 @@ theorem honest_live_qrom_ind_cca2_u12_prob_le
     |probHonestGame0 cfg A false - probHonestGame0 cfg A true| ≤ perBit false + perBit true +
       (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
         (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt A msgEnum)).toReal := by
-  let _ := hMsgComplete
   let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
   let _ : Fintype T.FoRand := T.fintypeFoRand; let _ : Nonempty T.FoRand := T.nonemptyFoRand
   let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
   let _ : Fintype T.Msg := T.fintypeMsg; let _ : Nonempty T.Msg := T.nonemptyMsg
+  let _ : DecidableEq T.Pk := T.decEqPk; let _ : DecidableEq T.Seed := T.decEqSeed
   intro perBit
   have hbit (b : Bool) : |probHonestGame0 cfg A b -
       probHonestGame4Mlwr cfg A msgEnum br.encodePk br.encodeCt b| ≤ perBit b := by
     have h01 := honest_game01_hop_prob_le cfg A b
-    have h12 := live_hop12_zero_residual_prob_le cfg A msgEnum b (W12 b)
+    have h12 := live_hop12_conditional_prob_le cfg A msgEnum b (W12 b)
     have h2_225 := live_game2_to_game225_ctColl_le cfg A msgEnum b
     have h225_25 := live_game225_to_game25_ow_le cfg br A msgEnum b
     have h25_275 := live_game25_to_game275_prob_le cfg A msgEnum b matchCap hMatchCap
@@ -3896,5 +4019,395 @@ theorem colliding_pke_simCandSsSet_ge_two {T : XiphosTypes} {M m : ℕ}
     · rw [Finset.mem_singleton.mp hx']; exact h2
   calc 2 = ({ss₁, ss₂} : Finset T.SharedSecret).card := (Finset.card_pair hne).symm
     _ ≤ _ := Finset.card_le_card hsub
+
+/-- **Mechanized Counterexample 4 (CF-01, Fable C2 table-programming gap under statistical budget):**
+At `9366914` and `654844b`, `probHonestGame1NoColl` runs on programmed `honestGame1Tables` (where
+`H_FO(m*, h_{j*}) = r*`), whereas `LiveHop12Witness.hSameStart` runs on unprogrammed
+`honestGame3Tables` (where `H_FO` is independent of `r*`). For any `m ≥ 3`, `qD = 0`,
+`q_div = q_KDF = 0`, `q_pk = 1`, and any adversary whose Game-1 acceptance probability is `1`
+(`hacc1`) and whose Game-3 acceptance probability on the `hSameStart` distribution is at most
+`2^(-m)` (`hacc3`), no statistical-only chain bridging `probHonestGame1NoColl` to
+`honestGame3Tables` can exist: `1 - 2^(-m) > 2 / √(2^m)` for all `m ≥ 3`.
+
+Unlike the earlier Wave 10 draft, `hacc1` and `hacc3` are **distributional** (not pointwise),
+and `legacy_liveHop12_c2_gap_hyps_sat` exhibits an explicit `2`-query adversary (`H_pk`, `H_FO`)
+satisfying every hypothesis of this theorem for all `m ≥ 3`. -/
+theorem legacy_liveHop12_c2_gap_unsat {T : XiphosTypes} {M m : ℕ} {W : Type}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
+    [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
+    (cfg : HonestQromConfig T M m) (hm : 3 ≤ m) (b : Bool)
+    (A : InteractiveXiphosQAdv T M m 0 W)
+    (hqDiv : A.qRO .H_div = 0) (hqPk : A.qRO .H_pk = 1) (hqKdf : A.qRO .H_KDF = 0)
+    (intRealDecap : HonestCtxNoK T m → T.AeadKey → DecapQuery T → U12Outcome T.Note)
+    (hacc1 : probHonestGame1NoColl cfg A b = 1)
+    (hacc3 : letI : Fintype T.AeadKey := T.fintypeAeadKey
+      (∑' ctx : HonestCtxNoK T m, (honestCtxNoKDist cfg ctx).toReal *
+        ((∑ kStar : T.AeadKey,
+          let smp := ctx.withK (cfg.codec.toAeadKeyEquiv.symm kStar)
+          let qStar : DecapQuery T :=
+            ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), smp.challengeCt cfg⟩
+          let pv : PublicView T M :=
+            ⟨cfg.diversifiers, fun j => (smp.pubKeys cfg j).2, cfg.ivkC, qStar⟩
+          if pkHashNoColl cfg smp ctx.hPk then
+            interactiveProb (A.toInteractiveQAlg pv) (smp.honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
+              (fun _ => intRealDecap ctx kStar)
+          else 0) / (Fintype.card T.AeadKey : ℝ))) ≤ (2 ^ m : ℝ)⁻¹) :
+    letI : Fintype T.AeadKey := T.fintypeAeadKey
+    ¬ ∃ (probNoUnpub probKdfGuard : ℝ),
+      |probHonestGame1NoColl cfg A b - probNoUnpub| ≤
+        2 * (A.qRO .H_div : ℝ) / Real.sqrt (2 ^ m : ℝ) +
+        2 * (A.qRO .H_pk : ℝ) / Real.sqrt (2 ^ m : ℝ) ∧
+      |probNoUnpub - probKdfGuard| ≤ 2 * (A.qRO .H_KDF : ℝ) / Real.sqrt (2 ^ m : ℝ) ∧
+      probKdfGuard = ∑' ctx : HonestCtxNoK T m, (honestCtxNoKDist cfg ctx).toReal *
+        ((∑ kStar : T.AeadKey,
+          let smp := ctx.withK (cfg.codec.toAeadKeyEquiv.symm kStar)
+          let qStar : DecapQuery T :=
+            ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), smp.challengeCt cfg⟩
+          let pv : PublicView T M :=
+            ⟨cfg.diversifiers, fun j => (smp.pubKeys cfg j).2, cfg.ivkC, qStar⟩
+          if pkHashNoColl cfg smp ctx.hPk then
+            interactiveProb (A.toInteractiveQAlg pv) (smp.honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
+              (fun _ => intRealDecap ctx kStar)
+          else 0) / (Fintype.card T.AeadKey : ℝ)) := by
+  let _ : Fintype T.AeadKey := T.fintypeAeadKey
+  rintro ⟨probNoUnpub, probKdfGuard, h1, h2, hSameStart⟩
+  rw [hqDiv, hqPk] at h1; simp only [Nat.cast_zero, mul_zero, zero_div, zero_add, Nat.cast_one,
+    mul_one] at h1
+  rw [hqKdf] at h2; simp only [Nat.cast_zero, mul_zero, zero_div] at h2
+  have hkdf_le : probKdfGuard ≤ (2 ^ m : ℝ)⁻¹ := by rw [hSameStart]; exact hacc3
+  have hgap : 1 - (2 ^ m : ℝ)⁻¹ ≤ 2 / Real.sqrt (2 ^ m : ℝ) := by
+    have htri := abs_sub_le (probHonestGame1NoColl cfg A b) probNoUnpub probKdfGuard
+    have : 1 - (2 ^ m : ℝ)⁻¹ ≤ |probHonestGame1NoColl cfg A b - probKdfGuard| := by
+      rw [hacc1]; exact (by linarith : 1 - (2 ^ m : ℝ)⁻¹ ≤ 1 - probKdfGuard).trans (le_abs_self _)
+    linarith
+  have hpow : (8 : ℝ) ≤ (2 ^ m : ℝ) := by
+    have := pow_le_pow_right₀ (by norm_num : (1 : ℝ) ≤ 2) hm
+    norm_num at this; exact this
+  have hs_pos : 0 < Real.sqrt (2 ^ m : ℝ) := Real.sqrt_pos.mpr (by linarith)
+  have hmul : (1 - (2 ^ m : ℝ)⁻¹) * Real.sqrt (2 ^ m : ℝ) ≤ 2 := by
+    have := mul_le_mul_of_nonneg_right hgap hs_pos.le
+    rwa [div_mul_cancel₀ _ hs_pos.ne'] at this
+  have hsq : ((1 - (2 ^ m : ℝ)⁻¹) * Real.sqrt (2 ^ m : ℝ)) ^ 2 ≤ 4 := by
+    have hnn : 0 ≤ (1 - (2 ^ m : ℝ)⁻¹) * Real.sqrt (2 ^ m : ℝ) :=
+      mul_nonneg (by
+        have : (2 ^ m : ℝ)⁻¹ ≤ (8 : ℝ)⁻¹ := inv_anti₀ (by norm_num) hpow
+        linarith) hs_pos.le
+    nlinarith
+  rw [mul_pow, Real.sq_sqrt (by linarith)] at hsq
+  have hgt : 4 < (1 - (2 ^ m : ℝ)⁻¹) ^ 2 * (2 ^ m : ℝ) := by
+    have hinv_le : (2 ^ m : ℝ)⁻¹ ≤ (8 : ℝ)⁻¹ := inv_anti₀ (by norm_num) hpow
+    have hcoef : (7 / 8 : ℝ) ^ 2 ≤ (1 - (2 ^ m : ℝ)⁻¹) ^ 2 := by nlinarith
+    nlinarith
+  linarith
+
+/-- Minimal `m`-bit `XiphosTypes` witnessing satisfiability of `legacy_liveHop12_c2_gap_unsat`:
+ciphertexts carry `(msg, r)` directly, modeling an unbounded adversary that recovers `(m*, r*)`
+offline from `ct*` before issuing 1 `.H_pk` query and 1 `.H_FO` query. -/
+abbrev c2GapTypes (m : ℕ) : XiphosTypes where
+  Seed := BitVec m
+  Div := Unit
+  Msg := BitVec m
+  CtHash := BitVec m
+  PkHash := BitVec m
+  SharedSecret := BitVec m
+  FoRand := BitVec m
+  Pk := BitVec m
+  Ct := BitVec m × BitVec m
+  ClassicalIvk := Unit
+  ClassicalSS := Unit
+  Epk := Unit
+  AeadKey := BitVec m
+  AeadCt := Unit
+  Plaintext := Unit
+  Note := Unit
+  SecretVec := Unit
+  decEqSeed := inferInstance
+  decEqDiv := inferInstance
+  decEqMsg := inferInstance
+  decEqCtHash := inferInstance
+  decEqPkHash := inferInstance
+  decEqSharedSecret := inferInstance
+  decEqFoRand := inferInstance
+  decEqPk := inferInstance
+  decEqCt := inferInstance
+  decEqClassicalSS := inferInstance
+  decEqEpk := inferInstance
+  decEqAeadKey := inferInstance
+  decEqAeadCt := inferInstance
+  decEqNote := inferInstance
+  fintypeSeed := inferInstance
+  fintypeMsg := inferInstance
+  fintypeCtHash := inferInstance
+  fintypePkHash := inferInstance
+  fintypeSharedSecret := inferInstance
+  fintypeFoRand := inferInstance
+  fintypeAeadKey := inferInstance
+  nonemptySeed := ⟨0#m⟩
+  nonemptyMsg := ⟨0#m⟩
+  nonemptyCtHash := ⟨0#m⟩
+  nonemptyPkHash := ⟨0#m⟩
+  nonemptySharedSecret := ⟨0#m⟩
+  nonemptyFoRand := ⟨0#m⟩
+  nonemptyAeadKey := ⟨0#m⟩
+
+/-- **Anti-vacuity satisfiability witness for `legacy_liveHop12_c2_gap_unsat`.**
+For every `m ≥ 3`, exhibits an explicit `HonestQromConfig` (`M = 1`) and a concrete `2`-query
+quantum adversary `A` (`q_div = 0, q_pk = 1, q_FO = 1, q_KDF = 0, qD = 0`) that queries
+`pkh := H_pk ()`, then `r := H_FO (m*, pkh)`, and accepts iff `r = r*`. Proves both
+`probHonestGame1NoColl cfg A b = 1` and that the `honestGame3Tables` expectation equals
+`(2 ^ m : ℝ)⁻¹` — confirming the hypotheses of `legacy_liveHop12_c2_gap_unsat` are jointly
+satisfiable. -/
+theorem legacy_liveHop12_c2_gap_hyps_sat {m : ℕ} (hm : 3 ≤ m) (b : Bool) :
+    ∃ (cfg : HonestQromConfig (c2GapTypes m) 1 m)
+      (A : InteractiveXiphosQAdv (c2GapTypes m) 1 m 0 Unit)
+      (intRealDecap : HonestCtxNoK (c2GapTypes m) m → (c2GapTypes m).AeadKey →
+        DecapQuery (c2GapTypes m) → U12Outcome (c2GapTypes m).Note),
+      3 ≤ m ∧
+      A.qRO .H_div = 0 ∧ A.qRO .H_pk = 1 ∧ A.qRO .H_KDF = 0 ∧
+      probHonestGame1NoColl cfg A b = 1 ∧
+      (∑' ctx : HonestCtxNoK (c2GapTypes m) m, (honestCtxNoKDist cfg ctx).toReal *
+        ((∑ kStar : (c2GapTypes m).AeadKey,
+          let smp := ctx.withK (cfg.codec.toAeadKeyEquiv.symm kStar)
+          let qStar : DecapQuery (c2GapTypes m) :=
+            ⟨cfg.epkStar, cfg.alg.aeadEncrypt kStar (cfg.challengePt b), smp.challengeCt cfg⟩
+          let pv : PublicView (c2GapTypes m) 1 :=
+            ⟨cfg.diversifiers, fun j => (smp.pubKeys cfg j).2, cfg.ivkC, qStar⟩
+          if pkHashNoColl cfg smp ctx.hPk then
+            interactiveProb (A.toInteractiveQAlg pv) (smp.honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
+              (fun _ => intRealDecap ctx kStar)
+          else 0) / (Fintype.card (c2GapTypes m).AeadKey : ℝ))) ≤ (2 ^ m : ℝ)⁻¹ := by
+  let alg : XiphosAlg (c2GapTypes m) :=
+    { derivePk := fun _ rho => rho
+      pkSeed := id
+      pkSeed_derivePk := fun _ _ => rfl
+      pkeEncrypt := fun r _ msg => (msg, r)
+      pkeDecrypt := fun _ ct => ct.1
+      kaAgree := fun _ _ => ()
+      aeadEncrypt := fun _ _ => ()
+      aeadDecrypt := fun _ _ => some ()
+      extractDiv := fun _ => ()
+      checkNote := fun _ _ _ => some ()
+      zeroDiv := () }
+  let codec : HonestOracleCodec (c2GapTypes m) m :=
+    { toSeedEquiv := Equiv.refl _
+      toCtHashEquiv := Equiv.refl _
+      toSharedSecretEquiv := Equiv.refl _
+      toPkHashEquiv := Equiv.refl _
+      toFoRandEquiv := Equiv.refl _
+      toAeadKeyEquiv := Equiv.refl _ }
+  let cfg : HonestQromConfig (c2GapTypes m) 1 m :=
+    { alg := alg
+      codec := codec
+      secretDist := uniform Unit
+      diversifiers := fun _ => ()
+      diversifiers_injective := fun i j _ => Fin.ext (by omega)
+      challengeIdx := ⟨0, Nat.one_pos⟩
+      ivkC := ()
+      epkStar := ()
+      pt0 := ()
+      pt1 := () }
+  let initReg (pv : PublicView (c2GapTypes m) 1) :
+      (i : XiphosOracleId) → xiphosQDom (c2GapTypes m) i × BitVec m
+    | .H_div => ((0#m, ()), 0#m)
+    | .H_ct => ((0#m, 0#m), 0#m)
+    | .H_ss => ((0#m, 0#m), 0#m)
+    | .H_fb => ((0#m, 0#m), 0#m)
+    | .H_pk => (pv.pubKeys ⟨0, Nat.one_pos⟩, 0#m)
+    | .H_FO => ((pv.challenge.ctX.1, 0#m), 0#m)
+    | .H_KDF => (((), (), 0#m), 0#m)
+  let swapPkFo :
+      MultiReg (xiphosQDom (c2GapTypes m)) (fun _ => m) Unit →
+      MultiReg (xiphosQDom (c2GapTypes m)) (fun _ => m) Unit :=
+    fun ⟨reg, w⟩ =>
+      let pkOut : BitVec m := (reg .H_pk).2
+      let foIn : BitVec m × BitVec m := (reg .H_FO).1
+      let foOut : BitVec m := (reg .H_FO).2
+      let reg1 := Function.update reg .H_pk ((reg .H_pk).1, foIn.2)
+      let reg2 := Function.update reg1 .H_FO ((foIn.1, pkOut), foOut)
+      (reg2, w)
+  have hswap_invol : Function.Involutive swapPkFo := by
+    intro ⟨reg, w⟩
+    refine Prod.ext (funext fun i => ?_) rfl
+    cases i <;> simp [swapPkFo]
+  have hswap_u : IsUnitary (involUnitary swapPkFo) := fun ψ φ => by
+    simp only [PiLp.inner_apply, involUnitary_apply]
+    exact Fintype.sum_equiv hswap_invol.toPerm _ _ fun _ => rfl
+  let A : InteractiveXiphosQAdv (c2GapTypes m) 1 m 0 Unit :=
+    { sched := fun _ => [.H_pk, .H_FO]
+      initStateOf := fun pv => QState.basis (initReg pv, ())
+      initStateOf_norm := fun _ => QState.norm_basis _
+      blockUnitariesOf := fun _ _ _ k =>
+        if k.val = 1 then involUnitary swapPkFo else LinearMap.id
+      blockUnitariesOf_unitary := fun _ _ _ k => by
+        by_cases h : k.val = 1
+        · simp only [h, ↓reduceIte]; exact hswap_u
+        · simp only [h, ↓reduceIte]; exact IsUnitary.id
+      queryExtractOf := fun _ k => Fin.elim0 k
+      outProjOf := fun pv _ => coordProj {t | (t.1 .H_FO).2 = pv.challenge.ctX.2}
+      outProjOf_isProj := fun _ _ => coordProj_isProj _ }
+  have hprob : ∀ (pv : PublicView (c2GapTypes m) 1) (tbl : LiveTables (c2GapTypes m) m)
+      (O : Fin 0 → DecapQuery (c2GapTypes m) → U12Outcome (c2GapTypes m).Note),
+      interactiveProb (A.toInteractiveQAlg pv) tbl O =
+        if tbl .H_FO (pv.challenge.ctX.1, tbl .H_pk (pv.pubKeys ⟨0, Nat.one_pos⟩)) =
+            pv.challenge.ctX.2 then 1 else 0 := by
+    intro pv tbl O
+    let pk0 := pv.pubKeys ⟨0, Nat.one_pos⟩
+    let s1 : MultiReg (xiphosQDom (c2GapTypes m)) (fun _ => m) Unit :=
+      (Function.update (initReg pv) .H_pk (pk0, tbl .H_pk pk0), ())
+    let s2 : MultiReg (xiphosQDom (c2GapTypes m)) (fun _ => m) Unit := swapPkFo s1
+    let s3 : MultiReg (xiphosQDom (c2GapTypes m)) (fun _ => m) Unit :=
+      (Function.update s2.1 .H_FO ((pv.challenge.ctX.1, tbl .H_pk pk0),
+        tbl .H_FO (pv.challenge.ctX.1, tbl .H_pk pk0)), ())
+    have hbasis_inv : ∀ {α : Type} [DecidableEq α] {f : α → α} (hf : Function.Involutive f)
+        (x : α), involUnitary f (QState.basis x) = QState.basis (f x) := fun {α _ f} hf x => by
+      ext y; change (QState.basis x) (f y) = (QState.basis (f x)) y
+      simp only [QState.basis, PiLp.single_apply]
+      have hiff : f y = x ↔ y = f x := ⟨fun h => by rw [← h, hf], fun h => by rw [h, hf]⟩
+      by_cases h : y = f x <;> simp [h, hiff, hf x]
+    have hxor_invol : ∀ (i : XiphosOracleId) (H : xiphosQDom (c2GapTypes m) i → BitVec m),
+        Function.Involutive (fun t : MultiReg (xiphosQDom (c2GapTypes m)) (fun _ => m) Unit =>
+          (Function.update t.1 i ((t.1 i).1, (t.1 i).2 ^^^ H (t.1 i).1), t.2)) := by
+      intro i H ⟨reg, w⟩; refine Prod.ext (funext fun j => ?_) rfl
+      by_cases hj : j = i
+      · subst hj; simp [BitVec.xor_assoc]
+      · simp [hj]
+    have hstate : runInteractiveQAlg (A.toInteractiveQAlg pv) tbl O (fun k => Fin.elim0 k) =
+        QState.basis s3 := by
+      change multiXorOracle .H_FO (tbl .H_FO)
+          (involUnitary swapPkFo (multiXorOracle .H_pk (tbl .H_pk) (QState.basis (initReg pv, ())))) =
+        QState.basis s3
+      unfold multiXorOracle
+      rw [hbasis_inv (hxor_invol .H_pk (tbl .H_pk)), hbasis_inv hswap_invol,
+        hbasis_inv (hxor_invol .H_FO (tbl .H_FO))]
+      congr 1; refine Prod.ext (funext fun i => ?_) rfl
+      cases i <;> simp [s3, s2, s1, swapPkFo, initReg, pk0]
+    unfold interactiveProb
+    rw [Finset.sum_eq_single (fun k => Fin.elim0 k)]
+    · rw [hstate]
+      change measProb (coordProj {t | (t.1 .H_FO).2 = pv.challenge.ctX.2}) (QState.basis s3) = _
+      have hs3_fo : (s3.1 .H_FO).2 = tbl .H_FO (pv.challenge.ctX.1, tbl .H_pk pk0) := by
+        simp [s3]
+      by_cases hcond : tbl .H_FO (pv.challenge.ctX.1, tbl .H_pk pk0) = pv.challenge.ctX.2
+      · rw [ite_eq_left hcond]
+        have : coordProj {t | (t.1 .H_FO).2 = pv.challenge.ctX.2} (QState.basis s3) =
+            QState.basis s3 := by
+          ext t; by_cases ht : t = s3
+          · subst ht; simp [QState.basis, hs3_fo, hcond]
+          · simp [QState.basis, ht]
+        rw [measProb, this, QState.norm_basis, one_pow]
+      · rw [ite_eq_right hcond]
+        have : coordProj {t | (t.1 .H_FO).2 = pv.challenge.ctX.2} (QState.basis s3) = 0 := by
+          ext t; by_cases ht : t = s3
+          · subst ht; simp [QState.basis, hs3_fo, hcond]
+          · simp [QState.basis, ht]
+        rw [measProb, this, norm_zero, zero_pow (by norm_num : 2 ≠ 0)]
+    · intro qs _ hne; exact absurd (funext fun k => Fin.elim0 k) hne
+    · intro h; exact absurd (Finset.mem_univ _) h
+  have hnc_all : ∀ (smp : HonestSample (c2GapTypes m) m) (hPk : BitVec m → BitVec m),
+      pkHashNoColl cfg smp hPk := fun _ _ i j _ => Fin.ext (by omega)
+  refine ⟨cfg, A, fun _ _ _ => .botStage1, hm, rfl, rfl, rfl, ?_, ?_⟩
+  · -- Game 1: `programHFO` returns `smp.rStarBits` at `(smp.mStar, hPk (smp.rhoOf ()))`, so acceptance is `1`.
+    unfold probHonestGame1NoColl honestFullAvg honestSampleAvg avgCtPkFo
+    have hP1 : ∑' smp : HonestSample (c2GapTypes m) m, (honestSampleDist cfg smp).toReal = 1 := by
+      rw [← ENNReal.tsum_toReal_eq fun smp => ne_top_of_le_ne_top ENNReal.one_ne_top
+        ((honestSampleDist cfg).coe_le_one smp), (honestSampleDist cfg).tsum_coe, ENNReal.toReal_one]
+    refine (tsum_congr fun smp => ?_).trans hP1
+    have hterm : ∀ hCt hPk hFO,
+        (if pkHashNoColl cfg smp hPk then
+          interactiveProb (A.toInteractiveQAlg (honestView cfg smp b))
+            (smp.honestGame1Tables cfg hCt hPk hFO)
+            (fun _ => honestDecapOracle cfg smp b hCt hPk hFO)
+        else 0) = (1 : ℝ) := fun hCt hPk hFO => by
+      rw [ite_eq_left (hnc_all smp hPk), hprob]
+      change (if smp.programHFO cfg hPk hFO (smp.mStar, hPk (smp.rhoOf ())) = smp.rStarBits
+        then (1 : ℝ) else 0) = 1
+      rw [show (smp.mStar, hPk (smp.rhoOf ())) = smp.challengeFoKey cfg hPk from rfl,
+        smp.programHFO_self cfg hPk hFO, ite_eq_left rfl]
+    simp_rw [hterm, Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one]
+    have hpos : (0 : ℝ) < (Fintype.card ((c2GapTypes m).Ct → BitVec m) : ℝ) *
+        (Fintype.card ((c2GapTypes m).Pk → BitVec m) : ℝ) *
+        (Fintype.card (LiveFoTbl (c2GapTypes m) m) : ℝ) := by positivity
+    rw [show (Fintype.card ((c2GapTypes m).Ct → BitVec m) : ℝ) *
+        ((Fintype.card ((c2GapTypes m).Pk → BitVec m) : ℝ) *
+          (Fintype.card (LiveFoTbl (c2GapTypes m) m) : ℝ)) =
+        (Fintype.card ((c2GapTypes m).Ct → BitVec m) : ℝ) *
+        (Fintype.card ((c2GapTypes m).Pk → BitVec m) : ℝ) *
+        (Fintype.card (LiveFoTbl (c2GapTypes m) m) : ℝ) by ring,
+      div_self hpos.ne', mul_one]
+  · -- Game 3: `hFO (smp.mStar, hPk (smp.rhoOf ()))` is uniform in `BitVec m`, independent of `smp.rStarBits`.
+    let F (smp : HonestSample (c2GapTypes m) m) (_ : (c2GapTypes m).Ct → BitVec m)
+        (hPk : BitVec m → BitVec m) (hFO : LiveFoTbl (c2GapTypes m) m) : ℝ :=
+      if hFO (smp.mStar, hPk (smp.rhoOf ())) = smp.rStarBits then 1 else 0
+    have hF_mem : ∀ smp hCt hPk hFO, 0 ≤ F smp hCt hPk hFO ∧ F smp hCt hPk hFO ≤ 1 :=
+      fun _ _ _ _ => by dsimp [F]; split_ifs <;> norm_num
+    let botO : Fin 0 → DecapQuery (c2GapTypes m) → U12Outcome (c2GapTypes m).Note :=
+      fun _ _ => .botStage1
+    have hrew : (∑' ctx : HonestCtxNoK (c2GapTypes m) m, (honestCtxNoKDist cfg ctx).toReal *
+          ((∑ kStar : BitVec m,
+            let smp := ctx.withK kStar
+            let qStar : DecapQuery (c2GapTypes m) :=
+              ⟨(), (), (smp.mStar, smp.rStarBits)⟩
+            let pv : PublicView (c2GapTypes m) 1 :=
+              ⟨fun _ => (), fun _ => smp.rhoOf (), (), qStar⟩
+            if pkHashNoColl cfg smp ctx.hPk then
+              interactiveProb (A.toInteractiveQAlg pv) (smp.honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
+                botO
+            else 0) / (Fintype.card (BitVec m) : ℝ))) =
+        honestFullAvg cfg F := by
+      rw [honestFullAvg_eq_bind_bernoulli cfg F hF_mem (honestCtxNoKDist cfg)
+        (fun ctx => (uniform (c2GapTypes m).AeadKey).map fun kStar =>
+          (ctx.withK (cfg.codec.toAeadKeyEquiv.symm kStar), ctx.hCt, ctx.hPk, ctx.hFO))
+        (honestFullDist_eq_ctxNoK_bind cfg)]
+      refine tsum_congr fun ctx => congrArg ((honestCtxNoKDist cfg ctx).toReal * ·) ?_
+      rw [PMF.map, PMF.bind_bind]
+      simp_rw [Function.comp_apply, PMF.pure_bind]
+      rw [pmfBind_bernoulli_true_toReal _ _
+        (fun kStar => hF_mem (ctx.withK (cfg.codec.toAeadKeyEquiv.symm kStar)) ctx.hCt ctx.hPk ctx.hFO)]
+      simp_rw [uniform_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
+        ← Finset.mul_sum, inv_mul_eq_div]
+      refine congrArg (· / _) (Finset.sum_congr rfl fun kStar _ => ?_)
+      rw [ite_eq_left (hnc_all _ _), hprob]; rfl
+    change (∑' ctx : HonestCtxNoK (c2GapTypes m) m, (honestCtxNoKDist cfg ctx).toReal *
+          ((∑ kStar : BitVec m,
+            let smp := ctx.withK kStar
+            let qStar : DecapQuery (c2GapTypes m) :=
+              ⟨(), (), (smp.mStar, smp.rStarBits)⟩
+            let pv : PublicView (c2GapTypes m) 1 :=
+              ⟨fun _ => (), fun _ => smp.rhoOf (), (), qStar⟩
+            if pkHashNoColl cfg smp ctx.hPk then
+              interactiveProb (A.toInteractiveQAlg pv) (smp.honestGame3Tables ctx.hCt ctx.hPk ctx.hFO)
+                botO
+            else 0) / (Fintype.card (BitVec m) : ℝ))) ≤ (2 ^ m : ℝ)⁻¹
+    rw [hrew]
+    have hP1 : ∑' smp : HonestSample (c2GapTypes m) m, (honestSampleDist cfg smp).toReal = 1 := by
+      rw [← ENNReal.tsum_toReal_eq fun smp => ne_top_of_le_ne_top ENNReal.one_ne_top
+        ((honestSampleDist cfg).coe_le_one smp), (honestSampleDist cfg).tsum_coe, ENNReal.toReal_one]
+    have havg : ∀ smp : HonestSample (c2GapTypes m) m, avgCtPkFo (F smp) = (2 ^ m : ℝ)⁻¹ := by
+      intro smp
+      unfold avgCtPkFo
+      have hfo_eq : ∀ hPk : BitVec m → BitVec m,
+          (∑ hFO : LiveFoTbl (c2GapTypes m) m,
+            if hFO (smp.mStar, hPk (smp.rhoOf ())) = smp.rStarBits then (1 : ℝ) else 0) /
+            (Fintype.card (LiveFoTbl (c2GapTypes m) m) : ℝ) = (2 ^ m : ℝ)⁻¹ := fun hPk => by
+        rw [avg_comp_regular_eq (eval_at_isRegularMap (β := BitVec m) (smp.mStar, hPk (smp.rhoOf ())))
+          (fun v : BitVec m => if v = smp.rStarBits then (1 : ℝ) else 0)]
+        simp [card_bitVec]
+      have hsum_fo : ∀ hPk : BitVec m → BitVec m,
+          (∑ hFO : LiveFoTbl (c2GapTypes m) m,
+            if hFO (smp.mStar, hPk (smp.rhoOf ())) = smp.rStarBits then (1 : ℝ) else 0) =
+            (Fintype.card (LiveFoTbl (c2GapTypes m) m) : ℝ) * (2 ^ m : ℝ)⁻¹ := fun hPk => by
+        have hpos : (Fintype.card (LiveFoTbl (c2GapTypes m) m) : ℝ) ≠ 0 :=
+          Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+        have h := hfo_eq hPk
+        rw [div_eq_iff hpos] at h
+        linarith
+      dsimp only [F]
+      simp_rw [hsum_fo, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+      have hpos : (0 : ℝ) < (Fintype.card ((c2GapTypes m).Ct → BitVec m) : ℝ) *
+          (Fintype.card (BitVec m → BitVec m) : ℝ) * (Fintype.card (LiveFoTbl (c2GapTypes m) m) : ℝ) := by
+        positivity
+      field_simp [hpos.ne']
+    unfold honestFullAvg honestSampleAvg
+    exact le_of_eq ((tsum_congr fun smp => congrArg _ (havg smp)).trans (by rw [tsum_mul_right, hP1, one_mul]))
 
 end Xiphos.QROM

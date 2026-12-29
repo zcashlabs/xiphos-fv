@@ -25,13 +25,14 @@ public import Xiphos.Leakage.SideChannelBridge
 /-!
 # Xiphos Trusted Definitions & Single-File Audit Entrypoint
 
-Single-file, zero-proof TCB audit entrypoint for the Xiphos formalization (updated for Wave 9).
+Single-file, zero-proof TCB audit entrypoint for the Xiphos formalization (updated for Wave 10).
 Re-exports (via transparent `abbrev` aliases) every headline definition, bridge, cryptographic
-assumption, residual hypothesis, negative counterexample, canonical Game 0 experiment, and
-headline theorem statement that an external auditor needs to inspect.
+assumption, residual hypothesis, negative counterexample, canonical Game 0 experiment, headline
+classical-ROM theorem, and conditional QROM sub-reduction statement that an external auditor
+needs to inspect.
 
 Contains **no `sorry`, no bespoke `axiom`, no `native_decide`, and no proof bodies**.
-See `docs/wave9-status.md` for the authoritative per-finding status and residual-assumptions ledger.
+See `docs/wave10-status.md` for the authoritative per-finding status and residual-assumptions ledger.
 
 ## Reading Guide
 
@@ -44,29 +45,41 @@ See `docs/wave9-status.md` for the authoritative per-finding status and residual
    IND-CPA/INT-CTXT, XOF pseudorandomness (`genMat`/`genSecret`), `AdmissibleKeySeededSpreadAssumptionA4`
    (alongside the disproved `FixedKeySeededSpreadAssumptionA4`), Kopis DFR coefficient-independence
    `hmarg` (yielding fixed-message single-key `2⁻¹³¹` / `2⁻¹⁵⁹`, *not* `2⁻¹³⁶` / `2⁻¹⁶⁵`),
-   key-averaged `pkeMaxKeyDfr`, HHM22 `CanonicalMFfpNgGame`, `LiveHop12Witness`, `HonestMlwrBridge`,
-   `liveOwStepBound`, `honestCtCollProb`, `simCandSsSet`, and external `Stage1LeafCTContracts`.
+   key-averaged `pkeMaxKeyDfr`, HHM22 `CanonicalMFfpNgGame`, `canonicalMFfpNgGameOfCfg`,
+   `LiveHop12Witness`, `HonestMlwrBridge`, `liveOwStepBound`, `honestCtCollProb`,
+   `simCandSsSet`, and external `Stage1LeafCTContracts`.
 4. **Experiment Configurations & Canonical ROM / QROM Game 0** — `UnifiedConfig`,
    `HonestQromConfig`, `HonestCtxNoSsKdf`, `unifiedGame0Dist`, `decapU12Game0Comp`,
    `probHonestGame0`, `firstCandidate`, `liveSimOracleFull`, `mkSecretFreeMFfpNgAdv`, and coupled
    Stage-1 leakage experiments.
-5. **Headline Theorems & Mechanized Counterexamples** — transparent aliases for headline ROM,
-   QROM, seeded/matrix unlinkability, HHM22 no-cliff, CT leakage-transfer endpoints, and Wave 9
-   mechanized counterexamples / separation witnesses.
+5. **Headline Theorems (Classical ROM IND-CCA2 + U-12 & Wire-PK Unlinkability)** — transparent
+   aliases for the headline classical-ROM theorems and wire-PK `(ρ, b)` unlinkability capstones.
+6. **Conditional QROM Sub-Reductions, Arithmetic Checks & Leakage Transfer** — modular live QROM
+   theorems (explicitly conditional on `LiveHop12Witness`, `hMatchCap`, and unreduced
+   `εTable13`/`εTable32`), pure external-parameter arithmetic checks, legacy matrix-only
+   unlinkability, and leakage-transfer theorems conditional on `Stage1LeafCTContracts`.
+7. **Mechanized Counterexamples & Separation Witnesses (Waves 9–10)** — disproofs of legacy A4,
+   `9366914` KDF/collision contradictions, Fable C2 table-programming gap, colliding `matchCap = 1`,
+   matrix-only seed hiding, and shallow `CTComp` / empty-contract limits.
 
 ## Explicit Scope Boundaries
 
+- **Final headline scope**: **Classical ROM IND-CCA2 + Berik U-12** (`xiphos_unified_rom_*`,
+  `xiphos{768,1024}_unified_rom_capstone*`) and **wire-PK `(ρ, b)` unlinkability**
+  (`adaptive_seeded_unlinkability_prob_le`, `xiphos_interactive_qrom_seeded_unlinkability_prob_le`,
+  `xiphos{768,1024}_qrom_unlinkability_capstone`) are the headline results. The **live QROM
+  IND-CCA2 + U-12 stack** is explicitly a set of **conditional, modular sub-reductions**.
 - **Selective challenge scope**: In the ROM/QROM IND-CCA2 games, `(pt0, pt1, challengeIdx, epkStar)`
   are fixed in configuration (`UnifiedConfig` / `HonestQromConfig`) rather than chosen adaptively
   by the adversary.
-- **Classical vs. Quantum ROM**: `xiphos_unified_rom_*` and `xiphos*_unlinkability_capstone` are
-  classical-ROM theorems; QROM statements live in `honest_live_qrom_ind_cca2_u12_prob_le`,
-  `xiphos_interactive_qrom_unlinkability_prob_le`, and
-  `xiphos_interactive_qrom_seeded_unlinkability_prob_le`.
 - **Conditional QROM Hop 1 → 2 (`LiveHop12Witness`)**: `honest_live_qrom_ind_cca2_u12_prob_le`
-  eliminates `hOwStep` internally (`live_game225_to_game25_ow_le`) and adds `hMsgComplete`, but
-  remains **conditional** on `W12 : ∀ b, LiveHop12Witness ...` (Fable C2 table mismatch and
-  Carbon 3.1 / Fable C3 witness-field coupling remain open; see `docs/wave9-status.md`).
+  eliminates `hOwStep` internally (`live_game225_to_game25_ow_le`), drops the unused decorative
+  `hMsgComplete` hypothesis (Wave 10; holds for any fixed `msgEnum`), pins `ffpGame` definitionally
+  to `canonicalMFfpNgGameOfCfg cfg`, pins `kdfG`/`kdfH` to `programHKdf`/`ctx.hKdf`, and separates
+  the Fable C2 `honestGame1Tables` ↔ `honestGame3Tables` mismatch into explicit unreduced terms
+  `εTable13` / `εTable32` (outside `liveQromStatOverhead`). It remains **conditional** on
+  `W12 : ∀ b, LiveHop12Witness ...` (remaining C3 fields witness-chosen; `εTable13`/`εTable32`
+  unreduced; see `docs/wave10-status.md`).
 - **Shallow CT trace model**: `CTComp` / `IsCT` tracks *only* explicitly emitted `LeakEvent`s
   (`isCT_pure_accepts_secret_branch`); `Stage1LeafCTContracts` are external per-leaf assumptions
   (`vacuous_empty_contracts_leak_nil`). Rust/LLVM CT preservation is audited externally.
@@ -233,12 +246,18 @@ Note: the fixed-candidate premise (`∀ c, Pr_sec[Fail] ≤ δInd`) is distinct 
 key-averaged `pkeMaxKeyDfr`. -/
 abbrev CanonicalMFfpNgGame := @Xiphos.QROM.CanonicalMFfpNgGame
 
-/-- **Residual QROM Hop 1 → 2 Witness Structure** (CF-01):
-carries `pkHashNoColl` and real sampled `hKdf` via `HonestCtxNoSsKdf` (fixing the two
-contradictions mechanized at `9366914`), but remains an **open conditional hypothesis** in
-`honest_live_qrom_ind_cca2_u12_prob_le` (Fable C2 table mismatch between endpoints on
-`honestGame1Tables` and middle on `honestGame3Tables`, and Carbon 3.1 / Fable C3 witness-chosen
-fields untied to `A` / `cfg.alg`). -/
+/-- **Canonical `M-FFP-NG` Game Pinned to `HonestQromConfig` (Wave 10)**:
+fixes `alg := cfg.alg` and `keyDist := cfg.secretDist × uniform (Fin M → T.Seed)` with real PKE
+`failCheck`, eliminating witness-chosen `ffpGame` from `LiveHop12Witness`. -/
+noncomputable abbrev canonicalMFfpNgGameOfCfg := @Xiphos.QROM.canonicalMFfpNgGameOfCfg
+
+/-- **Conditional QROM Hop 1 → 2 Witness Structure** (CF-01):
+carries `pkHashNoColl` and real sampled `hKdf` via `HonestCtxNoSsKdf` (fixing the two `9366914`
+contradictions), pins `ffpGame := canonicalMFfpNgGameOfCfg cfg` and `kdfG`/`kdfH` to
+`programHKdf`/`ctx.hKdf`, and separates Fable C2's `honestGame1Tables` ↔ `honestGame3Tables`
+mismatch into explicit unreduced `εTable13` / `εTable32` fields. Remains an **open conditional
+hypothesis** in `honest_live_qrom_ind_cca2_u12_prob_le` (Carbon 3.1 / Fable C3 witness-chosen
+fields remain untied to `A` / `cfg.alg`, and `εTable13` / `εTable32` are unreduced). -/
 abbrev LiveHop12Witness := @Xiphos.QROM.LiveHop12Witness
 
 /-- **QROM Option 2 MLWR Bridge Record** (CF-04): links `HonestQromConfig` to concrete seeded
@@ -301,7 +320,9 @@ abbrev firstCandidate := @Xiphos.QROM.firstCandidate
 
 /-- Live QROM Game 2–3 simulator oracle performing consistent `programHFO` and internal classical
 `H_ss`/`H_KDF` routing for non-challenge ciphertexts. Unbounded total-table brute-force simulator
-over `msgEnum × Fin M` (requires `hMsgComplete : ∀ msg, msg ∈ msgEnum`). -/
+over `msgEnum × Fin M` (Wave 10 dropped the unused decorative `hMsgComplete` hypothesis from the
+live theorem; faithful simulation of the full message space requires passing a complete
+`msgEnum`). -/
 abbrev liveSimOracleFull := @Xiphos.QROM.liveSimOracleFull
 
 /-- Secret-free reduction adapter constructing a `CanonicalMFfpNgGame` adversary from a QROM
@@ -321,7 +342,7 @@ noncomputable abbrev unifiedGame0LeakDist := @Xiphos.Leakage.unifiedGame0LeakDis
 `stage1GameLeak` alongside every decapsulation oracle response. -/
 noncomputable abbrev probHonestGame0Leak := @Xiphos.Leakage.probHonestGame0Leak
 
-/-! ## 5. Headline Security Theorems & Mechanized Counterexamples (Pinned in `TrustBoundary.lean`) -/
+/-! ## 5. Headline Security Theorems: Classical ROM IND-CCA2 + U-12 & Wire-PK Unlinkability -/
 
 /-- **Headline Abstract Classical-ROM IND-CCA2 + Berik U-12 Theorem.**
 Chains real single-`matSeed` `unifiedGame0Dist` through Games `1 → 2 → 3 → 4` with key-averaged
@@ -352,71 +373,102 @@ MLWR. Selective challenge scope; classical ROM only. -/
 abbrev xiphos1024_unified_rom_capstone :=
   @Xiphos.Capstones.xiphos1024_unified_rom_capstone
 
-/-- **Concrete Xiphos-768 Adaptive Classical-ROM Matrix-Only Unlinkability Capstone (`M = 10⁶`).**
-Legacy matrix-only view (hides `ρ` behind `genMat ρ`); see `adaptive_seeded_unlinkability_prob_le`
-for the wire-PK `(ρ, b)` variant. Classical ROM only. -/
-abbrev xiphos768_unlinkability_capstone :=
-  @Xiphos.Capstones.xiphos768_unlinkability_capstone
-
-/-- **Concrete Xiphos-1024 Adaptive Classical-ROM Matrix-Only Unlinkability Capstone (`M = 10⁶`).**
-Legacy matrix-only view (hides `ρ` behind `genMat ρ`); see `adaptive_seeded_unlinkability_prob_le`
-for the wire-PK `(ρ, b)` variant. Classical ROM only. -/
-abbrev xiphos1024_unlinkability_capstone :=
-  @Xiphos.Capstones.xiphos1024_unlinkability_capstone
-
 /-- **Wire-PK `(ρ, b)` Adaptive Classical-ROM Unlinkability Theorem** (CF-10):
 exposes raw seed `ρ` in the public key and reduces directly to two `(M+1)`-block seeded
 Decision-MLWR advantages plus `(2 * q_div + 1) / |Seed|`. Classical ROM only. -/
 abbrev adaptive_seeded_unlinkability_prob_le :=
   @Xiphos.Security.adaptive_seeded_unlinkability_prob_le
 
-/-- **Headline Honest Live Interactive QROM IND-CCA2 + Berik U-12 Theorem (CONDITIONAL on `W12`).**
-Chains `probHonestGame0` through Games `1 → 2 → 2NoColl → 2.25 → 2.5 → 2.75 → 3 → 3Gen → 3Mlwr → 4`.
-Eliminates `hOwStep` internally (`live_game225_to_game25_ow_le`) and adds `hMsgComplete`. Remains
-**conditional** on `W12 : ∀ b, LiveHop12Witness ...` (C2/C3 still open), `matchCap`/`hMatchCap`,
-and `honestCtCollProb` (in `compBit`). -/
-abbrev honest_live_qrom_ind_cca2_u12_prob_le :=
-  @Xiphos.QROM.honest_live_qrom_ind_cca2_u12_prob_le
-
-/-- **Xiphos-768 Live QROM IND-CCA2 + U-12 Capstone (`M = 10⁶`, `m = 256`, generic `δInd`).**
-Same generic specialization (`live_qrom_ind_cca2_u12_256_le`) as 1024; `δInd` is an external
-assumption (not proved by `Kopis.DFR`). Conditional on `W12`. -/
-abbrev xiphos768_live_qrom_ind_cca2_u12_capstone :=
-  @Xiphos.QROM.Capstones.xiphos768_live_qrom_ind_cca2_u12_capstone
-
-/-- **Xiphos-1024 Live QROM IND-CCA2 + U-12 Capstone (`M = 10⁶`, `m = 256`, generic `δInd`).**
-Same generic specialization (`live_qrom_ind_cca2_u12_256_le`) as 768; `δInd` is an external
-assumption (not proved by `Kopis.DFR`). Conditional on `W12`. -/
-abbrev xiphos1024_live_qrom_ind_cca2_u12_capstone :=
-  @Xiphos.QROM.Capstones.xiphos1024_live_qrom_ind_cca2_u12_capstone
-
-/-- **Xiphos-768 Live QROM Finite-Security Arithmetic Evaluations** at `(2⁴⁸, 2³²)` and `(2⁶⁴, 2⁴⁰)`
-for external parameters `matchCap = 1`, `γ ∈ {224, 240, 254, 255}`, and `δInd = 2⁻¹³⁶` (excluding
-`compBit`). -/
-abbrev xiphos768_qrom_finite_security :=
-  @Xiphos.QROM.Capstones.xiphos768_qrom_finite_security
-
-/-- **Xiphos-1024 Live QROM Finite-Security Arithmetic Evaluations** at `(2⁴⁸, 2³²)` and `(2⁶⁴, 2⁴⁰)`
-for external parameters `matchCap = 1`, `γ ∈ {224, 240, 254, 255}`, and `δInd = 2⁻¹⁶⁵` (excluding
-`compBit`). -/
-abbrev xiphos1024_qrom_finite_security :=
-  @Xiphos.QROM.Capstones.xiphos1024_qrom_finite_security
-
-/-- **Comparative Arithmetic Capstone**: evaluates `liveQromStatOverhead` vs. `8 q_FO² δ` for
-external parameters `matchCap = 1`, `γ ∈ {224, 240, 254, 255}`, and `δInd = 2⁻¹³⁶` at
-`(qH = 2⁶⁴, qD = 2⁴⁰)` (excluding `compBit`). -/
-abbrev xiphos768_hhm22_escapes_hhk17_cliff_capstone :=
-  @Xiphos.QROM.Capstones.xiphos768_hhm22_escapes_hhk17_cliff_capstone
-
-/-- **Joint-`H_div` Interactive QROM Matrix-Only Unlinkability Theorem** (legacy matrix-only view;
-see `xiphos_interactive_qrom_seeded_unlinkability_prob_le` for wire-PK `(ρ, b)`). -/
-abbrev xiphos_interactive_qrom_unlinkability_prob_le :=
-  @Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le
-
 /-- **Wire-PK `(ρ, b)` Interactive QROM Unlinkability Theorem** (CF-06): exposes raw seed `ρ`
 and reduces to `1/2 + 1/|Seed| + 4·qDiv/√|Seed| + 2` seeded Decision-MLWR advantages. -/
 abbrev xiphos_interactive_qrom_seeded_unlinkability_prob_le :=
   @Xiphos.QROM.xiphos_interactive_qrom_seeded_unlinkability_prob_le
+
+/-- **Xiphos-768 Wire-PK `(ρ, b)` Joint-`H_div` QROM Unlinkability Capstone (`M = 10⁶`, `|Seed| = 2²⁵⁶`).**
+Rewired in Wave 10 to `xiphos_interactive_qrom_seeded_unlinkability_prob_le` (no `genMat`-hiding gap). -/
+abbrev xiphos768_qrom_unlinkability_capstone :=
+  @Xiphos.QROM.Capstones.xiphos768_qrom_unlinkability_capstone
+
+/-- **Xiphos-1024 Wire-PK `(ρ, b)` Joint-`H_div` QROM Unlinkability Capstone (`M = 10⁶`, `|Seed| = 2²⁵⁶`).**
+Rewired in Wave 10 to `xiphos_interactive_qrom_seeded_unlinkability_prob_le` (no `genMat`-hiding gap). -/
+abbrev xiphos1024_qrom_unlinkability_capstone :=
+  @Xiphos.QROM.Capstones.xiphos1024_qrom_unlinkability_capstone
+
+/-! ## 6. Conditional QROM Sub-Reductions, Arithmetic Checks & Leakage Transfer -/
+
+/-- **Conditional QROM Hop 1 → 2 Sub-Reduction (renamed from `live_hop12_zero_residual_prob_le`).**
+Pins `ffpGame := canonicalMFfpNgGameOfCfg cfg` and `kdfG`/`kdfH` to `programHKdf`/`ctx.hKdf`, and
+surfaces explicit unreduced `εTable13` / `εTable32` gaps. Still **conditional** on remaining C3
+witness-chosen fields in `LiveHop12Witness`. -/
+abbrev live_hop12_conditional_prob_le :=
+  @Xiphos.QROM.live_hop12_conditional_prob_le
+
+/-- **Honest Live Interactive QROM IND-CCA2 + Berik U-12 Conditional Sub-Reduction (NOT headline).**
+Chains `probHonestGame0` through Games `1 → 2 → 2NoColl → 2.25 → 2.5 → 2.75 → 3 → 3Gen → 3Mlwr → 4`.
+Eliminates `hOwStep` internally (`live_game225_to_game25_ow_le`) and drops unused `hMsgComplete`
+(holds for any fixed `msgEnum`). Remains **conditional** on `W12 : ∀ b, LiveHop12Witness ...`
+(unreduced `εTable13`/`εTable32` and C3 fields still open), `matchCap`/`hMatchCap`, and
+`honestCtCollProb` (in `compBit`). -/
+abbrev honest_live_qrom_ind_cca2_u12_prob_le :=
+  @Xiphos.QROM.honest_live_qrom_ind_cca2_u12_prob_le
+
+/-- **Xiphos-768 Live QROM IND-CCA2 + U-12 Conditional Sub-Reduction (`M = 10⁶`, `m = 256`, generic `δInd`).**
+Same generic specialization (`live_qrom_ind_cca2_u12_256_le`) as 1024; NOT a headline capstone.
+Conditional on `W12` (unreduced `εTable13`/`εTable32`, C3 fields), `hMatchCap`, and external `δInd`. -/
+abbrev xiphos768_live_qrom_ind_cca2_u12_conditional_of_hop12 :=
+  @Xiphos.QROM.Capstones.xiphos768_live_qrom_ind_cca2_u12_conditional_of_hop12
+
+/-- **Xiphos-1024 Live QROM IND-CCA2 + U-12 Conditional Sub-Reduction (`M = 10⁶`, `m = 256`, generic `δInd`).**
+Same generic specialization (`live_qrom_ind_cca2_u12_256_le`) as 768; NOT a headline capstone.
+Conditional on `W12` (unreduced `εTable13`/`εTable32`, C3 fields), `hMatchCap`, and external `δInd`. -/
+abbrev xiphos1024_live_qrom_ind_cca2_u12_conditional_of_hop12 :=
+  @Xiphos.QROM.Capstones.xiphos1024_live_qrom_ind_cca2_u12_conditional_of_hop12
+
+/-- **Xiphos-768 QROM Statistical-Overhead Arithmetic Check** at `(2⁴⁸, 2³²)` and `(2⁶⁴, 2⁴⁰)`
+for external assumed parameters `matchCap = 1`, `γ ∈ {224, 240, 254, 255}`, and `δInd = 2⁻¹³⁶`
+(excluding `compBit`, `εTable13`, and `εTable32`). Renamed from `xiphos768_qrom_finite_security`. -/
+abbrev xiphos768_qrom_stat_overhead_arith :=
+  @Xiphos.QROM.Capstones.xiphos768_qrom_stat_overhead_arith
+
+/-- **Xiphos-1024 QROM Statistical-Overhead Arithmetic Check** at `(2⁴⁸, 2³²)` and `(2⁶⁴, 2⁴⁰)`
+for external assumed parameters `matchCap = 1`, `γ ∈ {224, 240, 254, 255}`, and `δInd = 2⁻¹⁶⁵`
+(excluding `compBit`, `εTable13`, and `εTable32`). Renamed from `xiphos1024_qrom_finite_security`. -/
+abbrev xiphos1024_qrom_stat_overhead_arith :=
+  @Xiphos.QROM.Capstones.xiphos1024_qrom_stat_overhead_arith
+
+/-- **Conditional Comparative Arithmetic Check**: evaluates `liveQromStatOverhead` vs. `8 q_FO² δ`
+for external assumed parameters `matchCap = 1`, `γ ∈ {224, 240, 254, 255}`, and `δInd = 2⁻¹³⁶` at
+`(qH = 2⁶⁴, qD = 2⁴⁰)` (excluding `compBit`, `εTable13`, and `εTable32`). Renamed from
+`xiphos768_hhm22_escapes_hhk17_cliff_capstone`. -/
+abbrev xiphos768_hhm22_vs_hhk17_conditional_arith :=
+  @Xiphos.QROM.Capstones.xiphos768_hhm22_vs_hhk17_conditional_arith
+
+/-- **Kopis-768 Random-Matrix CBD Helper (`γ ≤ 255`).** Does *not* discharge fixed-key `H_FO`-seed
+spreadness (`AdmissibleKeySeededSpreadAssumptionA4`). Renamed from `kopis768_qrom_spread_bridge`. -/
+abbrev kopis768_randmat_cbd_helper :=
+  @Xiphos.QROM.Capstones.kopis768_randmat_cbd_helper
+
+/-- **Kopis-1024 Random-Matrix CBD Helper (`γ ≤ 255`).** Does *not* discharge fixed-key `H_FO`-seed
+spreadness (`AdmissibleKeySeededSpreadAssumptionA4`). Renamed from `kopis1024_qrom_spread_bridge`. -/
+abbrev kopis1024_randmat_cbd_helper :=
+  @Xiphos.QROM.Capstones.kopis1024_randmat_cbd_helper
+
+/-- **Legacy Concrete Xiphos-768 Adaptive Classical-ROM Matrix-Only Unlinkability Capstone (`M = 10⁶`).**
+Hides `ρ` behind `genMat ρ`; see `adaptive_seeded_unlinkability_prob_le` for the wire-PK `(ρ, b)`
+variant. Classical ROM only. -/
+abbrev xiphos768_unlinkability_capstone :=
+  @Xiphos.Capstones.xiphos768_unlinkability_capstone
+
+/-- **Legacy Concrete Xiphos-1024 Adaptive Classical-ROM Matrix-Only Unlinkability Capstone (`M = 10⁶`).**
+Hides `ρ` behind `genMat ρ`; see `adaptive_seeded_unlinkability_prob_le` for the wire-PK `(ρ, b)`
+variant. Classical ROM only. -/
+abbrev xiphos1024_unlinkability_capstone :=
+  @Xiphos.Capstones.xiphos1024_unlinkability_capstone
+
+/-- **Legacy Joint-`H_div` Interactive QROM Matrix-Only Unlinkability Theorem** (hides `ρ` behind
+`genMat ρ`; see `xiphos_interactive_qrom_seeded_unlinkability_prob_le` for wire-PK `(ρ, b)`). -/
+abbrev xiphos_interactive_qrom_unlinkability_prob_le :=
+  @Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le
 
 /-- **Classical-ROM Constant-Time Leakage Transfer Theorem**: any adversary observing the live
 `(stage1U12CT ...).2` Stage-1 trace gets zero extra advantage over
@@ -426,8 +478,8 @@ abbrev leakage_augmented_rom_ind_cca2_prob_le :=
 
 /-- **Interactive-QROM Constant-Time Leakage Transfer Theorem**: any quantum adversary observing
 the live `(stage1U12CT ...).2` Stage-1 trace gets zero extra advantage over
-`honest_live_qrom_ind_cca2_u12_prob_le` (conditional on `W12` and external
-`Stage1LeafCTContracts`). -/
+`honest_live_qrom_ind_cca2_u12_prob_le` (conditional on `W12`, unreduced `εTable13`/`εTable32`,
+`hMatchCap`, and external `Stage1LeafCTContracts`). -/
 abbrev leakage_augmented_qrom_ind_cca2_prob_le :=
   @Xiphos.Leakage.leakage_augmented_qrom_ind_cca2_prob_le
 
@@ -437,7 +489,7 @@ those `δInd` values externally; does *not* prove them for Kopis in Lean. -/
 abbrev canonical_mFfpNg_kopis_no_cliff :=
   @Xiphos.QROM.canonical_mFfpNg_kopis_no_cliff
 
-/-! ## 6. Wave 9 Mechanized Counterexamples & Separation Witnesses -/
+/-! ## 7. Wave 9–10 Mechanized Counterexamples & Separation Witnesses -/
 
 /-- Disproof of legacy `FixedKeySeededSpreadAssumptionA4` for every `γ > 0` (`pk = ⟨0, 0⟩`). -/
 abbrev not_fixedKeySeededSpreadAssumptionA4_of_pos :=
@@ -450,6 +502,18 @@ abbrev legacy_liveHop12_kdf_mismatch_unsat :=
 /-- Disproof of `9366914` `LiveHop12Witness` dropped collision-free restriction (`M ≥ 2`). -/
 abbrev legacy_liveHop12_coll_drop_unsat :=
   @Xiphos.QROM.legacy_liveHop12_coll_drop_unsat
+
+/-- Disproof of `9366914`/`654844b` Fable C2 statistical-only bridge between programmed
+`honestGame1Tables` and unprogrammed `honestGame3Tables` (`m ≥ 3`, `qD = 0`, distributional
+hypotheses; satisfiability witnessed by `legacy_liveHop12_c2_gap_hyps_sat`). -/
+abbrev legacy_liveHop12_c2_gap_unsat :=
+  @Xiphos.QROM.legacy_liveHop12_c2_gap_unsat
+
+/-- Anti-vacuity satisfiability witness for `legacy_liveHop12_c2_gap_unsat`: explicit `m ≥ 3`
+config and `2`-query quantum adversary (`q_pk = 1, q_FO = 1, qD = 0`) accepting w.p. `1` on
+`honestGame1Tables` and w.p. `2⁻ᵐ` on `honestGame3Tables`. -/
+abbrev legacy_liveHop12_c2_gap_hyps_sat :=
+  @Xiphos.QROM.legacy_liveHop12_c2_gap_hyps_sat
 
 /-- Counterexample showing `matchCap = 1` cannot hold unconditionally for colliding PKEs. -/
 abbrev colliding_pke_simCandSsSet_ge_two :=

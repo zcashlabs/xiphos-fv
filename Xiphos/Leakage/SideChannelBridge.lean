@@ -33,8 +33,8 @@ Interactive QROM (`LiveCapstone`) IND-CCA2 + Berik U-12 security theorems withou
   private).
 * **Interactive QROM transfer**: `stripLeakInteractiveQAdv`, `interactiveProbLeak_eq_strip`,
   `probHonestGame0Leak`, and `leakage_augmented_qrom_ind_cca2_prob_le` wired directly to
-  `honest_live_qrom_ind_cca2_u12_prob_le` (legacy Wave 5 `CompDom3` / `probGame0Avg3` shims
-  removed; generic strip lemma kept private).
+  `honest_live_qrom_ind_cca2_u12_prob_le` (conditional on `LiveHop12Witness`; legacy Wave 5
+  `CompDom3` / `probGame0Avg3` shims removed; generic strip lemma kept private).
 * **Converse attack**: `stage1U12BranchingCT`, `branching_closure_recovers_pc_oracle`, and
   `branching_closure_distinguishes_behind_botStage1`.
 -/
@@ -905,16 +905,23 @@ private theorem probHonestGame0Leak_eq_strip_aux (cfg : HonestQromConfig T M m)
   simp only [stage1GameLeak_eq_publicStage1Trace]
   simp_rw [interactiveProbLeak_eq_strip (pubTrace := fun _ q => publicStage1Trace contracts q)]
 
-/-- **Interactive-QROM Zero-Leakage Transfer Theorem (`leakage_augmented_qrom_ind_cca2_prob_le`).**
+/-- **Interactive-QROM zero-leakage transfer theorem (`leakage_augmented_qrom_ind_cca2_prob_le`).**
 Any leakage-augmented quantum adversary observing the live `(stage1U12CT ...).2` trace on Honest
 Game 0 achieves zero extra advantage over `honest_live_qrom_ind_cca2_u12_prob_le` on the offline
-simulator (no uncoupled `actualLeak` / `hct` callback). -/
+simulator (no uncoupled `actualLeak` / `hct` callback).
+
+Conditional on `W12` (`LiveHop12Witness`, with `ffpGame` pinned to `canonicalMFfpNgGameOfCfg cfg`,
+explicit unreduced `εTable13`/`εTable32` table-programming gaps, and remaining C3 witness-chosen
+fields) and `hMatchCap`. Holds for any fixed `msgEnum : List T.Msg` (the unused `hMsgComplete`
+binder was removed in Wave 10; faithful simulation of the full message space requires passing a
+complete `msgEnum`). -/
 theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
-    {X_ext Z_ext α_ext PubData SecData State_ffp Z_int : Type}
+    {X_ext Z_ext α_ext State_ffp Z_int : Type}
     {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
+    [Fintype T.SecretVec] [DecidableEq T.SecretVec]
     [Fintype X_ext] [DecidableEq X_ext] [Fintype Z_ext]
     [Fintype α_ext] [DecidableEq α_ext]
-    [Fintype PubData] [Fintype SecData] [Fintype State_ffp] [Fintype Z_int]
+    [Fintype State_ffp] [Fintype Z_int]
     [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
     [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
     [Fintype CtTag] [Nonempty CtTag]
@@ -923,7 +930,6 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
       (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
     (contracts : Stage1LeafCTContracts T)
     (A : InteractiveXiphosLeakQAdv T M m qD W) (msgEnum : List T.Msg)
-    (hMsgComplete : ∀ msg : T.Msg, msg ∈ msgEnum)
     (hqOwPos : 0 < (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_FO +
       (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A).qRO .H_ss)
     (matchCap : ℕ)
@@ -932,16 +938,18 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
       (simCandSsSet cfg (fun j => (smp.pubKeys cfg j).2) hCt smp.hSs hPk hFO msgEnum q).card ≤
         matchCap)
     (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
-      (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
+      (State_ffp := State_ffp) (Z_int := Z_int)
       (γ := γ) cfg (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A) msgEnum b) :
     let A' := stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
     letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Nonempty T.AeadKey := T.nonemptyAeadKey
     letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
+    letI : DecidableEq T.Pk := T.decEqPk; letI : DecidableEq T.Seed := T.decEqSeed
     let perBit (b : Bool) : ℝ :=
       liveQromPerBitBound (γ := γ) cfg A'.qRO (cfg.challengePt b)
-        (W12 b).intCtxtAdv (W12 b).εFresh (W12 b).ffpGame (W12 b).ffpAdv (W12 b).δInd
+        (W12 b).intCtxtAdv (W12 b).εFresh (W12 b).ffpGame.toGame (W12 b).ffpAdv (W12 b).δInd
+        (W12 b).εTable13 (W12 b).εTable32
         (honestCtCollProb cfg A' msgEnum b)
         (liveOwStepBound cfg br A' msgEnum b)
         matchCap
@@ -959,7 +967,7 @@ theorem leakage_augmented_qrom_ind_cca2_prob_le {γ : ℕ}
     probHonestGame0Leak_eq_strip_aux cfg contracts A true]
   exact honest_live_qrom_ind_cca2_u12_prob_le cfg br
     (stripLeakInteractiveQAdv (fun _ q => publicStage1Trace contracts q) A)
-    msgEnum hMsgComplete hqOwPos matchCap hMatchCap W12
+    msgEnum hqOwPos matchCap hMatchCap W12
 
 end QromTransfer
 

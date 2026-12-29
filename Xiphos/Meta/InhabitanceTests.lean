@@ -38,12 +38,14 @@ each test actually proves:
    `honest_live_qrom_ind_cca2_u12_prob_le`.
 2. **`c1` (`M = 1, qD = 0`) structural smoke test — NOT a non-degenerate `qD ≥ 1` witness**:
    `Seed = BitVec 1`, adversary accepting iff `pkSeed (pk_0) = 1#1` (`probHonestGame0 = 1 / 2`).
-   Instantiates `LiveHop12Witness`, `live_hop12_zero_residual_prob_le`, and
+   Instantiates `LiveHop12Witness` (with `ffpGame` pinned to `canonicalMFfpNgGameOfCfg c1Config`
+   and unreduced `εTable13 = εTable32 = 0`), `live_hop12_conditional_prob_le`, and
    `honest_live_qrom_ind_cca2_u12_prob_le`, using `qD = 0`, scalar gadgets (`‖·‖² = 1 / 2`,
-   sub-normalized `1 / √2` states), `failCheck := false`, and `εFresh := 1`. No non-degenerate
-   `qD ≥ 1` `LiveHop12Witness` is constructed in this suite. See `LiveCapstone.lean` for
-   mechanized negative theorems against the legacy witness (`legacy_liveHop12_kdf_mismatch_unsat`,
-   `legacy_liveHop12_coll_drop_unsat`).
+   sub-normalized `1 / √2` states), and `εFresh := 1`. No non-degenerate `qD ≥ 1`
+   `LiveHop12Witness` is constructed in this suite (and `c1_ffpGame_pinned_eq` checks the Wave 10
+   pinning of `ffpGame` to `canonicalMFfpNgGameOfCfg`). See `LiveCapstone.lean` for mechanized
+   negative theorems against the legacy witness (`legacy_liveHop12_kdf_mismatch_unsat`,
+   `legacy_liveHop12_coll_drop_unsat`, `legacy_liveHop12_c2_gap_unsat`).
 3. **C-2 (`M = 1, m = 1, q_KDF = 0, q_D = 1`) Game 2.5 vs. 2.75 regression**: proves the exact
    distinguishing gap `probHonestGame25 - probHonestGame275 = 3 / 4 - 1 / 2 = 1 / 4` at `b = true`
    despite `q_KDF = 0`, and instantiates `live_game25_to_game275_prob_le`,
@@ -705,7 +707,8 @@ theorem kopis1024_unified_rom_capstone_inst (H : KopisHashOracles xiphos1024Para
     hDFR hSpread hAead A hqRO hqD).2.1
 
 /-- Direct instantiation of `honest_live_qrom_ind_cca2_u12_prob_le` on
-`kopis768HonestQromConfig` and `kopis768HonestMlwrBridge`. -/
+`kopis768HonestQromConfig` and `kopis768HonestMlwrBridge`. Conditional on `W12` and `hMatchCap`;
+holds for any fixed `msgEnum : List (Bytes 32)` (unused `hMsgComplete` removed in Wave 10). -/
 theorem kopis768_honest_live_qrom_inst (H : KopisHashOracles xiphos768Params)
     {Ivk Css Epk AeadCt Plaintext Note : Type}
     [DecidableEq Css] [DecidableEq Epk] [DecidableEq AeadCt] [DecidableEq Note]
@@ -713,14 +716,13 @@ theorem kopis768_honest_live_qrom_inst (H : KopisHashOracles xiphos768Params)
     (hyb : KopisHybridOps xiphos768Params Ivk Css Epk AeadCt Plaintext Note)
     (divs : Fin (10 ^ 6) → Bytes 11) (hdivs : Function.Injective divs)
     (jStar : Fin (10 ^ 6)) (ivkC : Ivk) (epkStar : Epk) (pt0 pt1 : Plaintext)
-    {qD γ : ℕ} {W X_ext Z_ext α_ext PubData SecData State_ffp Z_int : Type}
+    {qD γ : ℕ} {W X_ext Z_ext α_ext State_ffp Z_int : Type}
     [Fintype W] [DecidableEq W] [Fintype X_ext] [DecidableEq X_ext]
     [Fintype Z_ext] [Fintype α_ext] [DecidableEq α_ext]
-    [Fintype PubData] [Fintype SecData] [Fintype State_ffp] [Fintype Z_int]
+    [Fintype State_ffp] [Fintype Z_int]
     (A : InteractiveXiphosQAdv
       (kopisXiphosTypes xiphos768Params Ivk Css Epk AeadCt Plaintext Note) (10 ^ 6) 256 qD W)
     (msgEnum : List (Bytes 32))
-    (hMsgComplete : ∀ msg : Bytes 32, msg ∈ msgEnum)
     (hqOwPos : 0 < A.qRO .H_FO + A.qRO .H_ss)
     (matchCap : ℕ)
     (hMatchCap : ∀ (smp : HonestSample (kopisXiphosTypes xiphos768Params Ivk Css Epk AeadCt Plaintext Note) 256)
@@ -733,13 +735,14 @@ theorem kopis768_honest_live_qrom_inst (H : KopisHashOracles xiphos768Params)
         (fun j => (smp.pubKeys (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1) j).2)
         hCt smp.hSs hPk hFO msgEnum q).card ≤ matchCap)
     (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
-      (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
+      (State_ffp := State_ffp) (Z_int := Z_int)
       (γ := γ) (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1) A msgEnum b) :
     let cfg := kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1
     let br := kopis768HonestMlwrBridge H hyb divs hdivs jStar ivkC epkStar pt0 pt1
     let perBit (b : Bool) : ℝ :=
       liveQromPerBitBound (γ := γ) cfg A.qRO (cfg.challengePt b)
-        (W12 b).intCtxtAdv (W12 b).εFresh (W12 b).ffpGame (W12 b).ffpAdv (W12 b).δInd
+        (W12 b).intCtxtAdv (W12 b).εFresh (W12 b).ffpGame.toGame (W12 b).ffpAdv (W12 b).δInd
+        (W12 b).εTable13 (W12 b).εTable32
         (honestCtCollProb cfg A msgEnum b) (liveOwStepBound cfg br A msgEnum b) matchCap
         (samplerDistAdvantage br.genSecret br.pke.encSecretDist
           (liveGame3GenSecretDist cfg br.pke br.genMat br.encodePk br.encodeCt A msgEnum b)).toReal
@@ -753,7 +756,7 @@ theorem kopis768_honest_live_qrom_inst (H : KopisHashOracles xiphos768Params)
   honest_live_qrom_ind_cca2_u12_prob_le
     (kopis768HonestQromConfig H hyb divs hdivs jStar ivkC epkStar pt0 pt1)
     (kopis768HonestMlwrBridge H hyb divs hdivs jStar ivkC epkStar pt0 pt1)
-    A msgEnum hMsgComplete hqOwPos matchCap hMatchCap W12
+    A msgEnum hqOwPos matchCap hMatchCap W12
 
 /-! ## Section 2: `c1` (`M = 1, qD = 0`) Structural Smoke Test (Not a `qD ≥ 1` Witness) -/
 
@@ -1100,17 +1103,38 @@ private theorem c1_ssKdf_bernoulli_eq_ite (ctx : HonestCtxNoSsKdf c1Types 1) :
   rw [hdrop, bernoulliPMF_true_toReal]
 
 /-- Structural smoke-test `LiveHop12Witness` for `c1` (`M = 1, qD = 0`).
-Uses scalar gadgets (`‖·‖² = 1 / 2`, sub-normalized `1 / √2` states), `failCheck := false`, and
-`εFresh := 1`. This does **not** establish non-degenerate inhabitance for `qD ≥ 1`. -/
+Uses scalar gadgets (`‖·‖² = 1 / 2`, sub-normalized `1 / √2` states), `εTable13 = εTable32 = 0`,
+and `εFresh := 1`, with `ffpGame` pinned to `canonicalMFfpNgGameOfCfg c1Config` (whose `failCheck`
+is identically `false` because `c1Alg` decrypts every ciphertext exactly). This does **not**
+establish non-degenerate inhabitance for `qD ≥ 1`. -/
 noncomputable def c1Hop12Witness (b : Bool) :
     LiveHop12Witness (X_ext := Unit) (Z_ext := Unit) (α_ext := Unit)
-      (PubData := Unit) (SecData := Unit) (State_ffp := Bool) (Z_int := Unit)
+      (State_ffp := Bool) (Z_int := Unit)
       (γ := 1) c1Config c1Adv [0#1, 1#1] b where
   probNoUnpub := probHonestGame1NoColl c1Config c1Adv b
   probKdfGuard := probHonestGame1NoColl c1Config c1Adv b
+  probSameStart := probHonestGame1NoColl c1Config c1Adv b
+  εTable13 := 0
+  hεTable13 := le_rfl
+  hTable13 := by simp
   probSameGuard := probHonestGame1NoColl c1Config c1Adv b
   probGuarded := probHonestGame1NoColl c1Config c1Adv b
   probExtracted := probHonestGame1NoColl c1Config c1Adv b
+  probFfpEnd := probHonestGame1NoColl c1Config c1Adv b
+  εTable32 := 0
+  hεTable32 := le_rfl
+  hTable32 := by
+    have hno : probHonestGame2NoColl c1Config c1Adv [0#1, 1#1] b =
+        probHonestGame2 c1Config c1Adv [0#1, 1#1] b := by
+      unfold probHonestGame2NoColl probHonestGame2 honestFullAvg honestSampleAvg
+      refine congrArg tsum (funext fun smp => congrArg ((honestSampleDist c1Config smp).toReal * ·) ?_)
+      unfold avgCtPkFo
+      refine congrArg (· / _) (Finset.sum_congr rfl fun hCt _ =>
+        Finset.sum_congr rfl fun hPk _ => Finset.sum_congr rfl fun hFO _ => ?_)
+      dsimp only
+      exact ite_eq_left (c1_pkHashNoColl smp hPk)
+    rw [hno, ← honest_live_qrom_zero_rounds_eq c1Config c1Adv [0#1, 1#1] b,
+      c1_probHonestGame1NoColl_eq_Game1, sub_self, abs_zero]
   pDiv := 0
   pPkFiber := 0
   pRhoColl := 0
@@ -1122,9 +1146,6 @@ noncomputable def c1Hop12Witness (b : Bool) :
   hUnpubColl := by norm_num
   hUnpubSpread := by positivity
   kdfAlg := fun _ => c1KdfAlg
-  kdfG := fun _ _ _ => 0#1
-  kdfH := fun _ _ => 0#1
-  kdfAgree := fun _ _ _ _ => rfl
   kdfProj := fun ctx => if ctx.rhoOf () = 1#1 then LinearMap.id else 0
   kdfProj_isProj := fun ctx => by
     by_cases h : ctx.rhoOf () = 1#1
@@ -1162,7 +1183,7 @@ noncomputable def c1Hop12Witness (b : Bool) :
       honestFullAvg_eq_bind_bernoulli c1Config F hF (honestCtxNoSsDist c1Config) _
         (honestFullDist_eq_ctxNoSs_bind c1Config)]
     refine congrArg tsum (funext fun ctx => congrArg ((honestCtxNoSsDist c1Config ctx).toReal * ·) ?_)
-    have hnorm : ‖runQAlgBitVec c1KdfAlg (fun _ => 0#1)‖ = 1 :=
+    have hnorm : ‖runQAlgBitVec c1KdfAlg ctx.hKdf‖ = 1 :=
       norm_runQAlgWith c1KdfAlg (bitVecXorOracle_isUnitary _)
     rw [c1_bernoulli_eq_ite (uniform (BitVec 1)) ctx.rhoOf _ fun _ => rfl]
     by_cases h : ctx.rhoOf () = 1#1
@@ -1357,10 +1378,6 @@ noncomputable def c1Hop12Witness (b : Bool) :
       failPost_R_X := fun i => Fin.elim0 i
       failPost_R_S := fun i => Fin.elim0 i
       round_agree := fun i => Fin.elim0 i }
-  ffpGame :=
-    { corrDist := FinDist.uniform (Unit × Unit)
-      indDist := FinDist.uniform (Unit × Unit)
-      failCheck := fun _ _ _ => false }
   ffpInit := fun _ => QState.basis true
   ffpInit_norm := fun _ => le_of_eq (QState.norm_basis _)
   ffpPreStep := fun _ => Fin.elim0
@@ -1377,30 +1394,22 @@ noncomputable def c1Hop12Witness (b : Bool) :
       stop_last_eq := by
         unfold mFfpNgStopProbAt FinDist.expect
         refine Finset.sum_eq_zero fun ps _ => ?_
-        have hc : mFfpNgCheckProj
-            ({ corrDist := FinDist.uniform (Unit × Unit)
-               indDist := FinDist.uniform (Unit × Unit)
-               failCheck := fun _ _ _ => false } : MFfpNgGame Unit Unit (Fin 1) (BitVec 1) (BitVec 1))
+        have hc : mFfpNgCheckProj (canonicalMFfpNgGameOfCfg c1Config).toGame
             (fun _ => none) ps.1 ps.2 (QState.basis true) = 0 := by
           ext s; simp [mFfpNgCheckProj, coordProj_apply, mFfpNgFailOpt]
-        change (FinDist.uniform (Unit × Unit)).w ps *
+        change (canonicalMFfpNgGameOfCfg c1Config).toGame.corrDist.w ps *
           measProb (mFfpNgCheckProj _ (fun _ => none) ps.1 ps.2) (QState.basis true) = 0
         simp [measProb, hc] }
   δInd := 0
   hFfpInd := by
     unfold mFfpNgGameIndProb mFfpNgStopProbAt FinDist.expect
     rw [Fin.sum_univ_one]
-    have hzero : ∀ ps : Unit × Unit,
-        measProb (mFfpNgCheckProj
-          ({ corrDist := FinDist.uniform (Unit × Unit)
-             indDist := FinDist.uniform (Unit × Unit)
-             failCheck := fun _ _ _ => false } : MFfpNgGame Unit Unit (Fin 1) (BitVec 1) (BitVec 1))
+    have hzero : ∀ ps : (Fin 1 → c1Types.Pk) × (c1Types.SecretVec × (Fin 1 → c1Types.Seed)),
+        measProb (mFfpNgCheckProj (canonicalMFfpNgGameOfCfg c1Config).toGame
           (fun _ => none) ps.1 ps.2) (QState.basis true) = 0 := fun ps => by
       unfold mFfpNgCheckProj measProb
       have hc : coordProj {s : Bool | mFfpNgFailOpt
-          ({ corrDist := FinDist.uniform (Unit × Unit)
-             indDist := FinDist.uniform (Unit × Unit)
-             failCheck := fun _ _ _ => false } : MFfpNgGame Unit Unit (Fin 1) (BitVec 1) (BitVec 1))
+          (canonicalMFfpNgGameOfCfg c1Config).toGame
           ps.1 ps.2 none = true} (QState.basis true) = 0 := by
         ext s; simp [coordProj_apply, mFfpNgFailOpt]
       rw [hc, norm_zero, zero_pow (by norm_num : 2 ≠ 0)]
@@ -1408,7 +1417,7 @@ noncomputable def c1Hop12Witness (b : Bool) :
     rw [zero_mul]
     exact le_of_eq (by
       refine Finset.sum_eq_zero fun x _ => ?_
-      change (FinDist.uniform (Unit × Unit)).w x *
+      change (canonicalMFfpNgGameOfCfg c1Config).toGame.indDist.w x *
         measProb (mFfpNgCheckProj _ (fun _ => none) x.1 x.2) (QState.basis true) = 0
       rw [hzero x, mul_zero])
   hFfpStart := by
@@ -1419,43 +1428,45 @@ noncomputable def c1Hop12Witness (b : Bool) :
       EuclideanSpace.norm_sq_eq, Fintype.sum_bool, coordProj_apply, QState.basis]
     norm_num
   hFfpEnd := by
-    have hno : probHonestGame2NoColl c1Config c1Adv [0#1, 1#1] b =
-        probHonestGame2 c1Config c1Adv [0#1, 1#1] b := by
-      unfold probHonestGame2NoColl probHonestGame2 honestFullAvg honestSampleAvg
-      refine congrArg tsum (funext fun smp => congrArg ((honestSampleDist c1Config smp).toReal * ·) ?_)
-      unfold avgCtPkFo
-      refine congrArg (· / _) (Finset.sum_congr rfl fun hCt _ =>
-        Finset.sum_congr rfl fun hPk _ => Finset.sum_congr rfl fun hFO _ => ?_)
-      dsimp only
-      exact ite_eq_left (c1_pkHashNoColl smp hPk)
-    rw [hno, ← honest_live_qrom_zero_rounds_eq c1Config c1Adv [0#1, 1#1] b,
-      c1_probHonestGame1_eq_half]
+    rw [c1_probHonestGame1NoColl_eq_Game1, c1_probHonestGame1_eq_half]
     simp only [RecordedHybridChain.hybridProb, RecordedHybridChain.hybridStateAt,
       RecordedHybridChain.realTailFrom, Fin.val_last, Nat.lt_irrefl, ↓reduceDIte,
       RecordedHybridChain.simStateBeforeAux, LinearMap.id_apply, measProb,
       EuclideanSpace.norm_sq_eq, Fintype.sum_bool, coordProj_apply, QState.basis]
     norm_num
 
+/-- **Regression check (`ffpGame` pinned to `canonicalMFfpNgGameOfCfg`):** verifies that
+`LiveHop12Witness.ffpGame` cannot be chosen independently of `cfg`, and on `c1Hop12Witness`
+evaluates to `canonicalMFfpNgGameOfCfg c1Config` with `alg = c1Alg`. -/
+theorem c1_ffpGame_pinned_eq (b : Bool) :
+    (c1Hop12Witness b).ffpGame = canonicalMFfpNgGameOfCfg c1Config ∧
+      (c1Hop12Witness b).ffpGame.alg = c1Alg :=
+  ⟨rfl, rfl⟩
+
 /-- **Structural smoke test (`qD = 0`):** direct instantiation of
-`live_hop12_zero_residual_prob_le` on `c1Adv` (`M = 1, qD = 0, Seed = BitVec 1`, scalar gadgets,
-`failCheck := false`, `εFresh := 1`). Not a non-degenerate `qD ≥ 1` inhabitance proof. -/
+`live_hop12_conditional_prob_le` on `c1Adv` (`M = 1, qD = 0, Seed = BitVec 1`, scalar gadgets,
+`εTable13 = εTable32 = 0`, `εFresh := 1`, `ffpGame` pinned to `canonicalMFfpNgGameOfCfg c1Config`).
+Not a non-degenerate `qD ≥ 1` inhabitance proof. -/
 theorem c1_live_hop12_inst (b : Bool) :
     |probHonestGame1 c1Config c1Adv b - probHonestGame2 c1Config c1Adv [0#1, 1#1] b| ≤
       liveHop12Bound (γ := 1) c1Config c1Adv.qRO (c1Config.challengePt b)
         (c1Hop12Witness b).intCtxtAdv (c1Hop12Witness b).εFresh
-        (c1Hop12Witness b).ffpGame (c1Hop12Witness b).ffpAdv (c1Hop12Witness b).δInd :=
-  live_hop12_zero_residual_prob_le c1Config c1Adv [0#1, 1#1] b (c1Hop12Witness b)
+        (c1Hop12Witness b).ffpGame.toGame (c1Hop12Witness b).ffpAdv (c1Hop12Witness b).δInd
+        (c1Hop12Witness b).εTable13 (c1Hop12Witness b).εTable32 :=
+  live_hop12_conditional_prob_le c1Config c1Adv [0#1, 1#1] b (c1Hop12Witness b)
 
 /-- **Structural smoke test (`qD = 0`):** direct instantiation of
 `honest_live_qrom_ind_cca2_u12_prob_le` on `c1Adv` (`M = 1, qD = 0`, scalar gadgets,
-`failCheck := false`, `εFresh := 1`). Not a non-degenerate `qD ≥ 1` inhabitance proof. -/
+`εTable13 = εTable32 = 0`, `εFresh := 1`, `ffpGame` pinned to `canonicalMFfpNgGameOfCfg c1Config`).
+Not a non-degenerate `qD ≥ 1` inhabitance proof. -/
 theorem c1_honest_live_qrom_inst :
     let cfg := c1Config
     let br := c1MlwrBridge
     let perBit (b : Bool) : ℝ :=
       liveQromPerBitBound (γ := 1) cfg c1Adv.qRO (cfg.challengePt b)
         (c1Hop12Witness b).intCtxtAdv (c1Hop12Witness b).εFresh
-        (c1Hop12Witness b).ffpGame (c1Hop12Witness b).ffpAdv (c1Hop12Witness b).δInd
+        (c1Hop12Witness b).ffpGame.toGame (c1Hop12Witness b).ffpAdv (c1Hop12Witness b).δInd
+        (c1Hop12Witness b).εTable13 (c1Hop12Witness b).εTable32
         (honestCtCollProb cfg c1Adv [0#1, 1#1] b)
         (liveOwStepBound cfg br c1Adv [0#1, 1#1] b) 1
         (samplerDistAdvantage br.genSecret br.pke.encSecretDist
@@ -1468,14 +1479,6 @@ theorem c1_honest_live_qrom_inst :
       (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
         (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt c1Adv [0#1, 1#1])).toReal :=
   honest_live_qrom_ind_cca2_u12_prob_le c1Config c1MlwrBridge c1Adv [0#1, 1#1]
-    (fun msg => by
-      cases h : msg.toFin with
-      | mk val isLt =>
-        rcases (by omega : val = 0 ∨ val = 1) with rfl | rfl
-        · have : msg = 0#1 := BitVec.eq_of_toFin_eq (by simpa using h)
-          simp [this]
-        · have : msg = 1#1 := BitVec.eq_of_toFin_eq (by simpa using h)
-          simp [this])
     (by decide) 1
     (fun smp hCt _ hFO q _ => by
       unfold simCandSsSet

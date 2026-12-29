@@ -29,12 +29,16 @@ theorem (`Xiphos.QROM.InteractiveQROM`) to the deployed literal parameters of **
   capstone chain has been removed; all capstones now wire directly to `LiveCapstone` and
   `InteractiveQROM`.
 * **Bridges and ceilings**: `xiphos{768,1024}_qrom_bridge_eq`,
-  `kopis{768,1024}_qrom_randmat_cbd_helper` (random-matrix CBD helper only — does **not**
-  discharge fixed-key `H_FO`-seed spreadness, which is explicit Assumption A4
-  `FixedKeySeededSpreadAssumptionA4` with `γ ≤ 255`), and `gamma_le_{m,256}_of_*`.
-* **Capstones**: `xiphos{768,1024}_live_qrom_ind_cca2_u12_capstone`,
-  `xiphos{768,1024}_qrom_unlinkability_capstone`,
-  `xiphos768_hhm22_escapes_hhk17_cliff_capstone`, and `xiphos{768,1024}_qrom_finite_security`.
+  `kopis{768,1024}_randmat_cbd_helper` (random-matrix CBD helper only — does **not**
+  discharge fixed-key `H_FO`-seed spreadness; legacy `FixedKeySeededSpreadAssumptionA4` was
+  disproved at `pk = ⟨0, 0⟩` and replaced by `AdmissibleKeySeededSpreadAssumptionA4` with
+  `γ ≤ 255`), and `gamma_le_{m,256}_of_*`.
+* **Conditional QROM sub-reductions & arithmetic checks** (NOT headline; headline IND-CCA2 + U-12
+  lives in `Xiphos.Capstones` / classical ROM):
+  `xiphos{768,1024}_live_qrom_ind_cca2_u12_conditional_of_hop12`,
+  `xiphos{768,1024}_qrom_unlinkability_capstone` (rewired to wire-PK seeded unlinkability
+  `xiphos_interactive_qrom_seeded_unlinkability_prob_le`),
+  `xiphos768_hhm22_vs_hhk17_conditional_arith`, and `xiphos{768,1024}_qrom_stat_overhead_arith`.
 -/
 
 namespace Xiphos.QROM.Capstones
@@ -106,9 +110,11 @@ theorem gamma_le_256_of_isGammaSpread {α : Type*} [Fintype α] (μ : PMF α) (�
   exact (Nat.pow_le_pow_iff_right (by norm_num : 1 < 2)).mp
     ((Nat.cast_le (α := ℝ≥0∞).mp h2γ_le).trans hcard)
 
-/-- Kopis-768 **random-matrix CBD helper** spread bound for any `γ ≤ 255`. Does **not** discharge
-fixed-key `H_FO`-seed spreadness (`FixedKeySeededSpreadAssumptionA4`). -/
-theorem kopis768_qrom_spread_bridge
+/-- Kopis-768 **random-matrix CBD helper** spread bound for any `γ ≤ 255` (intentional `H_FO`
+255-bit ceiling cap, not tight to this helper, whose proof needs only `γ < 7680`). Does **not**
+discharge fixed-key `H_FO`-seed spreadness (legacy `FixedKeySeededSpreadAssumptionA4` is disproved
+at `pk = ⟨0, 0⟩`; see `AdmissibleKeySeededSpreadAssumptionA4`). -/
+theorem kopis768_randmat_cbd_helper
     (vecB : VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
     (m : Poly2 xiphos768Params) (γ : ℕ) (hγ : γ ≤ 255)
     (hmlwr : ∀ c : PkeCiphertext xiphos768Params,
@@ -119,9 +125,11 @@ theorem kopis768_qrom_spread_bridge
     (by have : xiphos768Params.logP * xiphos768Params.n * xiphos768Params.ℓ = 7680 := rfl; omega)
     hmlwr
 
-/-- Kopis-1024 **random-matrix CBD helper** spread bound for any `γ ≤ 255`. Does **not** discharge
-fixed-key `H_FO`-seed spreadness (`FixedKeySeededSpreadAssumptionA4`). -/
-theorem kopis1024_qrom_spread_bridge
+/-- Kopis-1024 **random-matrix CBD helper** spread bound for any `γ ≤ 255` (intentional `H_FO`
+255-bit ceiling cap, not tight to this helper, whose proof needs only `γ < 10240`). Does **not**
+discharge fixed-key `H_FO`-seed spreadness (legacy `FixedKeySeededSpreadAssumptionA4` is disproved
+at `pk = ⟨0, 0⟩`; see `AdmissibleKeySeededSpreadAssumptionA4`). -/
+theorem kopis1024_randmat_cbd_helper
     (vecB : VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
     (m : Poly2 xiphos1024Params) (γ : ℕ) (hγ : γ ≤ 255)
     (hmlwr : ∀ c : PkeCiphertext xiphos1024Params,
@@ -180,9 +188,9 @@ theorem liveQromPerBitBound_256_le {T : XiphosTypes} {M qD qH γ matchCap : ℕ}
     (pt : T.Plaintext) (intAdv : AeadIntCtxtAdversary T.AeadCt) (εFresh : ℝ)
     (ffpGm : MFfpNgGame PubData SecData (Fin M) T.Msg T.FoRand)
     (ffpAdv : MFfpNgAdv PubData (Fin M) T.Msg T.FoRand State_ffp qD)
-    (δInd ctCollTerm owTerm εGenSecret εMlwrKeys εMlwrCt : ℝ) :
+    (δInd εTable13 εTable32 ctCollTerm owTerm εGenSecret εMlwrKeys εMlwrCt : ℝ) :
     liveQromPerBitBound (γ := γ) cfg qRO pt intAdv εFresh ffpGm ffpAdv δInd
-        ctCollTerm owTerm matchCap εGenSecret εMlwrKeys εMlwrCt ≤
+        εTable13 εTable32 ctCollTerm owTerm matchCap εGenSecret εMlwrKeys εMlwrCt ≤
       (16 * (qH : ℝ) / (2 ^ 128 : ℝ) +
         3 * ((M : ℝ) * ((M : ℝ) - 1)) / (2 ^ 256 : ℝ) +
         2 * (qD : ℝ) * (M : ℝ) / (2 ^ 256 : ℝ) +
@@ -192,6 +200,7 @@ theorem liveQromPerBitBound_256_le {T : XiphosTypes} {M qD qH γ matchCap : ℕ}
         ((qD : ℝ) + 1) * δInd) +
       ((aeadIntCtxtAdvantage cfg.alg pt intAdv).toReal + (qD : ℝ) * εFresh +
         2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv ffpGm ffpAdv +
+        εTable13 + εTable32 +
         ctCollTerm + owTerm + (εGenSecret + εMlwrKeys + εMlwrCt)) := by
   unfold liveQromPerBitBound liveHop12Bound unpubDivError
   rw [show ((2 ^ 256 : ℕ) : ℝ) = (2 ^ 256 : ℝ) by norm_num,
@@ -211,17 +220,18 @@ theorem liveQromPerBitBound_256_le {T : XiphosTypes} {M qD qH γ matchCap : ℕ}
   have hkdf' : 2 * (qRO .H_KDF : ℝ) / (2 ^ 128 : ℝ) ≤ 2 * (qH : ℝ) / (2 ^ 128 : ℝ) := by gcongr
   linarith
 
-/-! ## Live QROM IND-CCA2 + U-12 capstones (wired directly to `LiveCapstone`) -/
+/-! ## Conditional Live QROM IND-CCA2 + U-12 sub-reductions (NOT headline) -/
 
 section LiveCapstones
 
 variable {T : XiphosTypes} {qD qH γ matchCap : ℕ}
-  {W X_ext Z_ext α_ext PubData SecData State_ffp Z_int : Type}
+  {W X_ext Z_ext α_ext State_ffp Z_int : Type}
   {Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
+  [Fintype T.SecretVec] [DecidableEq T.SecretVec]
   [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
   [Fintype X_ext] [DecidableEq X_ext] [Fintype Z_ext] [Fintype α_ext] [DecidableEq α_ext]
-  [Fintype PubData] [Fintype SecData] [Fintype State_ffp] [Fintype Z_int]
+  [Fintype State_ffp] [Fintype Z_int]
   [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
   [Fintype CtU] [Nonempty CtU] [Fintype CtMask] [Nonempty CtMask]
   [Fintype CtTag] [Nonempty CtTag]
@@ -229,7 +239,6 @@ variable {T : XiphosTypes} {qD qH γ matchCap : ℕ}
   (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
     (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
   (A : InteractiveXiphosQAdv T (10 ^ 6) 256 qD W) (msgEnum : List T.Msg)
-  (hMsgComplete : ∀ msg : T.Msg, msg ∈ msgEnum)
   (hqOwPos : 0 < A.qRO .H_FO + A.qRO .H_ss)
   (hqRO : ∀ i, A.qRO i ≤ qH)
   (hMatchCap : ∀ (smp : HonestSample T 256) (hCt : T.Ct → BitVec 256) (hPk : T.Pk → BitVec 256)
@@ -237,20 +246,21 @@ variable {T : XiphosTypes} {qD qH γ matchCap : ℕ}
     (simCandSsSet cfg (fun j => (smp.pubKeys cfg j).2) hCt smp.hSs hPk hFO msgEnum q).card ≤
       matchCap)
   (W12 : ∀ b : Bool, LiveHop12Witness (X_ext := X_ext) (Z_ext := Z_ext) (α_ext := α_ext)
-    (PubData := PubData) (SecData := SecData) (State_ffp := State_ffp) (Z_int := Z_int)
-    (γ := γ) cfg A msgEnum b)
+    (State_ffp := State_ffp) (Z_int := Z_int) (γ := γ) cfg A msgEnum b)
   (δInd : ℝ) (hδInd : ∀ b : Bool, (W12 b).δInd ≤ δInd)
 
-include hMsgComplete hqOwPos hqRO hMatchCap hδInd in
+include hqOwPos hqRO hMatchCap hδInd in
 private theorem live_qrom_ind_cca2_u12_256_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
     letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Nonempty T.AeadKey := T.nonemptyAeadKey
     letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
+    letI : DecidableEq T.Pk := T.decEqPk; letI : DecidableEq T.Seed := T.decEqSeed
     let compBit (b : Bool) : ℝ :=
       (aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b) (W12 b).intCtxtAdv).toReal +
         (qD : ℝ) * (W12 b).εFresh +
-        2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv (W12 b).ffpGame (W12 b).ffpAdv +
+        2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv (W12 b).ffpGame.toGame (W12 b).ffpAdv +
+        (W12 b).εTable13 + (W12 b).εTable32 +
         honestCtCollProb cfg A msgEnum b +
         liveOwStepBound cfg br A msgEnum b +
         ((samplerDistAdvantage br.genSecret br.pke.encSecretDist
@@ -268,11 +278,13 @@ private theorem live_qrom_ind_cca2_u12_256_le :
   let _ : Fintype T.FoRand := T.fintypeFoRand; let _ : Nonempty T.FoRand := T.nonemptyFoRand
   let _ : Fintype T.AeadKey := T.fintypeAeadKey; let _ : Nonempty T.AeadKey := T.nonemptyAeadKey
   let _ : Fintype T.Msg := T.fintypeMsg; let _ : Nonempty T.Msg := T.nonemptyMsg
-  have hmain := honest_live_qrom_ind_cca2_u12_prob_le cfg br A msgEnum hMsgComplete hqOwPos
+  let _ : DecidableEq T.Pk := T.decEqPk; let _ : DecidableEq T.Seed := T.decEqSeed
+  have hmain := honest_live_qrom_ind_cca2_u12_prob_le cfg br A msgEnum hqOwPos
     matchCap hMatchCap W12
   have h0 := liveQromPerBitBound_256_le (γ := γ) (matchCap := matchCap) cfg A.qRO hqRO
-    (cfg.challengePt false) (W12 false).intCtxtAdv (W12 false).εFresh (W12 false).ffpGame (W12 false).ffpAdv
-    (W12 false).δInd (honestCtCollProb cfg A msgEnum false) (liveOwStepBound cfg br A msgEnum false)
+    (cfg.challengePt false) (W12 false).intCtxtAdv (W12 false).εFresh (W12 false).ffpGame.toGame (W12 false).ffpAdv
+    (W12 false).δInd (W12 false).εTable13 (W12 false).εTable32
+    (honestCtCollProb cfg A msgEnum false) (liveOwStepBound cfg br A msgEnum false)
     (samplerDistAdvantage br.genSecret br.pke.encSecretDist
       (liveGame3GenSecretDist cfg br.pke br.genMat br.encodePk br.encodeCt A msgEnum false)).toReal
     (mlwrAdvantage (br.pke.ofSeeded br.genMat).keyCfg (10 ^ 6)
@@ -280,8 +292,9 @@ private theorem live_qrom_ind_cca2_u12_256_le :
     (mlwrAdvantage (br.pke.ofSeeded br.genMat).encMlwrConfig 1
       (liveGame34CtDist cfg br.pke br.genMat br.encodePk br.encodeCt A msgEnum false)).toReal
   have h1 := liveQromPerBitBound_256_le (γ := γ) (matchCap := matchCap) cfg A.qRO hqRO
-    (cfg.challengePt true) (W12 true).intCtxtAdv (W12 true).εFresh (W12 true).ffpGame (W12 true).ffpAdv
-    (W12 true).δInd (honestCtCollProb cfg A msgEnum true) (liveOwStepBound cfg br A msgEnum true)
+    (cfg.challengePt true) (W12 true).intCtxtAdv (W12 true).εFresh (W12 true).ffpGame.toGame (W12 true).ffpAdv
+    (W12 true).δInd (W12 true).εTable13 (W12 true).εTable32
+    (honestCtCollProb cfg A msgEnum true) (liveOwStepBound cfg br A msgEnum true)
     (samplerDistAdvantage br.genSecret br.pke.encSecretDist
       (liveGame3GenSecretDist cfg br.pke br.genMat br.encodePk br.encodeCt A msgEnum true)).toReal
     (mlwrAdvantage (br.pke.ofSeeded br.genMat).keyCfg (10 ^ 6)
@@ -292,21 +305,25 @@ private theorem live_qrom_ind_cca2_u12_256_le :
   unfold liveQromStatOverhead
   nlinarith [show (0 : ℝ) ≤ (qD : ℝ) + 1 by positivity]
 
-include hMsgComplete hqOwPos hqRO hMatchCap hδInd in
-/-- **Xiphos-768 Live QROM IND-CCA2 + Berik U-12 Capstone (`M = 10 ^ 6`, `m = 256`, CONDITIONAL).**
-Generic in `cfg`, `br`, and `δInd` (same underlying theorem `live_qrom_ind_cca2_u12_256_le` as
-`xiphos1024_live_qrom_ind_cca2_u12_capstone`, paired with `xiphos768_samples_eq`). Conditional on
-`W12`, `hMatchCap`, and `hMsgComplete`; `honestCtCollProb` and `liveOwStepBound` remain in `compBit`
-(not bounded by `liveQromStatOverhead`). -/
-theorem xiphos768_live_qrom_ind_cca2_u12_capstone :
+include hqOwPos hqRO hMatchCap hδInd in
+/-- **Xiphos-768 Live QROM IND-CCA2 + Berik U-12 Conditional Sub-Reduction (`M = 10 ^ 6`, `m = 256`).**
+Modular conditional theorem (NOT a headline capstone; classical ROM IND-CCA2 + U-12 is the
+headline). Generic in `cfg`, `br`, and `δInd` (same underlying theorem
+`live_qrom_ind_cca2_u12_256_le` as `xiphos1024_live_qrom_ind_cca2_u12_conditional_of_hop12`,
+paired with `xiphos768_samples_eq`). Conditional on `W12` (including unreduced `εTable13`,
+`εTable32`, and witness-chosen C3 fields) and `hMatchCap`; `honestCtCollProb` and
+`liveOwStepBound` remain in `compBit` (not bounded by `liveQromStatOverhead`). -/
+theorem xiphos768_live_qrom_ind_cca2_u12_conditional_of_hop12 :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
     letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Nonempty T.AeadKey := T.nonemptyAeadKey
     letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
+    letI : DecidableEq T.Pk := T.decEqPk; letI : DecidableEq T.Seed := T.decEqSeed
     let compBit (b : Bool) : ℝ :=
       (aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b) (W12 b).intCtxtAdv).toReal +
         (qD : ℝ) * (W12 b).εFresh +
-        2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv (W12 b).ffpGame (W12 b).ffpAdv +
+        2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv (W12 b).ffpGame.toGame (W12 b).ffpAdv +
+        (W12 b).εTable13 + (W12 b).εTable32 +
         honestCtCollProb cfg A msgEnum b +
         liveOwStepBound cfg br A msgEnum b +
         ((samplerDistAdvantage br.genSecret br.pke.encSecretDist
@@ -322,23 +339,27 @@ theorem xiphos768_live_qrom_ind_cca2_u12_capstone :
           (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
             (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt A msgEnum)).toReal :=
   ⟨xiphos768_samples_eq,
-    live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hMsgComplete hqOwPos hqRO hMatchCap W12 δInd hδInd⟩
+    live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hqOwPos hqRO hMatchCap W12 δInd hδInd⟩
 
-include hMsgComplete hqOwPos hqRO hMatchCap hδInd in
-/-- **Xiphos-1024 Live QROM IND-CCA2 + Berik U-12 Capstone (`M = 10 ^ 6`, `m = 256`, CONDITIONAL).**
-Generic in `cfg`, `br`, and `δInd` (same underlying theorem `live_qrom_ind_cca2_u12_256_le` as
-`xiphos768_live_qrom_ind_cca2_u12_capstone`, paired with `xiphos1024_samples_eq`). Conditional on
-`W12`, `hMatchCap`, and `hMsgComplete`; `honestCtCollProb` and `liveOwStepBound` remain in `compBit`
-(not bounded by `liveQromStatOverhead`). -/
-theorem xiphos1024_live_qrom_ind_cca2_u12_capstone :
+include hqOwPos hqRO hMatchCap hδInd in
+/-- **Xiphos-1024 Live QROM IND-CCA2 + Berik U-12 Conditional Sub-Reduction (`M = 10 ^ 6`, `m = 256`).**
+Modular conditional theorem (NOT a headline capstone; classical ROM IND-CCA2 + U-12 is the
+headline). Generic in `cfg`, `br`, and `δInd` (same underlying theorem
+`live_qrom_ind_cca2_u12_256_le` as `xiphos768_live_qrom_ind_cca2_u12_conditional_of_hop12`,
+paired with `xiphos1024_samples_eq`). Conditional on `W12` (including unreduced `εTable13`,
+`εTable32`, and witness-chosen C3 fields) and `hMatchCap`; `honestCtCollProb` and
+`liveOwStepBound` remain in `compBit` (not bounded by `liveQromStatOverhead`). -/
+theorem xiphos1024_live_qrom_ind_cca2_u12_conditional_of_hop12 :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     letI : Fintype T.FoRand := T.fintypeFoRand; letI : Nonempty T.FoRand := T.nonemptyFoRand
     letI : Fintype T.AeadKey := T.fintypeAeadKey; letI : Nonempty T.AeadKey := T.nonemptyAeadKey
     letI : Fintype T.Msg := T.fintypeMsg; letI : Nonempty T.Msg := T.nonemptyMsg
+    letI : DecidableEq T.Pk := T.decEqPk; letI : DecidableEq T.Seed := T.decEqSeed
     let compBit (b : Bool) : ℝ :=
       (aeadIntCtxtAdvantage cfg.alg (cfg.challengePt b) (W12 b).intCtxtAdv).toReal +
         (qD : ℝ) * (W12 b).εFresh +
-        2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv (W12 b).ffpGame (W12 b).ffpAdv +
+        2 * ((qD : ℝ) + 1) * mFfpNgBitGuessAdv (W12 b).ffpGame.toGame (W12 b).ffpAdv +
+        (W12 b).εTable13 + (W12 b).εTable32 +
         honestCtCollProb cfg A msgEnum b +
         liveOwStepBound cfg br A msgEnum b +
         ((samplerDistAdvantage br.genSecret br.pke.encSecretDist
@@ -354,11 +375,11 @@ theorem xiphos1024_live_qrom_ind_cca2_u12_capstone :
           (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
             (liveAeadIndCpaAdv cfg br.encodePk br.encodeCt A msgEnum)).toReal :=
   ⟨xiphos1024_samples_eq,
-    live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hMsgComplete hqOwPos hqRO hMatchCap W12 δInd hδInd⟩
+    live_qrom_ind_cca2_u12_256_le cfg br A msgEnum hqOwPos hqRO hMatchCap W12 δInd hδInd⟩
 
 end LiveCapstones
 
-/-! ## Joint-`H_div` QROM diversified public-key unlinkability capstones (`M = 10 ^ 6`) -/
+/-! ## Wire-PK `(ρ, b)` Joint-`H_div` QROM diversified public-key unlinkability capstones (`M = 10 ^ 6`) -/
 
 section UnlinkCapstones
 
@@ -367,39 +388,45 @@ variable {T : XiphosTypes} {Secret Matrix Sample : Type}
   [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
   [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample] [Fintype Secret]
   {W : Type} [Fintype W] [DecidableEq W]
-  (E : InteractiveUnlinkEnv T Secret Matrix Sample (10 ^ 6) 256)
-  (A : InteractiveUnlinkQAdv T Matrix Sample (10 ^ 6) 256 W)
+  (E : InteractiveSeededUnlinkEnv T Secret Matrix Sample (10 ^ 6) 256)
+  (A : InteractiveSeededUnlinkQAdv T Sample (10 ^ 6) 256 W)
   (hSeed : @Fintype.card T.Seed T.fintypeSeed = 2 ^ 256)
 
 include hSeed in
-/-- **Xiphos-768 Joint-`H_div` QROM Unlinkability Capstone (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).** -/
+/-- **Xiphos-768 Wire-PK `(ρ, b)` Joint-`H_div` QROM Unlinkability Capstone (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).**
+Rewired in Wave 10 to `xiphos_interactive_qrom_seeded_unlinkability_prob_le` (exposes the exact
+transmitted `(ρ, b)` wire public keys matching `kopisEncodePk` and reduces directly to seeded
+Decision-MLWR `E.cfg.ofSeeded E.genMat`, with no `genMat`-hiding gap). -/
 theorem xiphos768_qrom_unlinkability_capstone :
     mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6 + 1) = 768000768 ∧
       E.probQromGuessNoColl A ≤
         (1 / 2 : ℝ) + (2 ^ 256 : ℝ)⁻¹ +
           4 * (totalQueryCount A.sched .H_div : ℝ) / (2 ^ 128 : ℝ) +
-          (unlinkGenMatAdv (10 ^ 6 + 1) E.genMat (unlinkGenMatDist0 E A)).toReal +
-          (unlinkGenMatAdv (10 ^ 6 + 1) E.genMat (unlinkGenMatDist1 E A)).toReal +
-          (mlwrAdvantage E.cfg (10 ^ 6 + 1) (unlinkDist0 E.cfg (10 ^ 6) (unlinkMlwrAdv E A))).toReal +
-          (mlwrAdvantage E.cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) (unlinkMlwrAdv E A))).toReal :=
+          (mlwrAdvantage (E.cfg.ofSeeded E.genMat) (10 ^ 6 + 1)
+            (unlinkDist0 (E.cfg.ofSeeded E.genMat) (10 ^ 6) (unlinkSeededMlwrAdv E A))).toReal +
+          (mlwrAdvantage (E.cfg.ofSeeded E.genMat) (10 ^ 6 + 1)
+            (unlinkDist1 T.Seed Sample (10 ^ 6) (unlinkSeededMlwrAdv E A))).toReal :=
   ⟨xiphos768_unlink_samples_eq, by
-    have h := xiphos_interactive_qrom_unlinkability_prob_le E A
+    have h := xiphos_interactive_qrom_seeded_unlinkability_prob_le E A
     rw [hSeed, sqrt_two_pow_256_eq, show ((2 ^ 256 : ℕ) : ℝ) = (2 ^ 256 : ℝ) by norm_num] at h
     exact h⟩
 
 include hSeed in
-/-- **Xiphos-1024 Joint-`H_div` QROM Unlinkability Capstone (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).** -/
+/-- **Xiphos-1024 Wire-PK `(ρ, b)` Joint-`H_div` QROM Unlinkability Capstone (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).**
+Rewired in Wave 10 to `xiphos_interactive_qrom_seeded_unlinkability_prob_le` (exposes the exact
+transmitted `(ρ, b)` wire public keys matching `kopisEncodePk` and reduces directly to seeded
+Decision-MLWR `E.cfg.ofSeeded E.genMat`, with no `genMat`-hiding gap). -/
 theorem xiphos1024_qrom_unlinkability_capstone :
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6 + 1) = 1024001024 ∧
       E.probQromGuessNoColl A ≤
         (1 / 2 : ℝ) + (2 ^ 256 : ℝ)⁻¹ +
           4 * (totalQueryCount A.sched .H_div : ℝ) / (2 ^ 128 : ℝ) +
-          (unlinkGenMatAdv (10 ^ 6 + 1) E.genMat (unlinkGenMatDist0 E A)).toReal +
-          (unlinkGenMatAdv (10 ^ 6 + 1) E.genMat (unlinkGenMatDist1 E A)).toReal +
-          (mlwrAdvantage E.cfg (10 ^ 6 + 1) (unlinkDist0 E.cfg (10 ^ 6) (unlinkMlwrAdv E A))).toReal +
-          (mlwrAdvantage E.cfg (10 ^ 6 + 1) (unlinkDist1 Matrix Sample (10 ^ 6) (unlinkMlwrAdv E A))).toReal :=
+          (mlwrAdvantage (E.cfg.ofSeeded E.genMat) (10 ^ 6 + 1)
+            (unlinkDist0 (E.cfg.ofSeeded E.genMat) (10 ^ 6) (unlinkSeededMlwrAdv E A))).toReal +
+          (mlwrAdvantage (E.cfg.ofSeeded E.genMat) (10 ^ 6 + 1)
+            (unlinkDist1 T.Seed Sample (10 ^ 6) (unlinkSeededMlwrAdv E A))).toReal :=
   ⟨xiphos1024_unlink_samples_eq, by
-    have h := xiphos_interactive_qrom_unlinkability_prob_le E A
+    have h := xiphos_interactive_qrom_seeded_unlinkability_prob_le E A
     rw [hSeed, sqrt_two_pow_256_eq, show ((2 ^ 256 : ℕ) : ℝ) = (2 ^ 256 : ℝ) by norm_num] at h
     exact h⟩
 
@@ -429,13 +456,13 @@ private theorem liveQromStatOverhead_even_le (qH qD k d b : ℕ)
   rw [gammaSpreadError_even_split, Nat.two_mul k, pow_add, mul_inv]
   simpa using h
 
-/-- **Headline Comparative Arithmetic Check (external parameters):**
+/-- **Conditional Comparative Arithmetic Check (external parameters):**
 Evaluates `liveQromStatOverhead` vs the naive HHK17 formula `8 * qH ^ 2 * δ` at `(2 ^ 64, 2 ^ 40)`
 plugging in *external assumed parameters* `matchCap = 1`, `γ ∈ {224, 240, 254, 255}`, and
 `δInd = 2 ^ (-136)` (**not** proved for Kopis-768 in Lean; `Kopis/DFR.lean` derives only conditional
 single-key `2 ^ (-131)`). Excludes `compBit` (`honestCtCollProb`, `liveOwStepBound`, AEAD,
-`mFfpNgBitGuessAdv`, `samplerDistAdvantage`, MLWR, and `H_kg`). -/
-theorem xiphos768_hhm22_escapes_hhk17_cliff_capstone :
+`mFfpNgBitGuessAdv`, `εTable13`, `εTable32`, `samplerDistAdvantage`, MLWR, and `H_kg`). -/
+theorem xiphos768_hhm22_vs_hhk17_conditional_arith :
     (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹ = (2 ^ 5 : ℝ)⁻¹) ∧
     (2 * (((2 ^ 64 : ℕ) : ℝ) + 1) * (2 ^ 136 : ℝ)⁻¹ < (2 ^ 70 : ℝ)⁻¹) ∧
     (liveQromStatOverhead (10 ^ 6) (2 ^ 64) (2 ^ 40) 1 224 (2 ^ 136 : ℝ)⁻¹ ≤ (2 ^ 2 : ℝ)⁻¹) ∧
@@ -457,15 +484,15 @@ theorem xiphos768_hhm22_escapes_hhk17_cliff_capstone :
     by rw [hhhk]; exact hs240.trans_lt (by norm_num),
     by rw [hhhk]; exact hs255.trans_lt (by norm_num)⟩
 
-/-- **Xiphos-768 live QROM statistical-overhead arithmetic checks (external parameter plugs):**
-Evaluates `liveQromStatOverhead` on *assumed* `M = 10 ^ 6`, `matchCap = 1`, `δInd = 2 ^ (-136)`
-(NOT proved for Kopis-768 in Lean), and `γ ∈ {224, 240, 254, 255}` at `(2 ^ 48, 2 ^ 32)` and
-`(2 ^ 64, 2 ^ 40)`. The `2 ^ (-77) / 2 ^ (-61)` conjuncts bound **only** the unlinkability
-statistical term `(2 ^ 256)⁻¹ + 4 * qH / 2 ^ 128`, and the `2 ^ (-37) / 2 ^ (-5)` conjuncts are
-pure evaluations of `8 * qH ^ 2 * 2 ^ (-136)`; all conjuncts **exclude** `compBit`
-(`honestCtCollProb`, `liveOwStepBound`, AEAD, `mFfpNgBitGuessAdv`, `samplerDistAdvantage`, MLWR,
-and `H_kg`). -/
-theorem xiphos768_qrom_finite_security :
+/-- **Xiphos-768 statistical-overhead arithmetic check (external parameter plugs):**
+Pure arithmetic evaluation of `liveQromStatOverhead` on *assumed* `M = 10 ^ 6`, `matchCap = 1`,
+`δInd = 2 ^ (-136)` (NOT proved for Kopis-768 in Lean), and `γ ∈ {224, 240, 254, 255}` at
+`(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`. The `2 ^ (-77) / 2 ^ (-61)` conjuncts bound **only**
+the unlinkability statistical term `(2 ^ 256)⁻¹ + 4 * qH / 2 ^ 128`, and the `2 ^ (-37) / 2 ^ (-5)`
+conjuncts are pure evaluations of `8 * qH ^ 2 * 2 ^ (-136)`; all conjuncts **exclude** `compBit`
+(`honestCtCollProb`, `liveOwStepBound`, AEAD, `mFfpNgBitGuessAdv`, `εTable13`, `εTable32`,
+`samplerDistAdvantage`, MLWR, and `H_kg`). -/
+theorem xiphos768_qrom_stat_overhead_arith :
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 224 (2 ^ 136 : ℝ)⁻¹ ≤ (2 ^ 26 : ℝ)⁻¹) ∧
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 240 (2 ^ 136 : ℝ)⁻¹ ≤ (2 ^ 34 : ℝ)⁻¹) ∧
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 254 (2 ^ 136 : ℝ)⁻¹ ≤ (2 ^ 41 : ℝ)⁻¹) ∧
@@ -478,7 +505,7 @@ theorem xiphos768_qrom_finite_security :
     ((2 ^ 256 : ℝ)⁻¹ + 4 * ((2 ^ 64 : ℕ) : ℝ) / (2 ^ 128 : ℝ) ≤ (2 ^ 61 : ℝ)⁻¹) ∧
     (8 * (2 ^ 48 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹ = (2 ^ 37 : ℝ)⁻¹) ∧
     (8 * (2 ^ 64 : ℝ) ^ 2 * (2 ^ 136 : ℝ)⁻¹ = (2 ^ 5 : ℝ)⁻¹) := by
-  have hc := xiphos768_hhm22_escapes_hhk17_cliff_capstone
+  have hc := xiphos768_hhm22_vs_hhk17_conditional_arith
   have hs254_48 := liveQromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 127 136 41 (by push_cast; norm_num)
   exact ⟨liveQromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 112 136 26 (by push_cast; norm_num),
     liveQromStatOverhead_even_le (2 ^ 48) (2 ^ 32) 120 136 34 (by push_cast; norm_num),
@@ -489,15 +516,15 @@ theorem xiphos768_qrom_finite_security :
     by push_cast; norm_num, by push_cast; norm_num,
     xiphos768_qrom_dfr_q48_error_bound.1, xiphos768_qrom_dfr_q64_error_bound.1⟩
 
-/-- **Xiphos-1024 live QROM statistical-overhead arithmetic checks (external parameter plugs):**
-Evaluates `liveQromStatOverhead` on *assumed* `M = 10 ^ 6`, `matchCap = 1`, `δInd = 2 ^ (-165)`
-(NOT proved for Kopis-1024 in Lean), and `γ ∈ {224, 240, 254, 255}` at `(2 ^ 48, 2 ^ 32)` and
-`(2 ^ 64, 2 ^ 40)`. The `2 ^ (-77) / 2 ^ (-61)` conjuncts bound **only** the unlinkability
-statistical term `(2 ^ 256)⁻¹ + 4 * qH / 2 ^ 128`, and the `2 ^ (-66) / 2 ^ (-34)` conjuncts are
-pure evaluations of `8 * qH ^ 2 * 2 ^ (-165)`; all conjuncts **exclude** `compBit`
-(`honestCtCollProb`, `liveOwStepBound`, AEAD, `mFfpNgBitGuessAdv`, `samplerDistAdvantage`, MLWR,
-and `H_kg`). -/
-theorem xiphos1024_qrom_finite_security :
+/-- **Xiphos-1024 statistical-overhead arithmetic check (external parameter plugs):**
+Pure arithmetic evaluation of `liveQromStatOverhead` on *assumed* `M = 10 ^ 6`, `matchCap = 1`,
+`δInd = 2 ^ (-165)` (NOT proved for Kopis-1024 in Lean), and `γ ∈ {224, 240, 254, 255}` at
+`(2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`. The `2 ^ (-77) / 2 ^ (-61)` conjuncts bound **only**
+the unlinkability statistical term `(2 ^ 256)⁻¹ + 4 * qH / 2 ^ 128`, and the `2 ^ (-66) / 2 ^ (-34)`
+conjuncts are pure evaluations of `8 * qH ^ 2 * 2 ^ (-165)`; all conjuncts **exclude** `compBit`
+(`honestCtCollProb`, `liveOwStepBound`, AEAD, `mFfpNgBitGuessAdv`, `εTable13`, `εTable32`,
+`samplerDistAdvantage`, MLWR, and `H_kg`). -/
+theorem xiphos1024_qrom_stat_overhead_arith :
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 224 (2 ^ 165 : ℝ)⁻¹ ≤ (2 ^ 26 : ℝ)⁻¹) ∧
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 240 (2 ^ 165 : ℝ)⁻¹ ≤ (2 ^ 34 : ℝ)⁻¹) ∧
     (liveQromStatOverhead (10 ^ 6) (2 ^ 48) (2 ^ 32) 1 254 (2 ^ 165 : ℝ)⁻¹ ≤ (2 ^ 41 : ℝ)⁻¹) ∧
