@@ -688,7 +688,9 @@ variable {T : XiphosTypes} {M m qD : ℕ} {W : Type}
   [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
 
 /-- Canonical single-oracle `H_KDF` algorithm compiled directly from `A` via
-`projectToSingleOracle`, eliminating the witness-chosen `kdfAlg` field and free type `Z_int`. -/
+`projectToSingleOracle`, eliminating the witness-chosen `kdfAlg` field and free type `Z_int`.
+Keeps `.H_FO` programmed with `rStarBits` and leaves `.H_ss` at the uniform base table `ctx.hSs`
+rather than a sentinel `0#m` (since `HonestCtxNoSs` omits `ssStarBits`). -/
 noncomputable def canonicalKdfAlg (cfg : HonestQromConfig T M m)
     (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
     (nonChalDecap : HonestCtxNoKSsKdf T m → DecapQuery T → U12Outcome T.Note)
@@ -697,7 +699,9 @@ noncomputable def canonicalKdfAlg (cfg : HonestQromConfig T M m)
       (ProjWorkspace (xiphosQDom T) (fun _ => m) W (DecapQuery T) qD .H_KDF) :=
   let smp0 := ctx.withSs 0#m
   let B := A.toInteractiveQAlg (honestView cfg smp0 b)
-  let H_rest := dropOracle (smp0.honestGame1Tables cfg ctx.hCt ctx.hPk ctx.hFO) .H_KDF
+  let H_rest := dropOracle
+    (mkLiveTables ctx.hDiv ctx.hCt ctx.hSs ctx.hFb ctx.hPk
+      (smp0.programHFO cfg ctx.hPk ctx.hFO) ctx.hKdf) .H_KDF
   projectToSingleOracle B .H_KDF H_rest (fun _ => canonicalKdfDecap cfg b nonChalDecap ctx)
 
 /-- Canonical measurement projector for `canonicalKdfAlg`, compiled via `projectOutProj`. -/
