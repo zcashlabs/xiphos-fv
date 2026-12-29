@@ -7,15 +7,18 @@ public import Mathlib.Tactic.Ring
 public import Xiphos.Capstones
 public import Xiphos.Kopis.Bridge
 public import Xiphos.Kopis.DFR
+public import Xiphos.Kopis.DFRBridge
 public import Xiphos.Kopis.PKE
 public import Xiphos.Kopis.Ring
 public import Xiphos.Kopis.Serialize
 public import Xiphos.Kopis.Spread
+public import Xiphos.Kopis.SpreadBridge
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.SideChannelBridge
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Params
 public import Xiphos.QROM.HonestExperiment
+public import Xiphos.QROM.KopisTight
 public import Xiphos.QROM.LiveCapstone
 public import Xiphos.Security.Game12
 public import Xiphos.Security.Game234
@@ -2569,5 +2572,724 @@ theorem canonicalWeakFfp_recorded_hybrid_q1_inst :
   simpa using canonicalWeakFfpGame.recorded_hybrid_le nondegQ1FfpChain nondegQ1FfpAdv
     (by norm_num) (by norm_num)
     (fun c => le_of_eq (canonicalWeakFfpGame_keyDist_prob_eq_half c)) hL
+
+/-! ## Section 7: Joint Non-Vacuity Witnesses for the Four Composed Kopis Capstones
+
+Constructs concrete inhabitants on real Kopis-768 and Kopis-1024 parameters (`M = 10 ^ 6`,
+`m = 256`) jointly discharging every hypothesis of all four composed capstones:
+
+* `Xiphos.QROM.kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le`
+* `Xiphos.QROM.kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le`
+* `Xiphos.Kopis.SpreadBridge.kopis768_unified_rom_spread_discharged_242`
+* `Xiphos.Kopis.SpreadBridge.kopis1024_unified_rom_spread_discharged_242`
+
+**Honest scope:** these are **logical non-vacuity / satisfiability witnesses** confirming that no
+subset of hypotheses is mutually contradictory on the real parameter sizes. They use constant
+`genMat := fun _ => scaledIdMat P`, raw-bit `genSecret`, and always-rejecting `aeadDecrypt`
+(`εFresh = 0`, `ε_aead = 0`). Because `genMat` is constant, `genMatDistAdvantage` is near `1`
+(so the resulting RHS is vacuous as a concrete security bound) and `pkeNoiseQ` has failure
+probability `0`; these witnesses are **not** pseudorandomness proofs for real TurboSHAKE/XOF,
+nor security proofs for a concrete AEAD. -/
+
+section JointKopisWitnesses
+
+open Xiphos.Kopis.SpreadBridge
+
+/-- Inject `Fin (10 ^ 6)` into 11-byte diversifiers via little-endian byte unpacking. -/
+def kopisDivs1M : Fin (10 ^ 6) → Bytes 11 :=
+  fun j => Vector.ofFn (unpackBytes 11 j.val)
+
+/-- `kopisDivs1M` is injective since `10 ^ 6 < 256 ^ 11`. -/
+theorem kopisDivs1M_injective : Function.Injective kopisDivs1M := by
+  intro i j h
+  apply Fin.ext
+  have hpow : 10 ^ 6 < 256 ^ 11 := by norm_num
+  have hfun : unpackBytes 11 i.val = unpackBytes 11 j.val :=
+    funext fun k => by
+      have hk := congrArg (fun v : Bytes 11 => v[k.val]) h
+      simpa [kopisDivs1M] using hk
+  have hi := packBytes_unpackBytes 11 i.val (lt_trans i.isLt hpow)
+  have hj := packBytes_unpackBytes 11 j.val (lt_trans j.isLt hpow)
+  rw [← hi, hfun, hj]
+
+/-- Equivalence between `Bytes 32` messages and `Poly2 P` induced by a bijective `KopisCodec`. -/
+def kopisMsgEquiv (P : XiphosParams) (codec : KopisCodec P) : Bytes 32 ≃ Poly2 P where
+  toFun := codec.deserializeMsg
+  invFun := codec.serializeMsg
+  left_inv := codec.serializeMsg_deserializeMsg
+  right_inv := codec.deserializeMsg_serializeMsg
+
+/-- Concrete `KopisHashOracles` using constant `scaledIdMat P` and raw-bit `bitVec256ToSecretVec`
+transferred over `bitVec256EquivBytes32`. Non-vacuity witness only, not pseudorandom. -/
+def kopisWitnessOracles (P : XiphosParams) (h256 : 256 ≤ P.n) : KopisHashOracles P where
+  H_kg _ := (Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0)
+  H_div _ _ := Vector.replicate 32 0
+  H_pk _ := Vector.replicate 32 0
+  H_fo _ _ := ⟨Vector.replicate 32 0, Vector.replicate 32 0⟩
+  H_ct _ := Vector.replicate 32 0
+  H_ss _ _ := Vector.replicate 32 0
+  H_fb _ _ := Vector.replicate 32 0
+  samplers :=
+    { genMat := fun _ => scaledIdMat P
+      genSecret := fun r => bitVec256ToSecretVec P h256 (bitVec256EquivBytes32.symm r) }
+
+/-- Minimal external hybrid operations over `Unit` carriers and `Bool` plaintexts (`pt0 = false`,
+`pt1 = true`). `aeadDecrypt` always returns `none`, yielding `εFresh = 0` and `ε_aead = 0`. -/
+def kopisWitnessHybridOps (P : XiphosParams) :
+    KopisHybridOps P Unit Unit Unit Unit Bool Unit where
+  kaAgree _ _ := ()
+  aeadEncrypt _ _ := ()
+  aeadDecrypt _ _ := none
+  extractDiv _ := Vector.replicate P.divLen 0
+  checkNote _ _ _ := none
+
+/-- Concrete `XiphosTypes` used by the four joint Kopis witness theorems. -/
+abbrev kopisWitnessTypes (P : XiphosParams) : XiphosTypes :=
+  kopisXiphosTypes P Unit Unit Unit Unit Bool Unit
+
+/-- Default decryption query used by the `qD = 1` witness adversaries. -/
+def kopisWitnessDecapQuery (P : XiphosParams) : DecapQuery (kopisWitnessTypes P) where
+  epk := ()
+  aeadCt := ()
+  ctX := Vector.replicate P.ctSize 0
+
+/-- Default quantum oracle register state for `kopisWitnessQAdv`. -/
+def kopisWitnessQReg (P : XiphosParams) :
+    MultiReg (xiphosQDom (kopisWitnessTypes P)) (fun _ => 256) Bool :=
+  (fun i =>
+    match i with
+    | .H_div => ((Vector.replicate 32 0, Vector.replicate P.divLen 0), 0#256)
+    | .H_ct => (Vector.replicate P.ctSize 0, 0#256)
+    | .H_ss => ((Vector.replicate 32 0, Vector.replicate 32 0), 0#256)
+    | .H_fb => ((Vector.replicate 32 0, Vector.replicate 32 0), 0#256)
+    | .H_pk => (Vector.replicate P.pkSize 0, 0#256)
+    | .H_FO => ((Vector.replicate 32 0, Vector.replicate 32 0), 0#256)
+    | .H_KDF => (((), (), Vector.replicate 32 0), 0#256),
+   false)
+
+/-- Non-degenerate-budget `InteractiveXiphosQAdv` (`qD = 1`, `qRO i = 2` for every oracle `i`, so
+`0 < qRO .H_FO + qRO .H_ss`) using identity block unitaries and constant basis state. -/
+noncomputable def kopisWitnessQAdv (P : XiphosParams) :
+    InteractiveXiphosQAdv (kopisWitnessTypes P) (10 ^ 6) 256 1 Bool where
+  sched _ := [.H_div, .H_ct, .H_ss, .H_fb, .H_pk, .H_FO, .H_KDF]
+  initStateOf _ := QState.basis (kopisWitnessQReg P)
+  initStateOf_norm _ := QState.norm_basis _
+  blockUnitariesOf _ _ _ _ := LinearMap.id
+  blockUnitariesOf_unitary _ _ _ _ := IsUnitary.id
+  queryExtractOf _ _ _ := kopisWitnessDecapQuery P
+  outProjOf _ _ := LinearMap.id
+  outProjOf_isProj _ _ := ⟨LinearMap.id_comp _, fun _ _ => rfl⟩
+
+/-- `kopisWitnessQAdv` asks every oracle exactly twice across its two blocks. -/
+theorem kopisWitnessQAdv_qRO (P : XiphosParams) (i : XiphosOracleId) :
+    (kopisWitnessQAdv P).qRO i = 2 := by
+  simp only [kopisWitnessQAdv, InteractiveXiphosQAdv.qRO, totalQueryCount,
+    List.count_cons, List.count_nil]
+  cases i <;> norm_num
+
+/-- Adaptive `UnifiedCcaAdversary` making `1` decryption query and `1` direct query to every one
+of the seven random oracles (`qRO i = 1`, `qD = 1`). -/
+def kopisWitnessUnifiedAdv (P : XiphosParams) :
+    UnifiedCcaAdversary (kopisWitnessTypes P) (10 ^ 6) where
+  run _ :=
+    .decQuery (kopisWitnessDecapQuery P) fun _ =>
+    .roQuery .H_div (Vector.replicate 32 0, Vector.replicate P.divLen 0) fun _ =>
+    .roQuery .H_ct (Vector.replicate P.ctSize 0) fun _ =>
+    .roQuery .H_ss (Vector.replicate 32 0, Vector.replicate 32 0) fun _ =>
+    .roQuery .H_fb (Vector.replicate 32 0, Vector.replicate 32 0) fun _ =>
+    .roQuery .H_pk (Vector.replicate P.pkSize 0) fun _ =>
+    .roQuery .H_FO (Vector.replicate 32 0, Vector.replicate 32 0) fun _ =>
+    .roQuery .H_KDF ((), (), Vector.replicate 32 0) fun _ =>
+      .pure false
+  qRO _ := 1
+  qD := 1
+  queryBound _ := by
+    refine CcaQueryBound.decQuery (qD := 0) fun _ => ?_
+    refine (CcaQueryBound.roQuery (qRO := Function.update (fun _ => 1) .H_div 0) fun _ => ?_).mono
+      (fun j => by cases j <;> decide) le_rfl
+    refine (CcaQueryBound.roQuery (qRO := Function.update
+      (Function.update (fun _ => 1) .H_div 0) .H_ct 0) fun _ => ?_).mono
+      (fun j => by cases j <;> decide) le_rfl
+    refine (CcaQueryBound.roQuery (qRO := Function.update (Function.update
+      (Function.update (fun _ => 1) .H_div 0) .H_ct 0) .H_ss 0) fun _ => ?_).mono
+      (fun j => by cases j <;> decide) le_rfl
+    refine (CcaQueryBound.roQuery (qRO := Function.update (Function.update (Function.update
+      (Function.update (fun _ => 1) .H_div 0) .H_ct 0) .H_ss 0) .H_fb 0) fun _ => ?_).mono
+      (fun j => by cases j <;> decide) le_rfl
+    refine (CcaQueryBound.roQuery (qRO := Function.update (Function.update (Function.update
+      (Function.update (Function.update (fun _ => 1) .H_div 0) .H_ct 0) .H_ss 0) .H_fb 0)
+      .H_pk 0) fun _ => ?_).mono (fun j => by cases j <;> decide) le_rfl
+    refine (CcaQueryBound.roQuery (qRO := Function.update (Function.update (Function.update
+      (Function.update (Function.update (Function.update (fun _ => 1) .H_div 0) .H_ct 0) .H_ss 0)
+      .H_fb 0) .H_pk 0) .H_FO 0) fun _ => ?_).mono (fun j => by cases j <;> decide) le_rfl
+    refine (CcaQueryBound.roQuery (qRO := fun _ => 0) fun _ =>
+      CcaQueryBound.pure false _ _).mono (fun j => by cases j <;> decide) le_rfl
+
+/-- `compressToRpErr` vanishes on exact multiples of `2 ^ shiftQP`. -/
+private theorem compressToRpErr_mul_two_pow_shiftQP (P : XiphosParams) (x : ZMod P.q) :
+    compressToRpErr P (((2 ^ P.shiftQP : ℕ) : ZMod P.q) * x) = 0 := by
+  have hh1_lt : P.h1 < 2 ^ P.shiftQP := by
+    have := Nat.two_pow_pos P.shiftQP
+    have := P.two_pow_shiftQP_eq_two_mul_h1
+    omega
+  have hq : P.q = 2 ^ P.shiftQP * P.p := P.q_eq_shift_mul_p
+  have hmul : ((2 ^ P.shiftQP : ℕ) : ZMod P.q) * x =
+      ((2 ^ P.shiftQP * (x.val % P.p) : ℕ) : ZMod P.q) := by
+    conv_lhs => rw [← ZMod.natCast_zmod_val x, ← Nat.cast_mul]
+    have hsplit : 2 ^ P.shiftQP * x.val = P.q * (x.val / P.p) + 2 ^ P.shiftQP * (x.val % P.p) := by
+      calc 2 ^ P.shiftQP * x.val
+          = 2 ^ P.shiftQP * (P.p * (x.val / P.p) + x.val % P.p) := by rw [Nat.div_add_mod]
+        _ = (2 ^ P.shiftQP * P.p) * (x.val / P.p) + 2 ^ P.shiftQP * (x.val % P.p) := by ring
+        _ = P.q * (x.val / P.p) + 2 ^ P.shiftQP * (x.val % P.p) :=
+            congrArg (fun t => t * (x.val / P.p) + 2 ^ P.shiftQP * (x.val % P.p)) hq.symm
+    rw [hsplit, Nat.cast_add, Nat.cast_mul, ZMod.natCast_self, zero_mul, zero_add]
+  have hlt : 2 ^ P.shiftQP * (x.val % P.p) + P.h1 < P.q := by
+    calc 2 ^ P.shiftQP * (x.val % P.p) + P.h1
+        < 2 ^ P.shiftQP * (x.val % P.p) + 2 ^ P.shiftQP := by omega
+      _ = 2 ^ P.shiftQP * (x.val % P.p + 1) := by ring
+      _ ≤ 2 ^ P.shiftQP * P.p := Nat.mul_le_mul_left _ (Nat.succ_le_of_lt (Nat.mod_lt _ P.p_pos))
+      _ = P.q := hq.symm
+  rw [hmul]
+  unfold compressToRpErr
+  rw [show (((2 ^ P.shiftQP * (x.val % P.p) : ℕ) : ZMod P.q) + (P.h1 : ZMod P.q)) =
+      ((2 ^ P.shiftQP * (x.val % P.p) + P.h1 : ℕ) : ZMod P.q) by push_cast; rfl,
+    ZMod.val_natCast_of_lt hlt, Nat.mul_add_mod, Nat.mod_eq_of_lt hh1_lt, sub_self]
+
+/-- `scaledIdMat P` is symmetric under `matTranspose`. -/
+private theorem matTranspose_scaledIdMat (P : XiphosParams) :
+    matTranspose (scaledIdMat P) = scaledIdMat P := by
+  funext i j
+  change scaledIdMat P j i = scaledIdMat P i j
+  by_cases h : i = j
+  · subst h; rfl
+  · simp [scaledIdMat, h, Ne.symm h]
+
+/-- `compressToR10ErrVec` vanishes identically on `matVecMul (scaledIdMat P) u`. -/
+private theorem compressToR10ErrVec_scaledIdMat (P : XiphosParams)
+    (u : VecR (ZMod P.q) P.n P.ℓ) :
+    compressToR10ErrVec P (matVecMul (scaledIdMat P) u) = fun _ => 0 := by
+  funext i; ext k
+  change compressToRpErr P ((matVecMul (scaledIdMat P) u i).coeff k) = 0
+  rw [show matVecMul (scaledIdMat P) u i =
+      (⟨fun r => if r.val = 0 then ((2 ^ P.shiftQP : ℕ) : ZMod P.q) else 0⟩ : PolyQ P) * u i by
+    change (∑ j : Fin P.ℓ, scaledIdMat P i j * u j) = _
+    rw [Finset.sum_eq_single i]
+    · simp [scaledIdMat]
+    · intro j _ hj; simp [scaledIdMat, hj.symm]
+    · intro h; exact absurd (Finset.mem_univ _) h]
+  rw [Poly.mul_coeff, Finset.sum_eq_single ⟨0, k.pos⟩]
+  · simp only [↓reduceIte, Nat.zero_le, ↓reduceDIte, Nat.sub_zero]
+    exact compressToRpErr_mul_two_pow_shiftQP P ((u i).coeff k)
+  · intro r _ hr
+    have hne : r.val ≠ 0 := fun h => hr (Fin.ext h)
+    simp [hne]
+  · intro h; exact absurd (Finset.mem_univ _) h
+
+/-- `pkeInnerNoiseQ` vanishes identically under `scaledIdMat P` for all secrets `s, s'`. -/
+private theorem kopis_scaledIdMat_pkeInnerNoiseQ_eq_zero (P : XiphosParams)
+    (s s' : VecR (ZMod P.q) P.n P.ℓ) :
+    pkeInnerNoiseQ P (scaledIdMat P) s s' = 0 := by
+  simp [pkeInnerNoiseQ, matTranspose_scaledIdMat, compressToR10ErrVec_scaledIdMat, vecDot]
+
+/-- Under `scaledIdMat P`, `pkeNoiseQ` never reaches `[-q/4, q/4)` whenever
+`shiftPT - 1 < logP - 2` (true for both Kopis-768 and Kopis-1024). -/
+private theorem kopis_scaledIdMat_noiseP_bounds (P : XiphosParams)
+    (hshift : P.shiftPT - 1 < P.logP - 2)
+    (s s' : VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P) (k : Fin P.n) :
+    -((P.p / 4 : ℕ) : ℤ) ≤ (pkeNoiseP P (scaledIdMat P) s s' m).coeff k ∧
+      (pkeNoiseP P (scaledIdMat P) s s' m).coeff k < ((P.p / 4 : ℕ) : ℤ) := by
+  have hp4 : P.p / 4 = 2 ^ (P.logP - 2) := by
+    rw [P.p_eq_four_mul_quarter, Nat.mul_div_right _ (by omega)]
+  have hlt : (2 ^ (P.shiftPT - 1) : ℤ) ≤ ((2 ^ (P.logP - 2) : ℕ) : ℤ) := by
+    exact_mod_cast Nat.pow_le_pow_right (by decide : 0 < 2) hshift.le
+  rw [hp4]
+  simp only [pkeNoiseP, kopis_scaledIdMat_pkeInnerNoiseQ_eq_zero, Poly.zero_coeff,
+    Int.zero_ediv, zero_add, pkeCiphertextNoiseP, compressToRTErrPoly, Poly.map_coeff]
+  have ⟨hlo, hhi⟩ := compressToRTErr_bounds P
+    ((vecDot (compressToR10 P (matVecMul (matTranspose (scaledIdMat P)) s))
+      (vecMap (castQP P) s') - encodeMsgPoly P m).coeff k)
+  exact ⟨by omega, by omega⟩
+
+/-- Under `scaledIdMat P`, `pkeNoiseQ` stays strictly inside `[-q/4, q/4)` on every coordinate. -/
+private theorem kopis_scaledIdMat_not_exceeds (P : XiphosParams)
+    (hshift : P.shiftPT - 1 < P.logP - 2)
+    (s s' : VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P) (k : Fin P.n) :
+    ¬ kopisNoiseQExceeds P ((pkeNoiseQ P (scaledIdMat P) s s' m).coeff k) := by
+  have hq4 : P.q / 4 = 2 ^ P.shiftQP * (P.p / 4) := by
+    have hp4 : P.p / 4 = 2 ^ (P.logP - 2) := by
+      rw [P.p_eq_four_mul_quarter, Nat.mul_div_right _ (by omega)]
+    rw [P.q_eq_shift_mul_p, hp4, P.p_eq_four_mul_quarter,
+      ← Nat.mul_assoc, Nat.mul_comm (2 ^ P.shiftQP) 4, Nat.mul_assoc, Nat.mul_div_right _ (by omega)]
+  have ⟨hlo, hhi⟩ := kopis_scaledIdMat_noiseP_bounds P hshift s s' m k
+  have hpos : (0 : ℤ) ≤ ((2 ^ P.shiftQP : ℕ) : ℤ) := by positivity
+  rw [kopisNoiseQExceeds, pkeNoiseQ_eq_shift_mul_pkeNoiseP, hq4, Nat.cast_mul]
+  rintro (h | h)
+  · have := mul_le_mul_of_nonneg_left hlo hpos; linarith
+  · have := mul_lt_mul_of_pos_left hhi (by exact_mod_cast Nat.two_pow_pos P.shiftQP :
+      (0 : ℤ) < ((2 ^ P.shiftQP : ℕ) : ℤ))
+    linarith
+
+/-- Under `scaledIdMat P`, `KopisCoeffTailBound` holds for every nonnegative `ε` (tail mass `0`). -/
+private theorem kopis_scaledIdMat_coeffTailBound (P : XiphosParams)
+    (hshift : P.shiftPT - 1 < P.logP - 2)
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P) {ε : ℝ} (hε : 0 ≤ ε) :
+    KopisCoeffTailBound P ν (fun _ => scaledIdMat P) secS secS' m ε := by
+  refine ⟨fun k => ?_⟩
+  have hfalse : ∀ ω : Ω, ¬ kopisNoiseQExceeds P
+      (dfrLinearForm P
+        (fun idx => (roundErrRpVal P (pkeNoiseRpIndices P (scaledIdMat P) (secS ω) (secS' ω) idx),
+                     pkeNoiseSignSecret P (secS ω) (secS' ω) k idx))
+        (roundErrRtVal P (pkeNoiseRtIndex P (scaledIdMat P) (secS ω) (secS' ω) m k))) := by
+    intro ω
+    rw [← pkeNoiseQ_coeff_eq_dfrLinearForm P (scaledIdMat P) (secS ω) (secS' ω) m k]
+    exact kopis_scaledIdMat_not_exceeds P hshift (secS ω) (secS' ω) m k
+  have hzero : pmfProb ν (fun ω => kopisNoiseQExceeds P
+      (dfrLinearForm P
+        (fun idx => (roundErrRpVal P (pkeNoiseRpIndices P (scaledIdMat P) (secS ω) (secS' ω) idx),
+                     pkeNoiseSignSecret P (secS ω) (secS' ω) k idx))
+        (roundErrRtVal P (pkeNoiseRtIndex P (scaledIdMat P) (secS ω) (secS' ω) m k)))) = 0 := by
+    simp [pmfProb, hfalse]
+  rw [hzero]
+  exact hε
+
+/-- Under `scaledIdMat P`, algebraic Kopis PKE decryption is always exact (failure rate `0`). -/
+private theorem kopis_scaledIdMat_pkeDecrypt_eq (P : XiphosParams)
+    (hshift : P.shiftPT - 1 < P.logP - 2)
+    (s s' : VecR (ZMod P.q) P.n P.ℓ) (m : Poly2 P) :
+    pkeDecrypt P s (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (scaledIdMat P) s) m s') = m :=
+  pkeDecrypt_pkeEncrypt_eq_of_noiseP_bounds P (scaledIdMat P) s s' m
+    (kopis_scaledIdMat_noiseP_bounds P hshift s s' m)
+
+/-- Transfer `samplerDistAdvantage` across a bijection `e : α ≃ β` on the seed space. -/
+private theorem samplerDistAdvantage_comp_equiv {α β S : Type*}
+    [Fintype α] [Nonempty α] [Fintype β] [Nonempty β]
+    (e : α ≃ β) (gen : α → S) (target : PMF S) (D : S → PMF Bool) :
+    samplerDistAdvantage (fun b => gen (e.symm b)) target D =
+      samplerDistAdvantage gen target D := by
+  unfold samplerDistAdvantage
+  have hsym : (uniform β).map e.symm = uniform α :=
+    uniform_map_bijective e.symm e.symm.bijective
+  rw [show (uniform β).map (fun b => gen (e.symm b)) = (uniform α).map gen by
+    rw [← hsym, PMF.map_comp]; rfl]
+
+/-- Transfer the restricted `hSam` and `hSamEmb` bounds from `kopis_restricted_hSam_witness` on
+`BitVec 256` to `Bytes 32` via `bitVec256EquivBytes32`. -/
+private theorem kopis_witness_hSam_bounds (P : XiphosParams) {k : ℕ}
+    (h256 : 256 ≤ P.n) (hμp : P.μ < P.p) (hk : 256 ≤ k)
+    (hmin : ∀ s : VecR (ZMod P.q) P.n P.ℓ, cbdSecretPMF P s ≤ ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹) :
+    let H := kopisWitnessOracles P h256
+    (∀ rho : Bytes 32,
+      admissibleKopisMat P ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ (H.samplers.genMat rho) →
+      ∀ c, samplerDistAdvantage H.samplers.genSecret (cbdSecretPMF P)
+        (kopisSpreadVecDist P (H.samplers.genMat rho) c) ≤
+        ENNReal.ofReal (((2 ^ 256 : ℕ) : ℝ)⁻¹)) ∧
+    (∀ rho : Bytes 32,
+      admissibleKopisMat P ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (H.samplers.genMat rho) →
+      ∀ c, samplerDistAdvantage H.samplers.genSecret (cbdSecretPMF P)
+        (kopisSpreadVecDist P (H.samplers.genMat rho) c) ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹) ∧
+    (∀ c, samplerDistAdvantage H.samplers.genSecret (cbdSecretPMF P)
+      (kopisSpreadEmbedDist P c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹) := by
+  let _ : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+    ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+  obtain ⟨hadm, hvec, hemb⟩ := kopis_restricted_hSam_witness P h256 hμp hk hmin
+  have hvec_bytes : ∀ (rho : Bytes 32) c,
+      samplerDistAdvantage (kopisWitnessOracles P h256).samplers.genSecret (cbdSecretPMF P)
+        (kopisSpreadVecDist P (scaledIdMat P) c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ := by
+    intro rho c
+    rw [show (kopisWitnessOracles P h256).samplers.genSecret =
+        fun b => bitVec256ToSecretVec P h256 (bitVec256EquivBytes32.symm b) from rfl,
+      samplerDistAdvantage_comp_equiv bitVec256EquivBytes32]
+    exact hvec 0#256 (hadm 0#256) c
+  have hemb_bytes : ∀ c,
+      samplerDistAdvantage (kopisWitnessOracles P h256).samplers.genSecret (cbdSecretPMF P)
+        (kopisSpreadEmbedDist P c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ := by
+    intro c
+    rw [show (kopisWitnessOracles P h256).samplers.genSecret =
+        fun b => bitVec256ToSecretVec P h256 (bitVec256EquivBytes32.symm b) from rfl,
+      samplerDistAdvantage_comp_equiv bitVec256EquivBytes32]
+    exact hemb c
+  have hofReal : ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ = ENNReal.ofReal (((2 ^ 256 : ℕ) : ℝ)⁻¹) := by
+    rw [ENNReal.ofReal_inv_of_pos (by positivity : (0 : ℝ) < (2 ^ 256 : ℕ)),
+      ENNReal.ofReal_natCast]
+  have h256_243 : ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹ :=
+    ENNReal.inv_le_inv.mpr (by exact_mod_cast Nat.pow_le_pow_right (by decide : 0 < 2) (by decide))
+  exact ⟨fun rho _ c => (hvec_bytes rho c).trans_eq hofReal,
+    fun rho _ c => (hvec_bytes rho c).trans h256_243,
+    hemb_bytes⟩
+
+/-- Concrete Kopis-768 `HonestQromConfig` (`M = 10 ^ 6, m = 256`) for the joint witness. -/
+noncomputable def kopis768JointQromConfig :
+    HonestQromConfig (kopisWitnessTypes xiphos768Params) (10 ^ 6) 256 :=
+  kopis768HonestQromConfig (kopisWitnessOracles xiphos768Params (by decide))
+    (kopisWitnessHybridOps xiphos768Params) kopisDivs1M kopisDivs1M_injective
+    ⟨0, by norm_num⟩ () () false true
+
+/-- Concrete Kopis-768 `HonestMlwrBridge` for the joint witness. -/
+noncomputable def kopis768JointMlwrBridge :
+    HonestMlwrBridge
+      (Secret := VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (EncSecret := VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (Matrix := MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (Sample := VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (CtU := VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (CtMask := PolyT xiphos768Params) (CtTag := PolyT xiphos768Params)
+      kopis768JointQromConfig :=
+  kopis768HonestMlwrBridge (kopisWitnessOracles xiphos768Params (by decide))
+    (kopisWitnessHybridOps xiphos768Params) kopisDivs1M kopisDivs1M_injective
+    ⟨0, by norm_num⟩ () () false true
+
+/-- Concrete Kopis-1024 `HonestQromConfig` (`M = 10 ^ 6, m = 256`) for the joint witness. -/
+noncomputable def kopis1024JointQromConfig :
+    HonestQromConfig (kopisWitnessTypes xiphos1024Params) (10 ^ 6) 256 :=
+  kopis1024HonestQromConfig (kopisWitnessOracles xiphos1024Params (by decide))
+    (kopisWitnessHybridOps xiphos1024Params) kopisDivs1M kopisDivs1M_injective
+    ⟨0, by norm_num⟩ () () false true
+
+/-- Concrete Kopis-1024 `HonestMlwrBridge` for the joint witness. -/
+noncomputable def kopis1024JointMlwrBridge :
+    HonestMlwrBridge
+      (Secret := VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (EncSecret := VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (Matrix := MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (Sample := VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (CtU := VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (CtMask := PolyT xiphos1024Params) (CtTag := PolyT xiphos1024Params)
+      kopis1024JointQromConfig :=
+  kopis1024HonestMlwrBridge (kopisWitnessOracles xiphos1024Params (by decide))
+    (kopisWitnessHybridOps xiphos1024Params) kopisDivs1M kopisDivs1M_injective
+    ⟨0, by norm_num⟩ () () false true
+
+/-- Concrete Kopis-768 `UnifiedConfig` (`M = 10 ^ 6`) for the joint witness. -/
+noncomputable def kopis768JointUnifiedConfig :
+    UnifiedConfig (kopisWitnessTypes xiphos768Params)
+      (VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (PolyT xiphos768Params) (PolyT xiphos768Params) (10 ^ 6) :=
+  kopis768UnifiedConfig (kopisWitnessOracles xiphos768Params (by decide))
+    (kopisWitnessHybridOps xiphos768Params) kopisDivs1M kopisDivs1M_injective
+    ⟨0, by norm_num⟩ () () false true
+
+/-- Concrete Kopis-1024 `UnifiedConfig` (`M = 10 ^ 6`) for the joint witness. -/
+noncomputable def kopis1024JointUnifiedConfig :
+    UnifiedConfig (kopisWitnessTypes xiphos1024Params)
+      (VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (PolyT xiphos1024Params) (PolyT xiphos1024Params) (10 ^ 6) :=
+  kopis1024UnifiedConfig (kopisWitnessOracles xiphos1024Params (by decide))
+    (kopisWitnessHybridOps xiphos1024Params) kopisDivs1M kopisDivs1M_injective
+    ⟨0, by norm_num⟩ () () false true
+
+/-- **Joint non-vacuity witness for Kopis-768 tight QROM capstone (`M = 10 ^ 6, m = 256`).**
+Instantiates `kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le` with `εSam = 2 ^ (-256)`,
+`εFresh = 0`, `qD = 1`, and `qRO i = 2` for every oracle `i` (so `0 < qRO .H_FO + qRO .H_ss`).
+Logical satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos768Params`
+gives `genMatDistAdvantage` near `1` and zero PKE failure probability (see section header). -/
+theorem kopis768_implicit_hq_tight_joint_witness :
+    let cfg := kopis768JointQromConfig
+    let br := kopis768JointMlwrBridge
+    let A := kopisWitnessQAdv xiphos768Params
+    let τ : ℝ≥0∞ := ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹
+    let εSpread : ℝ := ((2 ^ 256 : ℕ) : ℝ)⁻¹ + ((2 ^ 256 : ℕ) : ℝ)⁻¹
+    let εSpreadUnpub : ℝ := εSpread + ((2 ^ 923 : ℕ) : ℝ)⁻¹ +
+      (genMatDistAdvantage 1 br.genMat (kopisBadMatDist xiphos768Params τ)).toReal
+    let εBadKey : ℝ := ((2 ^ 903 : ℕ) : ℝ)⁻¹ +
+      (genMatDistAdvantage (10 ^ 6) br.genMat (kopisBadMatMultiDist xiphos768Params (10 ^ 6) τ)).toReal
+    pkeChallengeDfr cfg ≤ (2 ^ 136 : ℝ)⁻¹ ∧
+      |probHonestGame0 cfg A false - probHonestGame0 cfg A true| ≤
+        implicitHqTightPerBitBound cfg br A false εSpreadUnpub εSpread εBadKey (2 ^ 116 : ℝ)⁻¹ 0 +
+        implicitHqTightPerBitBound cfg br A true εSpreadUnpub εSpread εBadKey (2 ^ 116 : ℝ)⁻¹ 0 +
+        (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
+          (implAeadIndCpaAdv cfg br.encodePk br.encodeCt A)).toReal := by
+  let w : KopisQromWiring xiphos768Params kopis768JointQromConfig kopis768JointMlwrBridge :=
+    { ctVecBPrime := fun ct => (kopis768Codec.deserializeCt ct).vecBPrime
+      ctVecBPrime_encrypt := fun s rho r msg => by
+        change (kopis768Codec.deserializeCt (kopis768Codec.serializeCt
+          (pkeEncryptFromNonce xiphos768Params
+            ⟨scaledIdMat xiphos768Params, _⟩ _ _))).vecBPrime = _
+        rw [kopis768Codec.deserializeCt_serializeCt]
+        rfl }
+  have hSam := (kopis_witness_hSam_bounds xiphos768Params (k := 1436)
+    (by decide) (by decide) (by decide) kopis768_ephemeral_min_entropy_error_bound.2.2).1
+  have hfail : ∀ s matSeed msg r,
+      kopis768JointQromConfig.alg.pkeDecrypt s
+        (kopis768JointQromConfig.alg.pkeEncrypt r
+          (kopis768JointQromConfig.alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos768Params s
+        (pkeEncryptFromNonce xiphos768Params
+          (pkeKeyGenFromSamples xiphos768Params (kopis768JointMlwrBridge.genMat matSeed) s)
+          (kopisMsgEquiv xiphos768Params kopis768Codec msg)
+          (kopis768JointMlwrBridge.genSecret r)) ≠
+        kopisMsgEquiv xiphos768Params kopis768Codec msg := by
+    intro s matSeed msg r
+    change kopis768Codec.serializeMsg (pkeDecrypt xiphos768Params s (kopis768Codec.deserializeCt
+      (kopis768Codec.serializeCt (pkeEncryptFromNonce xiphos768Params
+        ⟨scaledIdMat xiphos768Params, (kopis768Codec.deserializePk
+          (kopis768Codec.serializePk
+            (compressToR10 xiphos768Params (matVecMul (matTranspose (scaledIdMat xiphos768Params)) s),
+              matSeed))).1⟩
+        (kopis768Codec.deserializeMsg msg) (kopis768JointMlwrBridge.genSecret r))))) ≠ msg ↔ _
+    rw [kopis768Codec.deserializeCt_serializeCt, kopis768Codec.deserializePk_serializePk]
+    change kopis768Codec.serializeMsg (pkeDecrypt xiphos768Params s
+      (pkeEncryptFromNonce xiphos768Params
+        (pkeKeyGenFromSamples xiphos768Params (scaledIdMat xiphos768Params) s)
+        (kopis768Codec.deserializeMsg msg) (kopis768JointMlwrBridge.genSecret r))) ≠ msg ↔
+      pkeDecrypt xiphos768Params s
+        (pkeEncryptFromNonce xiphos768Params
+          (pkeKeyGenFromSamples xiphos768Params (scaledIdMat xiphos768Params) s)
+          (kopis768Codec.deserializeMsg msg) (kopis768JointMlwrBridge.genSecret r)) ≠
+        kopis768Codec.deserializeMsg msg
+    constructor
+    · intro h heq; exact h (by rw [heq, kopis768Codec.serializeMsg_deserializeMsg])
+    · intro h heq
+      have hd := congrArg kopis768Codec.deserializeMsg heq
+      rw [kopis768Codec.deserializeMsg_serializeMsg] at hd
+      exact h hd
+  exact kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le
+    kopis768JointQromConfig kopis768JointMlwrBridge w id
+    (kopisMsgEquiv xiphos768Params kopis768Codec) (kopisWitnessQAdv xiphos768Params)
+    (εSam := ((2 ^ 256 : ℕ) : ℝ)⁻¹) (εFresh := 0) (by positivity) hSam hfail
+    (fun j => kopis_scaledIdMat_coeffTailBound xiphos768Params (by decide) _ _ _ 0 (by positivity))
+    (fun c => by
+      unfold aeadFreshAcceptProb
+      have hnone : ∀ k : (kopisWitnessTypes xiphos768Params).AeadKey,
+          kopis768JointQromConfig.alg.aeadDecrypt k c = none := fun _ => rfl
+      simp only [hnone, Option.isSome_none, Bool.false_eq_true, Finset.filter_false,
+        Finset.card_empty, Nat.cast_zero, zero_div, le_refl])
+
+/-- **Joint non-vacuity witness for Kopis-1024 tight QROM capstone (`M = 10 ^ 6, m = 256`).**
+Instantiates `kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le` with `εSam = 2 ^ (-256)`,
+`εFresh = 0`, `qD = 1`, and `qRO i = 2` for every oracle `i` (so `0 < qRO .H_FO + qRO .H_ss`).
+Logical satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos1024Params`
+gives `genMatDistAdvantage` near `1` and zero PKE failure probability (see section header). -/
+theorem kopis1024_implicit_hq_tight_joint_witness :
+    let cfg := kopis1024JointQromConfig
+    let br := kopis1024JointMlwrBridge
+    let A := kopisWitnessQAdv xiphos1024Params
+    let τ : ℝ≥0∞ := ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹
+    let εSpread : ℝ := ((2 ^ 256 : ℕ) : ℝ)⁻¹ + ((2 ^ 256 : ℕ) : ℝ)⁻¹
+    let εSpreadUnpub : ℝ := εSpread + ((2 ^ 1205 : ℕ) : ℝ)⁻¹ +
+      (genMatDistAdvantage 1 br.genMat (kopisBadMatDist xiphos1024Params τ)).toReal
+    let εBadKey : ℝ := ((2 ^ 1185 : ℕ) : ℝ)⁻¹ +
+      (genMatDistAdvantage (10 ^ 6) br.genMat (kopisBadMatMultiDist xiphos1024Params (10 ^ 6) τ)).toReal
+    pkeChallengeDfr cfg ≤ (2 ^ 165 : ℝ)⁻¹ ∧
+      |probHonestGame0 cfg A false - probHonestGame0 cfg A true| ≤
+        implicitHqTightPerBitBound cfg br A false εSpreadUnpub εSpread εBadKey (2 ^ 145 : ℝ)⁻¹ 0 +
+        implicitHqTightPerBitBound cfg br A true εSpreadUnpub εSpread εBadKey (2 ^ 145 : ℝ)⁻¹ 0 +
+        (aeadIndCpaAdvantage ⟨cfg.alg.aeadEncrypt⟩
+          (implAeadIndCpaAdv cfg br.encodePk br.encodeCt A)).toReal := by
+  let w : KopisQromWiring xiphos1024Params kopis1024JointQromConfig kopis1024JointMlwrBridge :=
+    { ctVecBPrime := fun ct => (kopis1024Codec.deserializeCt ct).vecBPrime
+      ctVecBPrime_encrypt := fun s rho r msg => by
+        change (kopis1024Codec.deserializeCt (kopis1024Codec.serializeCt
+          (pkeEncryptFromNonce xiphos1024Params
+            ⟨scaledIdMat xiphos1024Params, _⟩ _ _))).vecBPrime = _
+        rw [kopis1024Codec.deserializeCt_serializeCt]
+        rfl }
+  have hSam := (kopis_witness_hSam_bounds xiphos1024Params (k := 1718)
+    (by decide) (by decide) (by decide) kopis1024_ephemeral_min_entropy_error_bound.2.2).1
+  have hfail : ∀ s matSeed msg r,
+      kopis1024JointQromConfig.alg.pkeDecrypt s
+        (kopis1024JointQromConfig.alg.pkeEncrypt r
+          (kopis1024JointQromConfig.alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos1024Params s
+        (pkeEncryptFromNonce xiphos1024Params
+          (pkeKeyGenFromSamples xiphos1024Params (kopis1024JointMlwrBridge.genMat matSeed) s)
+          (kopisMsgEquiv xiphos1024Params kopis1024Codec msg)
+          (kopis1024JointMlwrBridge.genSecret r)) ≠
+        kopisMsgEquiv xiphos1024Params kopis1024Codec msg := by
+    intro s matSeed msg r
+    change kopis1024Codec.serializeMsg (pkeDecrypt xiphos1024Params s (kopis1024Codec.deserializeCt
+      (kopis1024Codec.serializeCt (pkeEncryptFromNonce xiphos1024Params
+        ⟨scaledIdMat xiphos1024Params, (kopis1024Codec.deserializePk
+          (kopis1024Codec.serializePk
+            (compressToR10 xiphos1024Params (matVecMul (matTranspose (scaledIdMat xiphos1024Params)) s),
+              matSeed))).1⟩
+        (kopis1024Codec.deserializeMsg msg) (kopis1024JointMlwrBridge.genSecret r))))) ≠ msg ↔ _
+    rw [kopis1024Codec.deserializeCt_serializeCt, kopis1024Codec.deserializePk_serializePk]
+    change kopis1024Codec.serializeMsg (pkeDecrypt xiphos1024Params s
+      (pkeEncryptFromNonce xiphos1024Params
+        (pkeKeyGenFromSamples xiphos1024Params (scaledIdMat xiphos1024Params) s)
+        (kopis1024Codec.deserializeMsg msg) (kopis1024JointMlwrBridge.genSecret r))) ≠ msg ↔
+      pkeDecrypt xiphos1024Params s
+        (pkeEncryptFromNonce xiphos1024Params
+          (pkeKeyGenFromSamples xiphos1024Params (scaledIdMat xiphos1024Params) s)
+          (kopis1024Codec.deserializeMsg msg) (kopis1024JointMlwrBridge.genSecret r)) ≠
+        kopis1024Codec.deserializeMsg msg
+    constructor
+    · intro h heq; exact h (by rw [heq, kopis1024Codec.serializeMsg_deserializeMsg])
+    · intro h heq
+      have hd := congrArg kopis1024Codec.deserializeMsg heq
+      rw [kopis1024Codec.deserializeMsg_serializeMsg] at hd
+      exact h hd
+  exact kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le
+    kopis1024JointQromConfig kopis1024JointMlwrBridge w id
+    (kopisMsgEquiv xiphos1024Params kopis1024Codec) (kopisWitnessQAdv xiphos1024Params)
+    (εSam := ((2 ^ 256 : ℕ) : ℝ)⁻¹) (εFresh := 0) (by positivity) hSam hfail
+    (fun j => kopis_scaledIdMat_coeffTailBound xiphos1024Params (by decide) _ _ _ 0 (by positivity))
+    (fun c => by
+      unfold aeadFreshAcceptProb
+      have hnone : ∀ k : (kopisWitnessTypes xiphos1024Params).AeadKey,
+          kopis1024JointQromConfig.alg.aeadDecrypt k c = none := fun _ => rfl
+      simp only [hnone, Option.isSome_none, Bool.false_eq_true, Finset.filter_false,
+        Finset.card_empty, Nat.cast_zero, zero_div, le_refl])
+
+/-- **Joint non-vacuity witness for Kopis-768 Classical-ROM capstone at `γ = 242` (`M = 10 ^ 6`).**
+Instantiates `kopis768_unified_rom_spread_discharged_242` with `dfrExp = 116`, `ε_aead = 0`,
+`qH = 1`, and `qD = 1` (calling `O_Dec^{U12}` and all seven random oracles). Logical
+satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos768Params` gives
+`genMatDistAdvantage` near `1` and zero PKE failure probability (see section header). -/
+theorem kopis768_unified_rom_242_joint_witness :
+    let ucfg := kopis768JointUnifiedConfig
+    let A := kopisWitnessUnifiedAdv xiphos768Params
+    let τ : ℝ≥0∞ := ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
+    let εBadSingle := ((2 ^ 923 : ℕ) : ℝ≥0∞)⁻¹ +
+      genMatDistAdvantage 1 ucfg.cfg.genMat (kopisBadMatDist xiphos768Params τ)
+    let εBadMulti := ((2 ^ 903 : ℕ) : ℝ≥0∞)⁻¹ +
+      genMatDistAdvantage (10 ^ 6) ucfg.cfg.genMat (kopisBadMatMultiDist xiphos768Params (10 ^ 6) τ)
+    pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤
+      unifiedCapTotal ucfg A 1 1 116 ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ 0 +
+      2 * ((1 + 8 * 1 : ℕ) : ℝ≥0∞) * εBadMulti +
+      ((102 * 10 ^ 6 + 4 * 1 + 4 * 1 : ℕ) : ℝ≥0∞) * εBadSingle := by
+  have ⟨_, hSamVec, hSamEmb⟩ := kopis_witness_hSam_bounds xiphos768Params (k := 1436)
+    (by decide) (by decide) (by decide) kopis768_ephemeral_min_entropy_error_bound.2.2
+  have hDFR : ∑' s : VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ,
+      cbdSecretPMF xiphos768Params s *
+        ∑' rho : Fin (10 ^ 6) → Bytes 32, (uniform (Fin (10 ^ 6) → Bytes 32)) rho *
+          pkeMaxKeyDfr kopis768JointUnifiedConfig.cfg.alg s
+            (fun j => (kopis768JointUnifiedConfig.cfg.diversifiers j,
+              kopis768JointUnifiedConfig.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 116)⁻¹ := by
+    have hzero : ∀ s (rho : Fin (10 ^ 6) → Bytes 32),
+        pkeMaxKeyDfr kopis768JointUnifiedConfig.cfg.alg s
+          (fun j => (kopis768JointUnifiedConfig.cfg.diversifiers j,
+            kopis768JointUnifiedConfig.cfg.alg.derivePk s (rho j))) = 0 := by
+      intro s rho
+      unfold pkeMaxKeyDfr
+      refine nonpos_iff_eq_zero.mp (iSup_le fun j => ?_)
+      unfold pkeKeyDfr
+      refine iSup_le fun msg => ?_
+      have hno : ∀ r : Bytes 32,
+          kopis768JointUnifiedConfig.cfg.alg.pkeDecrypt s
+            (kopis768JointUnifiedConfig.cfg.alg.pkeEncrypt r
+              (kopis768JointUnifiedConfig.cfg.alg.derivePk s (rho j)) msg) = msg := by
+        intro r
+        change kopis768Codec.serializeMsg (pkeDecrypt xiphos768Params s
+          (kopis768Codec.deserializeCt (kopis768Codec.serializeCt
+            (pkeEncryptFromNonce xiphos768Params
+              ⟨scaledIdMat xiphos768Params, (kopis768Codec.deserializePk
+                (kopis768Codec.serializePk (_, rho j))).1⟩
+              (kopis768Codec.deserializeMsg msg)
+              (kopis768JointUnifiedConfig.cfg.genSecret r))))) = msg
+        rw [kopis768Codec.deserializeCt_serializeCt, kopis768Codec.deserializePk_serializePk]
+        change kopis768Codec.serializeMsg (pkeDecrypt xiphos768Params s
+          (pkeEncryptFromNonce xiphos768Params
+            (pkeKeyGenFromSamples xiphos768Params (scaledIdMat xiphos768Params) s)
+            (kopis768Codec.deserializeMsg msg)
+            (kopis768JointUnifiedConfig.cfg.genSecret r))) = msg
+        rw [kopis_scaledIdMat_pkeDecrypt_eq xiphos768Params (by decide),
+          kopis768Codec.serializeMsg_deserializeMsg]
+      simp [hno]
+    simp_rw [hzero]
+    simp
+  exact kopis768_unified_rom_spread_discharged_242
+    (kopisWitnessTypes xiphos768Params) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    kopis768JointUnifiedConfig
+    (fun _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ => rfl)
+    (fun rho b => by
+      change (kopis768Codec.deserializePk (kopis768Codec.serializePk (b, rho))).2 = rho
+      rw [kopis768Codec.deserializePk_serializePk])
+    (fun r pk m => by
+      change (kopis768Codec.deserializeCt (kopis768Codec.serializeCt
+        (pkeEncryptFromNonce xiphos768Params ⟨scaledIdMat xiphos768Params, _⟩ _ _))).vecBPrime = _
+      rw [kopis768Codec.deserializeCt_serializeCt]
+      rfl)
+    hSamVec hSamEmb (dfrExp := 116) (ε_aead := 0) hDFR
+    (fun c => by simp [kopis768JointUnifiedConfig, kopis768UnifiedConfig, kopisUnifiedConfig,
+      kopisXiphosAlg, XiphosAlg.ofPrimitives, kopisWitnessHybridOps])
+    (kopisWitnessUnifiedAdv xiphos768Params) (qH := 1) (qD := 1) (fun _ => le_rfl) le_rfl
+
+/-- **Joint non-vacuity witness for Kopis-1024 Classical-ROM capstone at `γ = 242` (`M = 10 ^ 6`).**
+Instantiates `kopis1024_unified_rom_spread_discharged_242` with `dfrExp = 145`, `ε_aead = 0`,
+`qH = 1`, and `qD = 1` (calling `O_Dec^{U12}` and all seven random oracles). Logical
+satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos1024Params` gives
+`genMatDistAdvantage` near `1` and zero PKE failure probability (see section header). -/
+theorem kopis1024_unified_rom_242_joint_witness :
+    let ucfg := kopis1024JointUnifiedConfig
+    let A := kopisWitnessUnifiedAdv xiphos1024Params
+    let τ : ℝ≥0∞ := ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
+    let εBadSingle := ((2 ^ 1205 : ℕ) : ℝ≥0∞)⁻¹ +
+      genMatDistAdvantage 1 ucfg.cfg.genMat (kopisBadMatDist xiphos1024Params τ)
+    let εBadMulti := ((2 ^ 1185 : ℕ) : ℝ≥0∞)⁻¹ +
+      genMatDistAdvantage (10 ^ 6) ucfg.cfg.genMat (kopisBadMatMultiDist xiphos1024Params (10 ^ 6) τ)
+    pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤
+      unifiedCapTotal ucfg A 1 1 145 ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ 0 +
+      2 * ((1 + 8 * 1 : ℕ) : ℝ≥0∞) * εBadMulti +
+      ((102 * 10 ^ 6 + 4 * 1 + 4 * 1 : ℕ) : ℝ≥0∞) * εBadSingle := by
+  have ⟨_, hSamVec, hSamEmb⟩ := kopis_witness_hSam_bounds xiphos1024Params (k := 1718)
+    (by decide) (by decide) (by decide) kopis1024_ephemeral_min_entropy_error_bound.2.2
+  have hDFR : ∑' s : VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ,
+      cbdSecretPMF xiphos1024Params s *
+        ∑' rho : Fin (10 ^ 6) → Bytes 32, (uniform (Fin (10 ^ 6) → Bytes 32)) rho *
+          pkeMaxKeyDfr kopis1024JointUnifiedConfig.cfg.alg s
+            (fun j => (kopis1024JointUnifiedConfig.cfg.diversifiers j,
+              kopis1024JointUnifiedConfig.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 145)⁻¹ := by
+    have hzero : ∀ s (rho : Fin (10 ^ 6) → Bytes 32),
+        pkeMaxKeyDfr kopis1024JointUnifiedConfig.cfg.alg s
+          (fun j => (kopis1024JointUnifiedConfig.cfg.diversifiers j,
+            kopis1024JointUnifiedConfig.cfg.alg.derivePk s (rho j))) = 0 := by
+      intro s rho
+      unfold pkeMaxKeyDfr
+      refine nonpos_iff_eq_zero.mp (iSup_le fun j => ?_)
+      unfold pkeKeyDfr
+      refine iSup_le fun msg => ?_
+      have hno : ∀ r : Bytes 32,
+          kopis1024JointUnifiedConfig.cfg.alg.pkeDecrypt s
+            (kopis1024JointUnifiedConfig.cfg.alg.pkeEncrypt r
+              (kopis1024JointUnifiedConfig.cfg.alg.derivePk s (rho j)) msg) = msg := by
+        intro r
+        change kopis1024Codec.serializeMsg (pkeDecrypt xiphos1024Params s
+          (kopis1024Codec.deserializeCt (kopis1024Codec.serializeCt
+            (pkeEncryptFromNonce xiphos1024Params
+              ⟨scaledIdMat xiphos1024Params, (kopis1024Codec.deserializePk
+                (kopis1024Codec.serializePk (_, rho j))).1⟩
+              (kopis1024Codec.deserializeMsg msg)
+              (kopis1024JointUnifiedConfig.cfg.genSecret r))))) = msg
+        rw [kopis1024Codec.deserializeCt_serializeCt, kopis1024Codec.deserializePk_serializePk]
+        change kopis1024Codec.serializeMsg (pkeDecrypt xiphos1024Params s
+          (pkeEncryptFromNonce xiphos1024Params
+            (pkeKeyGenFromSamples xiphos1024Params (scaledIdMat xiphos1024Params) s)
+            (kopis1024Codec.deserializeMsg msg)
+            (kopis1024JointUnifiedConfig.cfg.genSecret r))) = msg
+        rw [kopis_scaledIdMat_pkeDecrypt_eq xiphos1024Params (by decide),
+          kopis1024Codec.serializeMsg_deserializeMsg]
+      simp [hno]
+    simp_rw [hzero]
+    simp
+  exact kopis1024_unified_rom_spread_discharged_242
+    (kopisWitnessTypes xiphos1024Params) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    kopis1024JointUnifiedConfig
+    (fun _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ => rfl)
+    (fun rho b => by
+      change (kopis1024Codec.deserializePk (kopis1024Codec.serializePk (b, rho))).2 = rho
+      rw [kopis1024Codec.deserializePk_serializePk])
+    (fun r pk m => by
+      change (kopis1024Codec.deserializeCt (kopis1024Codec.serializeCt
+        (pkeEncryptFromNonce xiphos1024Params ⟨scaledIdMat xiphos1024Params, _⟩ _ _))).vecBPrime = _
+      rw [kopis1024Codec.deserializeCt_serializeCt]
+      rfl)
+    hSamVec hSamEmb (dfrExp := 145) (ε_aead := 0) hDFR
+    (fun c => by simp [kopis1024JointUnifiedConfig, kopis1024UnifiedConfig, kopisUnifiedConfig,
+      kopisXiphosAlg, XiphosAlg.ofPrimitives, kopisWitnessHybridOps])
+    (kopisWitnessUnifiedAdv xiphos1024Params) (qH := 1) (qD := 1) (fun _ => le_rfl) le_rfl
+
+end JointKopisWitnesses
 
 end Xiphos.Meta.InhabitanceTests
