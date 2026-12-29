@@ -23,8 +23,8 @@ Composes `Xiphos.Kopis.SpreadBridge` (restricted to generated admissible matrice
   `pkeChallengeDfr cfg` (`2⁻¹³⁶` / `2⁻¹⁶⁵` with no `M`-key union loss).
 * Remains conditional on: (1) `hSam` restricted to generated admissible matrices
   `∀ rho, admissibleKopisMat P τ (br.genMat rho) → ∀ c, …` (parametric in `εSam`; concrete
-  `γ = 242, εSam ≤ 2⁻²⁴³` corollaries live in `SpreadBridge.lean` and `ImplicitHqTight.lean`), (2) statistical (non-PPT) `genMatDistAdvantage` inside
-  `εSpreadUnpub` and `εBadKey`, (3) per-key `KopisCoeffTailBound` at `m = 0` (`2⁻¹⁴⁴` / `2⁻¹⁷³`,
+  `γ = 242, εSam ≤ 2⁻²⁴³` corollaries live in `SpreadBridge.lean` and `ImplicitHqTight.lean`),
+  (2) statistical (non-PPT) `genMatDistAdvantage` inside `εSpreadUnpub` and `εBadKey`, (3) per-key `KopisCoeffTailBound` at `m = 0` (`2⁻¹⁴⁴` / `2⁻¹⁷³`,
   one-sided marginal tail domination with zero additive XOF slack), (4) explicit `hfail`
   identifying `cfg.alg` decryption failure with algebraic Kopis failure, and (5) `hfresh`, OW,
   AEAD, `samplerDistAdvantage`, and MLWR computational terms.
