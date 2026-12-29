@@ -42,34 +42,49 @@ the classical-ROM capstone (`UnifiedROM.hSpread`, discharged via matrix clamping
 * `kopis768_avg_vecBPrimeCollProb_le`, `kopis1024_avg_vecBPrimeCollProb_le` — matrix-only
   collision expectations (`≤ 2 ^ (-1435)` and `≤ 2 ^ (-1717)`), giving Markov bounds for
   `admissibleKopisMat` uniformly over all `vecB`, `m`, and `ct`.
-* `kopis768_admissibleKeySeededSpreadA4_255`, `kopis1024_admissibleKeySeededSpreadA4_255` —
-  repaired `AdmissibleKeySeededSpreadAssumptionA4` at `γ = 255` from `τ = 2 ^ (-512)` and a
-  `2 ^ (-256)` sampler bound on `genSecret`.
+* `admissibleSeededKopisPk`, `kopis{768,1024}_admissibleSeededKeySpreadA4_of_sampler`, and
+  `kopis{768,1024}_admissibleSeededKeySpreadA4_242` — seeded-matrix `A4` bounds restricting
+  `pk.matA` to `Set.range genMat` and `hSam` to generated admissible matrices (with concrete
+  plausible `γ = 242, εSam ≤ 2 ^ (-243)` corollaries).
+* `kopis{768,1024}_restricted_hSam_witness_242` — constructive anti-vacuity witnesses on the
+  real Kopis-768 and Kopis-1024 parameter sets showing the restricted `hSam`, `hSamEmb`, and
+  `admissibleSeededKopisPk` conditions are satisfiable without contradiction.
 * `kopis{768,1024}_implicit_hq{,_goodCoins}_spread_discharged_prob_le` — QROM capstones with
   `SeedAvgUnpubSpreadBound`, `PublishedKeySpreadBound`, and `badPublishedKeyProb` discharged
-  to explicit `genSecret` / `genMat` XOF advantages.
-* `kopis{768,1024}_unified_rom_spread_discharged` — classical-ROM capstones removing the
-  unsatisfiable global `hSpread` hypothesis (see `not_fixedKeySeededSpreadAssumptionA4_of_pos`)
-  via matrix clamping on `¬ admissibleKopisMat` and an explicit coupling cost.
+  to explicit restricted `genSecret` and `genMat` XOF advantages.
+* `kopis{768,1024}_unified_rom_spread_discharged` and `_242` — classical-ROM capstones removing
+  the unsatisfiable global `hSpread` hypothesis (see `not_fixedKeySeededSpreadAssumptionA4_of_pos`)
+  via matrix clamping inside the proof and coupling all 15 computational terms in
+  `unifiedCapTotal` back to the real unclamped `ucfg`.
 
 ## Quantifier and efficiency disclosures
-* **Non-uniform `genSecret` distinguishers:** Because `AdmissibleKeySeededSpreadAssumptionA4`
-  and `PublishedKeySpreadBound` quantify over all ciphertexts `ct` after `genSecret` is fixed,
-  bridging `cbdSecretPMF` to `genSecret` invokes `samplerDistAdvantage` on a `(A, c)`-indexed
-  family `kopisSpreadVecDist` (and `kopisSpreadEmbedDist` in the classical-ROM clamp), rather
-  than a single fixed distinguisher. Moreover, at `γ = 255` with `εSam ≤ 2 ^ (-256)`, picking `c`
-  to be the image of any colliding pair under `r ↦ compressToR10 P (matVecMul A (genSecret r))`
-  (or `r ↦ vecMap (castQP P) (genSecret r)` in the clamp fallback) yields distinguishing advantage
-  at least `2 / 2 ^ 256 - p_c(A) > 2 ^ (-256)` whenever `p_c(A) < 2 ^ (-256)`. Thus bounding this
-  family by `2 ^ (-256)` effectively asserts **injectivity** of those deterministic maps on every
-  admissible `A`, not solely PPT PRG security.
+* **Restricted non-uniform `genSecret` distinguishers:** All theorems restrict `hSam` / `hSamVec`
+  to generated admissible matrices `∀ rho, admissibleKopisMat P τ (genMat rho) → ∀ c,
+  samplerDistAdvantage ... ≤ εSam`. Quantifying over all matrices `A` (even admissible ones) at
+  `εSam ≤ 2 ^ (-256)` is mathematically false for every deterministic `genSecret : BitVec 256 →
+  VecR` via chain-ring elimination over `𝔽₂[X] / ((X + 1)^256)`. Restricting to `Set.range genMat`
+  and keeping `(γ, εSam)` parametric admits plausible bounds such as `γ = 242, εSam ≤ 2 ^ (-243)`
+  at `τ = 2 ^ (-512)` (with `√τ = 2 ^ (-256)`).
+* **Why algebraic `A4` at `γ = 255` fails:** Without `∃ rho, pk.matA = genMat rho`, a tailored
+  admissible matrix with `vecB = 0` can force 3 seeds (Kopis-768) or 4 seeds (Kopis-1024) to
+  collide, yielding ciphertext point mass `≥ 3 · 2 ^ (-256) > 2 ^ (-255)`. This module therefore
+  uses `admissibleSeededKopisPk` and removes the vacuous `*_admissibleKeySeededSpreadA4_255`
+  theorems.
+* **Separate embedding sampler bound:** `hSamEmb` tests `vecMap (castQP P) (genSecret r)` with no
+  matrix `A`. Because `castQP` is injective on `CBD` support (min-entropy `> 1436` / `> 1718`
+  bits), `εSamEmb ≤ 2 ^ (-256)` remains plausible separately from `hSamVec`.
+* **Anti-vacuity witness scope:** `kopis{768,1024}_restricted_hSam_witness_242` use the constant
+  matrix `genMat := fun _ => scaledIdMat P` and raw-bit `bitVec256ToSecretVec`. They witness logical
+  satisfiability of the restricted `hSam`, `hSamEmb`, and `admissibleSeededKopisPk` hypotheses,
+  not pseudorandomness of `genMat` or `genSecret`.
 * **Inefficient `genMat` distinguishers:** `kopisBadMatDist` and `kopisBadMatMultiDist` evaluate
   the exact predicate `¬ admissibleKopisMat P τ A`, which is not PPT-computable; bridging
   uniform `A` to `genMat(rho)` via `genMatDistAdvantage` is therefore a statistical XOF
   assumption.
-* **Clamped classical-ROM RHS:** `kopis{768,1024}_unified_rom_spread_discharged` evaluate
-  `unifiedCapTotal` against `clampUcfg`, which equals `ucfg` everywhere except matrices failing
-  `admissibleKopisMat`.
+* **Unclamped classical-ROM RHS:** `kopis_unifiedCapTotal_clamp_le` couples all 15 computational
+  terms in `unifiedCapTotal clampUcfg` back to the real unclamped `unifiedCapTotal ucfg` at cost
+  `(100 * 10 ^ 6 + 2 * qH + 2 * qD) * εBadSingle`, so every computational term in
+  `kopis{768,1024}_unified_rom_spread_discharged` runs against real Kopis.
 * **DFR remains external:** The discharged classical-ROM and QROM theorems stay parametric in
   `dfrExp` / `PublishedKeyDfrBound`; this module does not prove Kopis DFR.
 -/
@@ -263,6 +278,11 @@ private theorem million_mul_inv_pow_le_eq {a c : ℕ} (h : c + 20 = a) :
   have hsub : a - 20 = c := by omega
   rw [← hsub]
   exact million_mul_inv_pow_le (by omega)
+
+/-- Helper: `2 ^ (-b) ≤ 2 ^ (-a)` when `a ≤ b`, avoiding large exponent reduction. -/
+private theorem inv_pow_le_inv_pow {a b : ℕ} (h : a ≤ b) :
+    ((2 ^ b : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ a : ℕ) : ℝ≥0∞)⁻¹ :=
+  ENNReal.inv_le_inv.mpr ((Nat.cast_le (α := ℝ≥0∞)).mpr (Nat.pow_le_pow_right (by omega) h))
 
 /-- Helper: `((2 ^ k : ℕ) : ℝ≥0∞) ≠ 0` without reducing `2 ^ k`. -/
 private theorem natCast_two_pow_ne_zero (k : ℕ) : ((2 ^ k : ℕ) : ℝ≥0∞) ≠ 0 :=
@@ -1608,15 +1628,15 @@ end MatrixOnly
 /-! ## Section 4: XOF `genSecret` and `genMat` distinguisher bridges -/
 
 /-- `(A, c)`-indexed distinguisher testing whether `compressToR10 P (matVecMul A s') = c`.
-Quantifying `samplerDistAdvantage` over all `(A, c)` is a non-uniform family assumption
-(see module docstring `Quantifier and efficiency disclosures`). -/
+The theorems below restrict `samplerDistAdvantage` to generated admissible matrices
+`A = genMat rho` (see module docstring `Quantifier and efficiency disclosures`). -/
 noncomputable def kopisSpreadVecDist (P : XiphosParams)
     (A : MatR (ZMod P.q) P.n P.ℓ) (c : VecR (ZMod P.p) P.n P.ℓ) :
     VecR (ZMod P.q) P.n P.ℓ → PMF Bool :=
   fun s' => PMF.pure (decide (compressToR10 P (matVecMul A s') = c))
 
 /-- `c`-indexed distinguisher testing whether `vecMap (castQP P) s' = c` (used only in the
-classical-ROM matrix-clamped fallback branch). -/
+classical-ROM matrix-clamped fallback branch; independent of `A`). -/
 noncomputable def kopisSpreadEmbedDist (P : XiphosParams) (c : VecR (ZMod P.p) P.n P.ℓ) :
     VecR (ZMod P.q) P.n P.ℓ → PMF Bool :=
   fun s' => PMF.pure (decide (vecMap (castQP P) s' = c))
@@ -1846,78 +1866,446 @@ theorem kopis_badMat_multi_genMat_prob_le {Seed : Type*} [Fintype Seed] [Nonempt
   rw [h1]
   exact (le_add_pmfDist _ _).trans (add_le_add_left (kopis_badMat_multi_uniform_le P M τ) _)
 
-/-- **Repaired Assumption A4 from `admissibleKopisMat` and `genSecret` sampler bound.**
-Assumes the `(A, c)`-indexed non-uniform family bound `samplerDistAdvantage ≤ 2 ^ (-(γ + 1))`. -/
-theorem kopis_admissibleKeySeededSpreadA4_of_sampler (P : XiphosParams)
-    (genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ) {γ : ℕ} (hγ : γ ≤ 255)
-    (hSam : ∀ A c,
-      letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
-        ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
-      samplerDistAdvantage genSecret (cbdSecretPMF P) (kopisSpreadVecDist P A c) ≤
-        ((2 ^ (γ + 1) : ℕ) : ℝ≥0∞)⁻¹) :
+/-- Seeded admissible public-key predicate restricting `pk.matA` to generated matrices
+`Set.range genMat` that also satisfy `admissibleKopisMat P τ pk.matA`.
+
+Omitting `∃ rho, pk.matA = genMat rho` makes `AdmissibleKeySeededSpreadAssumptionA4 ... 255`
+false over algebraic keys: a tailored admissible matrix with `vecB = 0` can collide 3 seeds on
+Kopis-768 (4 on Kopis-1024), giving mass `≥ 3 · 2 ^ (-256) > 2 ^ (-255)`. -/
+def admissibleSeededKopisPk {Seed : Type*} (P : XiphosParams)
+    (genMat : Seed → MatR (ZMod P.q) P.n P.ℓ) (τ : ℝ≥0∞) (pk : PkePublicKey P) : Prop :=
+  (∃ rho, pk.matA = genMat rho) ∧ admissibleKopisMat P τ pk.matA
+
+/-- **Seeded admissible-key Assumption A4 from restricted `genSecret` sampler bound.**
+Only quantifies `samplerDistAdvantage` over generated admissible matrices `genMat rho`, and keeps
+`τHalf`, `γ`, and `εSam` parametric subject to `2 ^ (-τHalf) + εSam ≤ 2 ^ (-γ)`. -/
+theorem kopis_admissibleSeededKeySpreadA4_of_sampler {Seed : Type*} (P : XiphosParams)
+    (genMat : Seed → MatR (ZMod P.q) P.n P.ℓ)
+    (genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ)
+    {τHalf γ : ℕ} {εSam : ℝ≥0∞} (hγ : γ ≤ 255)
+    (hsum : ((2 ^ τHalf : ℕ) : ℝ≥0∞)⁻¹ + εSam ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
+    (hSam : ∀ (rho : Seed),
+      admissibleKopisMat P ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+      ∀ c,
+        letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+          ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+        samplerDistAdvantage genSecret (cbdSecretPMF P)
+          (kopisSpreadVecDist P (genMat rho) c) ≤ εSam) :
     AdmissibleKeySeededSpreadAssumptionA4 P
-      (fun pk => admissibleKopisMat P ((2 ^ (2 * (γ + 1)) : ℕ) : ℝ≥0∞)⁻¹ pk.matA)
+      (admissibleSeededKopisPk P genMat ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹)
       genSecret γ := by
   let _ : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
     ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
-  refine ⟨hγ, fun pk hadm m ct => ?_⟩
+  refine ⟨hγ, fun pk ⟨⟨rho, hrho⟩, hadm⟩ m ct => ?_⟩
   rw [uniformBitVec256_eq_uniform]
+  have hadmR : admissibleKopisMat P ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) :=
+    hrho ▸ hadm
   have hproj : ((uniform (BitVec 256)).map fun r => pkeEncryptFromNonce P pk m (genSecret r)) ct ≤
       ((uniform (BitVec 256)).map fun r =>
-        decide (compressToR10 P (matVecMul pk.matA (genSecret r)) = ct.vecBPrime)) true := by
+        decide (compressToR10 P (matVecMul (genMat rho) (genSecret r)) = ct.vecBPrime)) true := by
     rw [PMF.map_apply, PMF.map_apply]
     refine ENNReal.tsum_le_tsum fun r => ?_
     by_cases hct : ct = pkeEncryptFromNonce P pk m (genSecret r)
-    · have hb : compressToR10 P (matVecMul pk.matA (genSecret r)) = ct.vecBPrime := by
-        rw [hct]; rfl
+    · have hb : compressToR10 P (matVecMul (genMat rho) (genSecret r)) = ct.vecBPrime := by
+        rw [hct, ← hrho]; rfl
       rw [ite_eq_left hct, ite_eq_left (decide_eq_true hb).symm]
     · rw [ite_eq_right hct]; exact zero_le
-  exact hproj.trans ((kopis_seeded_vecBPrime_prob_le P genSecret hadm ct.vecBPrime).trans
-    ((add_le_add_right (hSam pk.matA ct.vecBPrime) _).trans_eq (inv_pow_add_self (by omega))))
+  exact hproj.trans ((kopis_seeded_vecBPrime_prob_le P genSecret hadmR ct.vecBPrime).trans
+    ((add_le_add_right (hSam rho hadmR ct.vecBPrime) _).trans hsum))
 
-/-- **Kopis-768 `AdmissibleKeySeededSpreadAssumptionA4` at `γ = 255` with `εBadMat ≤ 2 ^ (-923)`.**
-Uses `τ = 2 ^ (-512)` (so `√τ = 2 ^ (-256)`), leaving `2 ^ (-256)` for the `(A, c)`-indexed
-`samplerDistAdvantage` bound on `genSecret`. -/
-theorem kopis768_admissibleKeySeededSpreadA4_255
+/-- **Kopis-768 seeded `AdmissibleKeySeededSpreadAssumptionA4` (parametric in `γ, τHalf, εSam`).**
+Pairs `admissibleSeededKopisPk` with the unconditional Markov bad-matrix bound
+`≤ 2 ^ (-1435) / 2 ^ (-(2 * τHalf))`. See `admissibleSeededKopisPk` for why algebraic `pk`
+without `pk.matA ∈ Set.range genMat` fails at `γ = 255`. -/
+theorem kopis768_admissibleSeededKeySpreadA4_of_sampler {Seed : Type*}
+    (genMat : Seed → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
     (genSecret : BitVec 256 → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
-    (hSam : ∀ A c,
-      letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
-        ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
-      samplerDistAdvantage genSecret (cbdSecretPMF xiphos768Params)
-        (kopisSpreadVecDist xiphos768Params A c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹) :
+    {τHalf γ : ℕ} {εSam : ℝ≥0∞} (hγ : γ ≤ 255)
+    (hsum : ((2 ^ τHalf : ℕ) : ℝ≥0∞)⁻¹ + εSam ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
+    (hSam : ∀ (rho : Seed),
+      admissibleKopisMat xiphos768Params ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+      ∀ c,
+        letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+          ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+        samplerDistAdvantage genSecret (cbdSecretPMF xiphos768Params)
+          (kopisSpreadVecDist xiphos768Params (genMat rho) c) ≤ εSam) :
     AdmissibleKeySeededSpreadAssumptionA4 xiphos768Params
-        (fun pk => admissibleKopisMat xiphos768Params ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ pk.matA)
-        genSecret 255 ∧
+        (admissibleSeededKopisPk xiphos768Params genMat ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹)
+        genSecret γ ∧
       (uniform (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)).toOuterMeasure
-        {A | ¬ admissibleKopisMat xiphos768Params ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ A} ≤
-        ((2 ^ 923 : ℕ) : ℝ≥0∞)⁻¹ :=
-  ⟨by have h : (2 * (255 + 1) : ℕ) = 2 * 256 := by decide
-      simpa only [h] using
-        kopis_admissibleKeySeededSpreadA4_of_sampler xiphos768Params genSecret le_rfl hSam,
-   by have h : (2 * 256 : ℕ) = 512 := by decide
-      simpa only [h] using kopis768_badMat_prob_le_tau512⟩
+        {A | ¬ admissibleKopisMat xiphos768Params ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ A} ≤
+        ((2 ^ 1435 : ℕ) : ℝ≥0∞)⁻¹ / ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ :=
+  ⟨kopis_admissibleSeededKeySpreadA4_of_sampler xiphos768Params genMat genSecret hγ hsum hSam,
+   kopis768_badMat_prob_le_of_tau
+     (ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _))
+     (ENNReal.inv_ne_top.mpr (natCast_two_pow_ne_zero (2 * τHalf)))⟩
 
-/-- **Kopis-1024 `AdmissibleKeySeededSpreadAssumptionA4` at `γ = 255` with `εBadMat ≤ 2 ^ (-1205)`.**
-Uses `τ = 2 ^ (-512)` (so `√τ = 2 ^ (-256)`), leaving `2 ^ (-256)` for the `(A, c)`-indexed
-`samplerDistAdvantage` bound on `genSecret`. -/
-theorem kopis1024_admissibleKeySeededSpreadA4_255
+/-- **Kopis-1024 seeded `AdmissibleKeySeededSpreadAssumptionA4` (parametric in `γ, τHalf, εSam`).**
+Pairs `admissibleSeededKopisPk` with the unconditional Markov bad-matrix bound
+`≤ 2 ^ (-1717) / 2 ^ (-(2 * τHalf))`. See `admissibleSeededKopisPk` for why algebraic `pk`
+without `pk.matA ∈ Set.range genMat` fails at `γ = 255`. -/
+theorem kopis1024_admissibleSeededKeySpreadA4_of_sampler {Seed : Type*}
+    (genMat : Seed → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
     (genSecret : BitVec 256 → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
-    (hSam : ∀ A c,
-      letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
-        ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
-      samplerDistAdvantage genSecret (cbdSecretPMF xiphos1024Params)
-        (kopisSpreadVecDist xiphos1024Params A c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹) :
+    {τHalf γ : ℕ} {εSam : ℝ≥0∞} (hγ : γ ≤ 255)
+    (hsum : ((2 ^ τHalf : ℕ) : ℝ≥0∞)⁻¹ + εSam ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
+    (hSam : ∀ (rho : Seed),
+      admissibleKopisMat xiphos1024Params ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+      ∀ c,
+        letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+          ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+        samplerDistAdvantage genSecret (cbdSecretPMF xiphos1024Params)
+          (kopisSpreadVecDist xiphos1024Params (genMat rho) c) ≤ εSam) :
     AdmissibleKeySeededSpreadAssumptionA4 xiphos1024Params
-        (fun pk => admissibleKopisMat xiphos1024Params ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ pk.matA)
-        genSecret 255 ∧
+        (admissibleSeededKopisPk xiphos1024Params genMat ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹)
+        genSecret γ ∧
       (uniform (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)).toOuterMeasure
-        {A | ¬ admissibleKopisMat xiphos1024Params ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ A} ≤
-        ((2 ^ 1205 : ℕ) : ℝ≥0∞)⁻¹ :=
-  ⟨by have h : (2 * (255 + 1) : ℕ) = 2 * 256 := by decide
-      simpa only [h] using
-        kopis_admissibleKeySeededSpreadA4_of_sampler xiphos1024Params genSecret le_rfl hSam,
-   by have h : (2 * 256 : ℕ) = 512 := by decide
-      simpa only [h] using kopis1024_badMat_prob_le_tau512⟩
+        {A | ¬ admissibleKopisMat xiphos1024Params ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ A} ≤
+        ((2 ^ 1717 : ℕ) : ℝ≥0∞)⁻¹ / ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ :=
+  ⟨kopis_admissibleSeededKeySpreadA4_of_sampler xiphos1024Params genMat genSecret hγ hsum hSam,
+   kopis1024_badMat_prob_le_of_tau
+     (ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _))
+     (ENNReal.inv_ne_top.mpr (natCast_two_pow_ne_zero (2 * τHalf)))⟩
+
+/-- **Kopis-768 seeded `AdmissibleKeySeededSpreadAssumptionA4` at `γ = 242` (`εSam ≤ 2 ^ (-243)`).**
+Uses `τ = 2 ^ (-512)` (so `√τ = 2 ^ (-256)` and `εBadMat ≤ 2 ^ (-923)`); `2 ^ (-256) + 2 ^ (-243)
+≤ 2 ^ (-242)`. -/
+theorem kopis768_admissibleSeededKeySpreadA4_242 {Seed : Type*}
+    (genMat : Seed → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (genSecret : BitVec 256 → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (hSam : ∀ (rho : Seed),
+      admissibleKopisMat xiphos768Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+      ∀ c,
+        letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+          ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+        samplerDistAdvantage genSecret (cbdSecretPMF xiphos768Params)
+          (kopisSpreadVecDist xiphos768Params (genMat rho) c) ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹) :
+    AdmissibleKeySeededSpreadAssumptionA4 xiphos768Params
+        (admissibleSeededKopisPk xiphos768Params genMat ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹)
+        genSecret 242 ∧
+      (uniform (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)).toOuterMeasure
+        {A | ¬ admissibleKopisMat xiphos768Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ A} ≤
+        ((2 ^ 923 : ℕ) : ℝ≥0∞)⁻¹ := by
+  have h512 : (2 * 256 : ℕ) = 512 := by decide
+  have hsum := inv_pow_add_inv_pow_le_eq (a := 243) (b := 256) (c := 242) (by decide) (by decide)
+  rw [add_comm] at hsum
+  have hA4 := kopis_admissibleSeededKeySpreadA4_of_sampler xiphos768Params genMat genSecret
+    (τHalf := 256) (by decide) hsum (by simpa only [h512] using hSam)
+  exact ⟨by simpa only [h512] using hA4, kopis768_badMat_prob_le_tau512⟩
+
+/-- **Kopis-1024 seeded `AdmissibleKeySeededSpreadAssumptionA4` at `γ = 242`.**
+Uses `τ = 2 ^ (-512)` (`√τ = 2 ^ (-256)`, `εBadMat ≤ 2 ^ (-1205)`) and `εSam ≤ 2 ^ (-243)`;
+`2 ^ (-256) + 2 ^ (-243) ≤ 2 ^ (-242)`. -/
+theorem kopis1024_admissibleSeededKeySpreadA4_242 {Seed : Type*}
+    (genMat : Seed → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (genSecret : BitVec 256 → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (hSam : ∀ (rho : Seed),
+      admissibleKopisMat xiphos1024Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+      ∀ c,
+        letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+          ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+        samplerDistAdvantage genSecret (cbdSecretPMF xiphos1024Params)
+          (kopisSpreadVecDist xiphos1024Params (genMat rho) c) ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹) :
+    AdmissibleKeySeededSpreadAssumptionA4 xiphos1024Params
+        (admissibleSeededKopisPk xiphos1024Params genMat ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹)
+        genSecret 242 ∧
+      (uniform (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)).toOuterMeasure
+        {A | ¬ admissibleKopisMat xiphos1024Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ A} ≤
+        ((2 ^ 1205 : ℕ) : ℝ≥0∞)⁻¹ := by
+  have h512 : (2 * 256 : ℕ) = 512 := by decide
+  have hsum := inv_pow_add_inv_pow_le_eq (a := 243) (b := 256) (c := 242) (by decide) (by decide)
+  rw [add_comm] at hsum
+  have hA4 := kopis_admissibleSeededKeySpreadA4_of_sampler xiphos1024Params genMat genSecret
+    (τHalf := 256) (by decide) hsum (by simpa only [h512] using hSam)
+  exact ⟨by simpa only [h512] using hA4, kopis1024_badMat_prob_le_tau512⟩
+
+/-! ### Constructive anti-vacuity witnesses for restricted `hSam` and `admissibleSeededKopisPk`
+
+The definitions below construct a concrete matrix `scaledIdMat P = 2 ^ shiftQP · I` whose
+compression `compressToR10 P (matVecMul (scaledIdMat P) s)` equals `vecMap (castQP P) s` for
+every `s`, together with a raw-bit injection `bitVec256ToSecretVec`. They witness logical
+satisfiability of the restricted `hSam`, `hSamEmb`, and `admissibleSeededKopisPk` hypotheses on
+the real Kopis-768 and Kopis-1024 parameter sets, not pseudorandomness of `genMat` or
+`genSecret`. -/
+
+/-- Scaled identity matrix `2 ^ shiftQP · I` over `R_q`; left-multiplication followed by
+`compressToR10` equals the coefficientwise reduction `vecMap (castQP P)`. -/
+def scaledIdMat (P : XiphosParams) : MatR (ZMod P.q) P.n P.ℓ :=
+  fun i j => if i = j then ⟨fun r => if r.val = 0 then ((2 ^ P.shiftQP : ℕ) : ZMod P.q) else 0⟩ else 0
+
+/-- Raw-bit injection embedding `BitVec 256` into polynomial `0` of `VecR (ZMod P.q) P.n P.ℓ`. -/
+def bitVec256ToSecretVec (P : XiphosParams) (_h256 : 256 ≤ P.n) :
+    BitVec 256 → VecR (ZMod P.q) P.n P.ℓ :=
+  fun r i =>
+    if i.val = 0 then
+      ⟨fun k => if k.val < 256 then if r.getLsbD k.val then 1 else 0 else 0⟩
+    else 0
+
+/-- Multiplying by `2 ^ shiftQP` and compressing with `compressToRpCoeff` recovers `castQP`. -/
+private theorem compressToRpCoeff_mul_two_pow_shiftQP (P : XiphosParams) (x : ZMod P.q) :
+    compressToRpCoeff P (((2 ^ P.shiftQP : ℕ) : ZMod P.q) * x) = castQP P x := by
+  have hSpos : 0 < 2 ^ P.shiftQP := Nat.two_pow_pos P.shiftQP
+  have hh1_lt : P.h1 < 2 ^ P.shiftQP := by
+    have := P.two_pow_shiftQP_eq_two_mul_h1; omega
+  have hq : P.q = 2 ^ P.shiftQP * P.p := P.q_eq_shift_mul_p
+  have hmul : ((2 ^ P.shiftQP : ℕ) : ZMod P.q) * x =
+      ((2 ^ P.shiftQP * (x.val % P.p) : ℕ) : ZMod P.q) := by
+    conv_lhs => rw [← ZMod.natCast_zmod_val x, ← Nat.cast_mul]
+    have hsplit : 2 ^ P.shiftQP * x.val = P.q * (x.val / P.p) + 2 ^ P.shiftQP * (x.val % P.p) := by
+      calc 2 ^ P.shiftQP * x.val
+          = 2 ^ P.shiftQP * (P.p * (x.val / P.p) + x.val % P.p) := by rw [Nat.div_add_mod]
+        _ = (2 ^ P.shiftQP * P.p) * (x.val / P.p) + 2 ^ P.shiftQP * (x.val % P.p) := by ring
+        _ = P.q * (x.val / P.p) + 2 ^ P.shiftQP * (x.val % P.p) :=
+            congrArg (fun t => t * (x.val / P.p) + 2 ^ P.shiftQP * (x.val % P.p)) hq.symm
+    rw [hsplit, Nat.cast_add, Nat.cast_mul, ZMod.natCast_self, zero_mul, zero_add]
+  have hlt2 : 2 ^ P.shiftQP * (x.val % P.p) + P.h1 < P.q := by
+    calc 2 ^ P.shiftQP * (x.val % P.p) + P.h1
+        < 2 ^ P.shiftQP * (x.val % P.p) + 2 ^ P.shiftQP := by omega
+      _ = 2 ^ P.shiftQP * (x.val % P.p + 1) := by ring
+      _ ≤ 2 ^ P.shiftQP * P.p := Nat.mul_le_mul_left _ (Nat.succ_le_of_lt (Nat.mod_lt _ P.p_pos))
+      _ = P.q := hq.symm
+  rw [hmul]
+  unfold compressToRpCoeff
+  rw [show (((2 ^ P.shiftQP * (x.val % P.p) : ℕ) : ZMod P.q) + (P.h1 : ZMod P.q)) =
+      ((2 ^ P.shiftQP * (x.val % P.p) + P.h1 : ℕ) : ZMod P.q) by push_cast; rfl]
+  rw [ZMod.val_natCast_of_lt hlt2, Nat.mul_add_div hSpos, Nat.div_eq_of_lt hh1_lt, Nat.add_zero]
+  have hcast : castQP P x = ((x.val : ℕ) : ZMod P.p) := by
+    unfold castQP
+    conv_lhs => rw [← ZMod.natCast_zmod_val x]
+    exact map_natCast _ x.val
+  rw [hcast]
+  exact (ZMod.natCast_eq_natCast_iff _ _ _).mpr (Nat.mod_modEq x.val P.p)
+
+/-- Compressing `matVecMul (scaledIdMat P) s` equals `vecMap (castQP P) s` for every `s`. -/
+theorem kopis_scaledIdMat_compress_eq (P : XiphosParams) (s : VecR (ZMod P.q) P.n P.ℓ) :
+    compressToR10 P (matVecMul (scaledIdMat P) s) = vecMap (castQP P) s := by
+  funext i; ext k
+  change compressToRpCoeff P ((matVecMul (scaledIdMat P) s i).coeff k) =
+    castQP P ((s i).coeff k)
+  rw [show matVecMul (scaledIdMat P) s i =
+      (⟨fun r => if r.val = 0 then ((2 ^ P.shiftQP : ℕ) : ZMod P.q) else 0⟩ : PolyQ P) * s i by
+    change (∑ j : Fin P.ℓ, scaledIdMat P i j * s j) = _
+    rw [Finset.sum_eq_single i]
+    · simp [scaledIdMat]
+    · intro j _ hj; simp [scaledIdMat, hj.symm]
+    · intro h; exact absurd (Finset.mem_univ _) h]
+  rw [Poly.mul_coeff, Finset.sum_eq_single ⟨0, k.pos⟩]
+  · simp only [↓reduceIte, Nat.zero_le, ↓reduceDIte, Nat.sub_zero]
+    exact compressToRpCoeff_mul_two_pow_shiftQP P ((s i).coeff k)
+  · intro r _ hr
+    have hne : r.val ≠ 0 := fun h => hr (Fin.ext h)
+    simp [hne]
+  · intro h; exact absurd (Finset.mem_univ _) h
+
+/-- `scaledIdMat P` is `2 ^ (-k)`-admissible whenever `P.μ < P.p` and `cbdSecretPMF P` has peak
+mass at most `2 ^ (-k)`. -/
+theorem kopis_scaledIdMat_admissible (P : XiphosParams) {k : ℕ} (hμp : P.μ < P.p)
+    (hmin : ∀ s : VecR (ZMod P.q) P.n P.ℓ, cbdSecretPMF P s ≤ ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹) :
+    admissibleKopisMat P ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹ (scaledIdMat P) := by
+  unfold admissibleKopisMat vecBPrimeCollProb
+  simp_rw [kopis_scaledIdMat_compress_eq]
+  rw [PMF.bind_apply]
+  calc ∑' u₁, cbdSecretPMF P u₁ *
+          ((cbdSecretPMF P).map fun u₂ => decide (vecMap (castQP P) u₁ = vecMap (castQP P) u₂)) true
+      ≤ ∑' u₁, cbdSecretPMF P u₁ * ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹ :=
+        ENNReal.tsum_le_tsum fun u₁ => by
+          by_cases hz : cbdSecretPMF P u₁ = 0
+          · simp [hz]
+          · refine mul_le_mul_right ?_ _
+            have h1 := ((PMF.mem_support_iff _ _).mpr hz)
+            rw [PMF.map_apply]
+            have heq : ∑' u₂, @ite ℝ≥0∞
+                (true = decide (vecMap (castQP P) u₁ = vecMap (castQP P) u₂))
+                (Classical.propDecidable _) (cbdSecretPMF P u₂) 0 = cbdSecretPMF P u₁ := by
+              rw [tsum_eq_single u₁]
+              · simp
+              · intro u₂ hu₂
+                by_cases hz₂ : cbdSecretPMF P u₂ = 0
+                · simp [hz₂]
+                · have hne : vecMap (castQP P) u₁ ≠ vecMap (castQP P) u₂ := fun h =>
+                    hu₂ (kopis_castQP_inj_on_cbdSupport P hμp h1
+                      ((PMF.mem_support_iff _ _).mpr hz₂) h).symm
+                  simp [hne]
+            rw [heq]; exact hmin u₁
+    _ = ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹ := by
+        rw [ENNReal.tsum_mul_right, (cbdSecretPMF P).tsum_coe, one_mul]
+
+/-- `vecMap (castQP P) ∘ bitVec256ToSecretVec P h256` is injective on `BitVec 256`. -/
+private theorem castQP_bitVec256ToSecretVec_injective (P : XiphosParams) (h256 : 256 ≤ P.n) :
+    Function.Injective (fun r : BitVec 256 => vecMap (castQP P) (bitVec256ToSecretVec P h256 r)) := by
+  intro r₁ r₂ h
+  apply BitVec.eq_of_getLsbD_eq
+  intro k hk
+  have hc := congrArg
+    (fun v : VecR (ZMod P.p) P.n P.ℓ => (v ⟨0, P.hℓ⟩).coeff ⟨k, lt_of_lt_of_le hk h256⟩) h
+  simp only [vecMap, Poly.map_coeff, bitVec256ToSecretVec, ↓reduceIte, hk] at hc
+  have h1p : 1 < P.p := by
+    unfold XiphosParams.p
+    exact lt_of_lt_of_le (by decide : 1 < 2 ^ 2)
+      (Nat.pow_le_pow_right (by decide : 0 < 2) P.two_le_logP)
+  have h01 : (0 : ZMod P.p) ≠ 1 := fun h01 => by
+    have hv := congrArg ZMod.val h01
+    have : NeZero (P.p - 1) := ⟨by omega⟩
+    rw [ZMod.val_zero, ZMod.val_one'' h1p.ne'] at hv; exact absurd hv (by decide)
+  cases h1 : r₁.getLsbD k <;> cases h2 : r₂.getLsbD k
+  · rfl
+  · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, map_zero, map_one] at hc
+    exact absurd hc h01
+  · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, map_zero, map_one] at hc
+    exact absurd hc.symm h01
+  · rfl
+
+/-- Generic anti-vacuity witness showing that the restricted `hSam` and `hSamEmb` conditions both
+hold at `2 ^ (-256)` for `genMat := fun _ => scaledIdMat P` and `genSecret := bitVec256ToSecretVec`.
+Does not assert pseudorandomness of `genMat` or `genSecret`. -/
+theorem kopis_restricted_hSam_witness (P : XiphosParams) {k : ℕ}
+    (h256 : 256 ≤ P.n) (hμp : P.μ < P.p) (hk : 256 ≤ k)
+    (hmin : ∀ s : VecR (ZMod P.q) P.n P.ℓ, cbdSecretPMF P s ≤ ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹) :
+    letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+      ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+    let genMat : BitVec 256 → MatR (ZMod P.q) P.n P.ℓ := fun _ => scaledIdMat P
+    let genSecret : BitVec 256 → VecR (ZMod P.q) P.n P.ℓ := bitVec256ToSecretVec P h256
+    (∀ rho : BitVec 256, admissibleKopisMat P ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹ (genMat rho)) ∧
+    (∀ rho : BitVec 256, admissibleKopisMat P ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+      ∀ c, samplerDistAdvantage genSecret (cbdSecretPMF P)
+        (kopisSpreadVecDist P (genMat rho) c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹) ∧
+    (∀ c, samplerDistAdvantage genSecret (cbdSecretPMF P)
+      (kopisSpreadEmbedDist P c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹) := by
+  let _ : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+    ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+  intro genMat genSecret
+  have hcard : Fintype.card (BitVec 256) = 2 ^ 256 := by
+    rw [Fintype.card_congr (⟨BitVec.toFin, BitVec.ofFin, BitVec.ofFin_toFin, BitVec.toFin_ofFin⟩ :
+      BitVec 256 ≃ Fin (2 ^ 256)), Fintype.card_fin]
+  have hbound_emb : ∀ c : VecR (ZMod P.p) P.n P.ℓ,
+      pmfDist (((uniform (BitVec 256)).map genSecret).bind (kopisSpreadEmbedDist P c))
+        ((cbdSecretPMF P).bind (kopisSpreadEmbedDist P c)) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ := by
+    intro c
+    have h1 : (((uniform (BitVec 256)).map genSecret).bind (kopisSpreadEmbedDist P c)) true ≤
+        ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ := by
+      rw [PMF.bind_apply]; simp_rw [PMF.map_apply, ← ENNReal.tsum_mul_right]; rw [ENNReal.tsum_comm]
+      have hterm : ∀ r : BitVec 256,
+          (∑' s', @ite ℝ≥0∞ (s' = genSecret r) (Classical.propDecidable _)
+            (uniform (BitVec 256) r) 0 * kopisSpreadEmbedDist P c s' true) =
+          if vecMap (castQP P) (genSecret r) = c then ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ else 0 := by
+        intro r
+        rw [tsum_eq_single (genSecret r) fun s' hs' => by simp [hs']]
+        dsimp only [kopisSpreadEmbedDist]
+        rw [ite_eq_left rfl, uniform_apply, hcard, PMF.pure_apply]
+        by_cases h : vecMap (castQP P) (genSecret r) = c
+        · rw [ite_eq_left (decide_eq_true h).symm, ite_eq_left h, mul_one]
+        · rw [ite_eq_right (by simp [h]), ite_eq_right h, mul_zero]
+      simp_rw [hterm]
+      by_cases hex : ∃ r : BitVec 256, vecMap (castQP P) (genSecret r) = c
+      · obtain ⟨r₀, hr₀⟩ := hex
+        rw [tsum_eq_single r₀]
+        · simp [hr₀]
+        · intro r hr
+          exact ite_eq_right fun heq => hr
+            (castQP_bitVec256ToSecretVec_injective P h256 (heq.trans hr₀.symm))
+      · push Not at hex; simp [hex]
+    have h2 : ((cbdSecretPMF P).bind (kopisSpreadEmbedDist P c)) true ≤
+        ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ := by
+      have heq : ((cbdSecretPMF P).bind (kopisSpreadEmbedDist P c)) true =
+          (cbdSecretPMF P).map (vecMap (castQP P)) c := by
+        rw [PMF.bind_apply, PMF.map_apply]
+        exact tsum_congr fun s' => by
+          dsimp only [kopisSpreadEmbedDist]; rw [PMF.pure_apply]
+          by_cases h : vecMap (castQP P) s' = c
+          · rw [ite_eq_left (decide_eq_true h).symm, ite_eq_left h.symm, mul_one]
+          · rw [ite_eq_right (by simp [h]), ite_eq_right (fun hc => h hc.symm), mul_zero]
+      exact heq ▸ (kopis_castQP_target_prob_le P hμp hmin c).trans
+        (ENNReal.inv_le_inv.mpr (by exact_mod_cast Nat.pow_le_pow_right (by omega) hk))
+    exact max_le (tsub_le_self.trans h1) (tsub_le_self.trans h2)
+  have hdist_eq : ∀ c, kopisSpreadVecDist P (scaledIdMat P) c = kopisSpreadEmbedDist P c :=
+    fun c => funext fun s' => by
+      dsimp only [kopisSpreadVecDist, kopisSpreadEmbedDist]
+      rw [kopis_scaledIdMat_compress_eq]
+  exact ⟨fun _ => kopis_scaledIdMat_admissible P hμp hmin,
+    fun _ _ c => by dsimp only [genMat, samplerDistAdvantage]; rw [hdist_eq c]; exact hbound_emb c,
+    fun c => hbound_emb c⟩
+
+/-- **Kopis-768 concrete anti-vacuity witness** showing the restricted `hSam` (`≤ 2 ^ (-243)`),
+`hSamEmb` (`≤ 2 ^ (-256)`), and `admissibleSeededKopisPk` (`γ = 242`) are jointly satisfiable on
+`xiphos768Params` and `BitVec 256` (logical consistency only; `genMat` is constant and `genSecret`
+is raw-bit encoded, not pseudorandom). -/
+theorem kopis768_restricted_hSam_witness_242 :
+    letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+      ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+    ∃ (genMat : BitVec 256 →
+          MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (genSecret : BitVec 256 →
+          VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ),
+      (∀ rho, admissibleKopisMat xiphos768Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (genMat rho)) ∧
+      (∀ rho, admissibleKopisMat xiphos768Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+        ∀ c, samplerDistAdvantage genSecret (cbdSecretPMF xiphos768Params)
+          (kopisSpreadVecDist xiphos768Params (genMat rho) c) ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹) ∧
+      (∀ c, samplerDistAdvantage genSecret (cbdSecretPMF xiphos768Params)
+        (kopisSpreadEmbedDist xiphos768Params c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹) ∧
+      AdmissibleKeySeededSpreadAssumptionA4 xiphos768Params
+        (admissibleSeededKopisPk xiphos768Params genMat ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹)
+        genSecret 242 := by
+  let _ : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+    ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+  obtain ⟨hadm, hvec, hemb⟩ := kopis_restricted_hSam_witness xiphos768Params (k := 1436)
+    (by decide) (by decide) (by decide) kopis768_ephemeral_min_entropy_error_bound.2.2
+  have hτle : ((2 ^ 1436 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ :=
+    inv_pow_le_inv_pow (a := 512) (b := 1436) (by decide)
+  have h256_243 : ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹ :=
+    inv_pow_le_inv_pow (a := 243) (b := 256) (by decide)
+  have hvec' : ∀ rho, admissibleKopisMat xiphos768Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
+        (scaledIdMat xiphos768Params) →
+      ∀ c, samplerDistAdvantage (bitVec256ToSecretVec xiphos768Params (by decide))
+        (cbdSecretPMF xiphos768Params)
+        (kopisSpreadVecDist xiphos768Params (scaledIdMat xiphos768Params) c) ≤
+        ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹ :=
+    fun rho _ c => (hvec rho (hadm rho) c).trans h256_243
+  exact ⟨fun _ => scaledIdMat xiphos768Params,
+    bitVec256ToSecretVec xiphos768Params (by decide),
+    fun rho => (hadm rho).trans hτle,
+    hvec', hemb,
+    (kopis768_admissibleSeededKeySpreadA4_242 _ _ hvec').1⟩
+
+/-- **Kopis-1024 concrete anti-vacuity witness** showing the restricted `hSam` (`≤ 2 ^ (-243)`),
+`hSamEmb` (`≤ 2 ^ (-256)`), and `admissibleSeededKopisPk` (`γ = 242`) are jointly satisfiable on
+`xiphos1024Params` and `BitVec 256` (logical consistency only; `genMat` is constant and `genSecret`
+is raw-bit encoded, not pseudorandom). -/
+theorem kopis1024_restricted_hSam_witness_242 :
+    letI : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+      ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+    ∃ (genMat : BitVec 256 →
+          MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (genSecret : BitVec 256 →
+          VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ),
+      (∀ rho, admissibleKopisMat xiphos1024Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (genMat rho)) ∧
+      (∀ rho, admissibleKopisMat xiphos1024Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+        ∀ c, samplerDistAdvantage genSecret (cbdSecretPMF xiphos1024Params)
+          (kopisSpreadVecDist xiphos1024Params (genMat rho) c) ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹) ∧
+      (∀ c, samplerDistAdvantage genSecret (cbdSecretPMF xiphos1024Params)
+        (kopisSpreadEmbedDist xiphos1024Params c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹) ∧
+      AdmissibleKeySeededSpreadAssumptionA4 xiphos1024Params
+        (admissibleSeededKopisPk xiphos1024Params genMat ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹)
+        genSecret 242 := by
+  let _ : Fintype (BitVec 256) := Fintype.ofEquiv (Fin (2 ^ 256))
+    ⟨BitVec.ofFin, BitVec.toFin, BitVec.toFin_ofFin, BitVec.ofFin_toFin⟩
+  obtain ⟨hadm, hvec, hemb⟩ := kopis_restricted_hSam_witness xiphos1024Params (k := 1718)
+    (by decide) (by decide) (by decide) kopis1024_ephemeral_min_entropy_error_bound.2.2
+  have hτle : ((2 ^ 1718 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ :=
+    inv_pow_le_inv_pow (a := 512) (b := 1718) (by decide)
+  have h256_243 : ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹ :=
+    inv_pow_le_inv_pow (a := 243) (b := 256) (by decide)
+  have hvec' : ∀ rho, admissibleKopisMat xiphos1024Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
+        (scaledIdMat xiphos1024Params) →
+      ∀ c, samplerDistAdvantage (bitVec256ToSecretVec xiphos1024Params (by decide))
+        (cbdSecretPMF xiphos1024Params)
+        (kopisSpreadVecDist xiphos1024Params (scaledIdMat xiphos1024Params) c) ≤
+        ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹ :=
+    fun rho _ c => (hvec rho (hadm rho) c).trans h256_243
+  exact ⟨fun _ => scaledIdMat xiphos1024Params,
+    bitVec256ToSecretVec xiphos1024Params (by decide),
+    fun rho => (hadm rho).trans hτle,
+    hvec', hemb,
+    (kopis1024_admissibleSeededKeySpreadA4_242 _ _ hvec').1⟩
 
 /-! ## Section 5: QROM (`ImplicitHq`) spread discharge for Kopis-768 and Kopis-1024 -/
 
@@ -1971,8 +2359,8 @@ private theorem filter_card_div_eq_uniform_toReal {α : Type*} [Fintype α] [Non
     _ = (∑ a : α, @ite ℝ≥0∞ (true = decide (p a)) (Classical.propDecidable _)
           (uniform α a) 0).toReal := congrArg ENNReal.toReal hsum.symm
 
-/-- **QROM `PublishedKeySpreadBound` discharged** from `admissibleKopisMat` and the `(A, c)`-indexed
-`samplerDistAdvantage` bound `εSam` (non-uniform family disclosure in module docstring). -/
+/-- **QROM `PublishedKeySpreadBound` discharged** from `admissibleKopisMat` and the
+generated-admissible-matrix `samplerDistAdvantage` bound `εSam` (see module docstring). -/
 theorem kopis_publishedKeySpreadBound_of_sampler {T : XiphosTypes} {M m : ℕ}
     {Secret Sample CtU CtMask CtTag : Type}
     (P : XiphosParams) (cfg : HonestQromConfig T M m)
@@ -1982,11 +2370,13 @@ theorem kopis_publishedKeySpreadBound_of_sampler {T : XiphosTypes} {M m : ℕ}
       (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
     (w : KopisQromWiring P cfg br) {γ : ℕ} {εSam : ℝ}
     (hεSam_nn : 0 ≤ εSam)
-    (hSam : ∀ A c,
-      letI : Fintype T.FoRand := T.fintypeFoRand
-      letI : Nonempty T.FoRand := T.nonemptyFoRand
-      samplerDistAdvantage br.genSecret (cbdSecretPMF P) (kopisSpreadVecDist P A c) ≤
-        ENNReal.ofReal εSam) :
+    (hSam : ∀ (rho : T.Seed),
+      admissibleKopisMat P ((2 ^ (2 * γ) : ℕ) : ℝ≥0∞)⁻¹ (br.genMat rho) →
+      ∀ c,
+        letI : Fintype T.FoRand := T.fintypeFoRand
+        letI : Nonempty T.FoRand := T.nonemptyFoRand
+        samplerDistAdvantage br.genSecret (cbdSecretPMF P)
+          (kopisSpreadVecDist P (br.genMat rho) c) ≤ ENNReal.ofReal εSam) :
     PublishedKeySpreadBound cfg
       (qromAdmissiblePk P ((2 ^ (2 * γ) : ℕ) : ℝ≥0∞)⁻¹ cfg br)
       (((2 ^ γ : ℕ) : ℝ)⁻¹ + εSam) := by
@@ -2013,7 +2403,7 @@ theorem kopis_publishedKeySpreadBound_of_sampler {T : XiphosTypes} {M m : ℕ}
         decide (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s rho) msg = ct)) true ≤
       ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ + ENNReal.ofReal εSam :=
     hproj.trans ((kopis_seeded_vecBPrime_prob_le P br.genSecret hpk (w.ctVecBPrime ct)).trans
-      (add_le_add_right (hSam (br.genMat rho) (w.ctVecBPrime ct)) _))
+      (add_le_add_right (hSam rho hpk (w.ctVecBPrime ct)) _))
   have htop : ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ + ENNReal.ofReal εSam ≠ ⊤ :=
     ENNReal.add_ne_top.mpr
       ⟨ENNReal.inv_ne_top.mpr (by exact_mod_cast (Nat.two_pow_pos γ).ne'), ENNReal.ofReal_ne_top⟩
@@ -2238,11 +2628,13 @@ theorem kopis768_implicit_hq_spread_discharged_prob_le
     (w : KopisQromWiring xiphos768Params cfg br)
     (A : InteractiveXiphosQAdv T (10 ^ 6) m qD W)
     {εSam εDfr εFresh : ℝ} (hεSam_nn : 0 ≤ εSam)
-    (hSam : ∀ A c,
-      letI : Fintype T.FoRand := T.fintypeFoRand
-      letI : Nonempty T.FoRand := T.nonemptyFoRand
-      samplerDistAdvantage br.genSecret (cbdSecretPMF xiphos768Params)
-        (kopisSpreadVecDist xiphos768Params A c) ≤ ENNReal.ofReal εSam)
+    (hSam : ∀ (rho : T.Seed),
+      admissibleKopisMat xiphos768Params ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ (br.genMat rho) →
+      ∀ c,
+        letI : Fintype T.FoRand := T.fintypeFoRand
+        letI : Nonempty T.FoRand := T.nonemptyFoRand
+        samplerDistAdvantage br.genSecret (cbdSecretPMF xiphos768Params)
+          (kopisSpreadVecDist xiphos768Params (br.genMat rho) c) ≤ ENNReal.ofReal εSam)
     (hdfr : PublishedKeyDfrBound cfg εDfr)
     (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
     let _ : Fintype T.Seed := T.fintypeSeed
@@ -2310,11 +2702,13 @@ theorem kopis1024_implicit_hq_spread_discharged_prob_le
     (w : KopisQromWiring xiphos1024Params cfg br)
     (A : InteractiveXiphosQAdv T (10 ^ 6) m qD W)
     {εSam εDfr εFresh : ℝ} (hεSam_nn : 0 ≤ εSam)
-    (hSam : ∀ A c,
-      letI : Fintype T.FoRand := T.fintypeFoRand
-      letI : Nonempty T.FoRand := T.nonemptyFoRand
-      samplerDistAdvantage br.genSecret (cbdSecretPMF xiphos1024Params)
-        (kopisSpreadVecDist xiphos1024Params A c) ≤ ENNReal.ofReal εSam)
+    (hSam : ∀ (rho : T.Seed),
+      admissibleKopisMat xiphos1024Params ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ (br.genMat rho) →
+      ∀ c,
+        letI : Fintype T.FoRand := T.fintypeFoRand
+        letI : Nonempty T.FoRand := T.nonemptyFoRand
+        samplerDistAdvantage br.genSecret (cbdSecretPMF xiphos1024Params)
+          (kopisSpreadVecDist xiphos1024Params (br.genMat rho) c) ≤ ENNReal.ofReal εSam)
     (hdfr : PublishedKeyDfrBound cfg εDfr)
     (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
     let _ : Fintype T.Seed := T.fintypeSeed
@@ -2382,11 +2776,13 @@ theorem kopis768_implicit_hq_goodCoins_spread_discharged_prob_le
     (w : KopisQromWiring xiphos768Params cfg br)
     (A : InteractiveXiphosQAdv T (10 ^ 6) m qD W)
     {εSam εDfr εFresh : ℝ} (hεSam_nn : 0 ≤ εSam)
-    (hSam : ∀ A c,
-      letI : Fintype T.FoRand := T.fintypeFoRand
-      letI : Nonempty T.FoRand := T.nonemptyFoRand
-      samplerDistAdvantage br.genSecret (cbdSecretPMF xiphos768Params)
-        (kopisSpreadVecDist xiphos768Params A c) ≤ ENNReal.ofReal εSam)
+    (hSam : ∀ (rho : T.Seed),
+      admissibleKopisMat xiphos768Params ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ (br.genMat rho) →
+      ∀ c,
+        letI : Fintype T.FoRand := T.fintypeFoRand
+        letI : Nonempty T.FoRand := T.nonemptyFoRand
+        samplerDistAdvantage br.genSecret (cbdSecretPMF xiphos768Params)
+          (kopisSpreadVecDist xiphos768Params (br.genMat rho) c) ≤ ENNReal.ofReal εSam)
     (hdfr : PublishedKeyDfrBound cfg εDfr)
     (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
     let _ : Fintype T.Seed := T.fintypeSeed
@@ -2454,11 +2850,13 @@ theorem kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le
     (w : KopisQromWiring xiphos1024Params cfg br)
     (A : InteractiveXiphosQAdv T (10 ^ 6) m qD W)
     {εSam εDfr εFresh : ℝ} (hεSam_nn : 0 ≤ εSam)
-    (hSam : ∀ A c,
-      letI : Fintype T.FoRand := T.fintypeFoRand
-      letI : Nonempty T.FoRand := T.nonemptyFoRand
-      samplerDistAdvantage br.genSecret (cbdSecretPMF xiphos1024Params)
-        (kopisSpreadVecDist xiphos1024Params A c) ≤ ENNReal.ofReal εSam)
+    (hSam : ∀ (rho : T.Seed),
+      admissibleKopisMat xiphos1024Params ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ (br.genMat rho) →
+      ∀ c,
+        letI : Fintype T.FoRand := T.fintypeFoRand
+        letI : Nonempty T.FoRand := T.nonemptyFoRand
+        samplerDistAdvantage br.genSecret (cbdSecretPMF xiphos1024Params)
+          (kopisSpreadVecDist xiphos1024Params (br.genMat rho) c) ≤ ENNReal.ofReal εSam)
     (hdfr : PublishedKeyDfrBound cfg εDfr)
     (hfresh : ∀ c : T.AeadCt, aeadFreshAcceptProb cfg.alg c ≤ εFresh) :
     let _ : Fintype T.Seed := T.fintypeSeed
@@ -2635,8 +3033,9 @@ noncomputable def clampKopisUnifiedConfig
         rfl
     diversifiers_injective := ucfg.diversifiers_injective }
 
-/-- **Unconditional `hSpread` on `clampKopisAlg`** for all `pk : T.Pk` (including degenerate
-`⟨0, 0⟩` and `idMat`), assuming the `(A, c)`-indexed and embedding sampler bounds. -/
+/-- **Parametric `hSpread` on `clampKopisAlg`** for all `pk : T.Pk` (including degenerate
+`⟨0, 0⟩` and `idMat`), restricting `hSamVec` to generated admissible matrices and keeping
+`hSamEmb` separate. -/
 theorem kopis_clamp_hSpread
     (P : XiphosParams) (codec : KopisCodec P)
     {T : XiphosTypes}
@@ -2644,23 +3043,27 @@ theorem kopis_clamp_hSpread
     (alg : XiphosAlg T)
     (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
     (genSecret : T.FoRand → VecR (ZMod P.q) P.n P.ℓ)
-    {k : ℕ} (hμp : P.μ < P.p) (hk : 256 ≤ k)
+    {τHalf γ k : ℕ} {εSamVec εSamEmb : ℝ≥0∞}
+    (hμp : P.μ < P.p)
+    (hvec : ((2 ^ τHalf : ℕ) : ℝ≥0∞)⁻¹ + εSamVec ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
+    (hemb : ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹ + εSamEmb ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
     (hmin : ∀ s : VecR (ZMod P.q) P.n P.ℓ, cbdSecretPMF P s ≤ ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹)
-    (hSamVec : ∀ A c,
-      samplerDistAdvantage genSecret (cbdSecretPMF P) (kopisSpreadVecDist P A c) ≤
-        ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹)
+    (hSamVec : ∀ (rho : T.Seed),
+      admissibleKopisMat P ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹ (genMat rho) →
+      ∀ c, samplerDistAdvantage genSecret (cbdSecretPMF P)
+        (kopisSpreadVecDist P (genMat rho) c) ≤ εSamVec)
     (hSamEmb : ∀ c,
-      samplerDistAdvantage genSecret (cbdSecretPMF P) (kopisSpreadEmbedDist P c) ≤
-        ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹)
+      samplerDistAdvantage genSecret (cbdSecretPMF P) (kopisSpreadEmbedDist P c) ≤ εSamEmb)
     (hEnc_ct : ∀ r pk m,
       (codec.deserializeCt (cast hCtT (alg.pkeEncrypt r pk m))).vecBPrime =
         compressToR10 P (matVecMul (genMat (alg.pkSeed pk)) (genSecret r))) :
     ∀ (pk : T.Pk) (m' : T.Msg) (ct : T.Ct),
       (uniform T.FoRand).toOuterMeasure
-        {r | (clampKopisAlg P codec ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
+        {r | (clampKopisAlg P codec ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹
           hMsgT hPkT hCtT alg genMat genSecret).pkeEncrypt r pk m' = ct} ≤
-        ((2 ^ 255 : ℕ) : ℝ≥0∞)⁻¹ := by
+        ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ := by
   intro pk m' ct
+  let τ : ℝ≥0∞ := ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹
   let c : VecR (ZMod P.p) P.n P.ℓ := (codec.deserializeCt (cast hCtT ct)).vecBPrime
   have hmeas_eq (f : T.FoRand → VecR (ZMod P.p) P.n P.ℓ) :
       (uniform T.FoRand).toOuterMeasure {r | f r = c} =
@@ -2671,8 +3074,8 @@ theorem kopis_clamp_hSpread
       · simp only [Set.indicator_of_mem (show r ∈ {r | f r = c} from h), h, decide_true, ↓reduceIte]
       · simp only [Set.indicator_of_notMem (show r ∉ {r | f r = c} from h), h, decide_false,
           Bool.true_eq_false, ↓reduceIte]
-  by_cases hadm : admissibleKopisMat P ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (genMat (alg.pkSeed pk))
-  · have hsub : {r | (clampKopisAlg P codec ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
+  by_cases hadm : admissibleKopisMat P τ (genMat (alg.pkSeed pk))
+  · have hsub : {r | (clampKopisAlg P codec τ
         hMsgT hPkT hCtT alg genMat genSecret).pkeEncrypt r pk m' = ct} ⊆
         {r | compressToR10 P (matVecMul (genMat (alg.pkSeed pk)) (genSecret r)) = c} := by
       intro r hr
@@ -2681,9 +3084,9 @@ theorem kopis_clamp_hSpread
       exact (hEnc_ct r pk m').symm.trans (congrArg (fun x => (codec.deserializeCt (cast hCtT x)).vecBPrime) hr)
     exact ((uniform T.FoRand).toOuterMeasure.mono hsub).trans
       ((hmeas_eq _).trans_le ((kopis_seeded_vecBPrime_prob_le P genSecret
-        (γ := 256) (by simpa only [show (2 * 256 : ℕ) = 512 from rfl] using hadm) c).trans
-        ((add_le_add_right (hSamVec _ c) _).trans_eq (inv_pow_add_self (by decide)))))
-  · have hsub : {r | (clampKopisAlg P codec ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
+        (γ := τHalf) hadm c).trans
+        ((add_le_add_right (hSamVec (alg.pkSeed pk) hadm c) _).trans hvec)))
+  · have hsub : {r | (clampKopisAlg P codec τ
         hMsgT hPkT hCtT alg genMat genSecret).pkeEncrypt r pk m' = ct} ⊆
         {r | vecMap (castQP P) (genSecret r) = c} := by
       intro r hr
@@ -2716,9 +3119,7 @@ theorem kopis_clamp_hSpread
         · rw [ite_eq_right (by simp [h]), ite_eq_right (fun hc => h hc.symm), mul_zero]
     rw [h1]
     exact (le_add_pmfDist _ _).trans
-      ((add_le_add (h2 ▸ (kopis_castQP_target_prob_le P hμp hmin c).trans
-          (ENNReal.inv_le_inv.mpr (by exact_mod_cast Nat.pow_le_pow_right (by omega) hk)))
-        (hSamEmb c)).trans_eq (inv_pow_add_self (by decide)))
+      ((add_le_add (h2 ▸ kopis_castQP_target_prob_le P hμp hmin c) (hSamEmb c)).trans hemb)
 
 /-- `pkeMaxKeyDfr` on `clampKopisAlg` exceeds `pkeMaxKeyDfr` on `alg` by at most `M * εBadSingle`. -/
 theorem kopis_clamp_hDFR_le
@@ -3495,12 +3896,1272 @@ private theorem spreadBridge_unified_tail_mono {T : XiphosTypes} {M qH qD : ℕ}
   generalize ((2 : ℝ≥0∞) ^ 256)⁻¹ = inv
   simp only [div_eq_mul_inv, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]; ring
 
+/-- Coupling two `PMF.bind` computations over a common distribution `μ` that agree off `S`. -/
+private theorem pmfDist_bind_agree_off_bad {α : Type*} (μ : PMF α)
+    (f g : α → PMF Bool) (S : Set α)
+    (hagree : ∀ a, a ∉ S → f a = g a) :
+    pmfDist (μ.bind f) (μ.bind g) ≤ μ.toOuterMeasure S := by
+  refine (pmfDist_bind_le' μ f g (fun a => Set.indicator S (fun _ => (1 : ℝ≥0∞)) a) fun a _ => ?_).trans_eq ?_
+  · by_cases ha : a ∈ S
+    · rw [Set.indicator_of_mem ha]; exact pmfDist_le_one _ _
+    · rw [Set.indicator_of_notMem ha, hagree a ha, pmfDist_self]
+  · rw [PMF.toOuterMeasure_apply]
+    exact tsum_congr fun a => by by_cases ha : a ∈ S <;> simp [ha]
+
+/-- Double-triangle bound comparing `pmfDist μ₁ ν₁` with `pmfDist μ₂ ν₂`. -/
+private theorem pmfDist_le_add_endpoints (μ₁ ν₁ μ₂ ν₂ : PMF Bool) :
+    pmfDist μ₁ ν₁ ≤ pmfDist μ₂ ν₂ + pmfDist μ₁ μ₂ + pmfDist ν₁ ν₂ := by
+  have h1 := pmfDist_triangle μ₁ μ₂ ν₁
+  have h2 := pmfDist_triangle μ₂ ν₂ ν₁
+  rw [pmfDist_symm ν₂ ν₁] at h2
+  calc pmfDist μ₁ ν₁
+      ≤ pmfDist μ₁ μ₂ + pmfDist μ₂ ν₁ := h1
+    _ ≤ pmfDist μ₁ μ₂ + (pmfDist μ₂ ν₂ + pmfDist ν₁ ν₂) := add_le_add_right h2 _
+    _ = pmfDist μ₂ ν₂ + pmfDist μ₁ μ₂ + pmfDist ν₁ ν₂ := by ac_rfl
+
+/-- `compileCcaGame2` agrees identically on `clampKopisAlg` and `alg` whenever every published
+public key expands to an admissible Kopis matrix. -/
+private theorem compileCcaGame2_clamp_eq {T : XiphosTypes} {M : ℕ} {α : Type}
+    (P : XiphosParams) (codec : KopisCodec P) (τ : ℝ≥0∞)
+    (hMsgT : T.Msg = Bytes 32) (hPkT : T.Pk = Bytes P.pkSize) (hCtT : T.Ct = Bytes P.ctSize)
+    (alg : XiphosAlg T)
+    (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
+    (genSecret : T.FoRand → VecR (ZMod P.q) P.n P.ℓ)
+    (pubKeys : Fin M → T.Div × T.Pk) (pubPkh : Fin M → T.PkHash)
+    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T)
+    (hadm : ∀ j : Fin M, admissibleKopisMat P τ (genMat (alg.pkSeed (pubKeys j).2)))
+    (A : CcaAdversary T α) (advFoLog : List (T.Msg × T.PkHash × T.FoRand)) :
+    let clampAlg := clampKopisAlg P codec τ hMsgT hPkT hCtT alg genMat genSecret
+    compileCcaGame2 clampAlg pubKeys pubPkh ivkC challenge A advFoLog =
+      compileCcaGame2 alg pubKeys pubPkh ivkC challenge A advFoLog := by
+  intro clampAlg
+  have henc (j : Fin M) (r : T.FoRand) (m : T.Msg) :
+      clampAlg.pkeEncrypt r (pubKeys j).2 m = alg.pkeEncrypt r (pubKeys j).2 m := by
+    dsimp only [clampAlg, clampKopisAlg]; simp only [hadm j, ↓reduceIte]
+  have hfind (ctX : T.Ct) (L : List (T.Msg × T.PkHash × T.FoRand)) :
+      findRecordedFo? clampAlg pubKeys pubPkh ctX L =
+        findRecordedFo? alg pubKeys pubPkh ctX L := by
+    induction L with
+    | nil => rfl
+    | cons e rest ih =>
+      obtain ⟨m, pkh, r⟩ := e
+      dsimp only [findRecordedFo?]
+      have hpred : (fun j : Fin M => decide (pubPkh j = pkh ∧ clampAlg.pkeEncrypt r (pubKeys j).2 m = ctX)) =
+          (fun j : Fin M => decide (pubPkh j = pkh ∧ alg.pkeEncrypt r (pubKeys j).2 m = ctX)) :=
+        funext fun j => by simp only [henc j r m]
+      rw [hpred, ih]
+  have hhas (ctX : T.Ct) (m : T.Msg) (d : T.Div) (L : List (T.Msg × T.PkHash × T.FoRand)) :
+      hasRecordedMatch clampAlg pubKeys pubPkh ctX m d L =
+        hasRecordedMatch alg pubKeys pubPkh ctX m d L := by
+    induction L with
+    | nil => rfl
+    | cons e rest ih =>
+      obtain ⟨m', pkh', r'⟩ := e
+      dsimp only [hasRecordedMatch]
+      cases findPublishedDiv? pubKeys d (List.finRange M) with
+      | none => rfl
+      | some j => simp only [henc j.1 r' m, ih]
+  have hsim (L : List (T.Msg × T.PkHash × T.FoRand)) (dq : DecapQuery T) :
+      simDecapU12Comp clampAlg pubKeys pubPkh ivkC L dq =
+        simDecapU12Comp alg pubKeys pubPkh ivkC L dq := by
+    dsimp only [simDecapU12Comp]
+    rw [hfind dq.ctX L]
+    cases findRecordedFo? alg pubKeys pubPkh dq.ctX L with
+    | none => rfl
+    | some p =>
+      dsimp only [clampAlg, clampKopisAlg]
+      congr 1; funext cth; congr 1; funext ssX; congr 1; funext kEnc
+      cases alg.aeadDecrypt kEnc dq.aeadCt with
+      | none => rfl
+      | some pt =>
+        dsimp only
+        change (if hasRecordedMatch clampAlg pubKeys pubPkh dq.ctX p.2 (alg.extractDiv pt) L = true
+            then match alg.checkNote ivkC dq.epk pt with
+              | none => MultiOracleComp.pure (U12Outcome.botStage2)
+              | some n => MultiOracleComp.pure (U12Outcome.note n)
+            else MultiOracleComp.pure (U12Outcome.botStage1)) = _
+        rw [hhas dq.ctX p.2 (alg.extractDiv pt) L]; rfl
+  induction A generalizing advFoLog with
+  | pure a => rfl
+  | roQuery i t k ih =>
+    cases i with
+    | H_FO =>
+      obtain ⟨m, pkh⟩ := t
+      dsimp only [compileCcaGame2]; congr 1; funext r; exact ih r _
+    | H_div | H_ct | H_ss | H_fb | H_pk | H_KDF =>
+      dsimp only [compileCcaGame2]; congr 1; funext r; exact ih r _
+  | decQuery dq k ih =>
+    dsimp only [compileCcaGame2]
+    split_ifs
+    · exact ih .botStage1 advFoLog
+    · rw [hsim advFoLog dq]; congr 1; funext out; exact ih out advFoLog
+
+/-- General `GoodDivLog` single-query step for any Boolean post-processing `f : α → Bool`. -/
+private theorem pmfDist_query_goodDiv_step_map {T : XiphosTypes} {α : Type}
+    (P : XiphosParams) (τ : ℝ≥0∞) (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
+    (f : α → Bool)
+    (i : XiphosOracleId) (t : (xiphosOracleSpec T).domain i)
+    (k₁ k₂ : (xiphosOracleSpec T).range i → MultiOracleComp (xiphosOracleSpec T) α)
+    (log : (xiphosOracleSpec T).Log) (hlog : GoodDivLog P τ genMat log)
+    (hk : ∀ r log', GoodDivLog P τ genMat log' →
+      pmfDist (((k₁ r).runRandom log').map (f ∘ Prod.fst))
+        (((k₂ r).runRandom log').map (f ∘ Prod.fst)) ≤
+      ((k₁ r).runRandom log').toOuterMeasure {y | ¬ GoodDivLog P τ genMat y.2}) :
+    pmfDist (((MultiOracleComp.query i t k₁).runRandom log).map (f ∘ Prod.fst))
+      (((MultiOracleComp.query i t k₂).runRandom log).map (f ∘ Prod.fst)) ≤
+    ((MultiOracleComp.query i t k₁).runRandom log).toOuterMeasure
+      {y | ¬ GoodDivLog P τ genMat y.2} := by
+  simp only [MultiOracleComp.runRandom]
+  cases hlook : log.dlookup ⟨i, t⟩ with
+  | some r => exact hk r log hlog
+  | none =>
+    simp only [PMF.map_bind, PMF.toOuterMeasure_bind_apply]
+    refine pmfDist_bind_le' (uniform ((xiphosOracleSpec T).range i)) _ _ _ fun r _ => ?_
+    by_cases hgood : GoodDivLog P τ genMat (⟨⟨i, t⟩, r⟩ :: log)
+    · exact hk r _ hgood
+    · rw [runRandom_not_goodDivLog_eq_one P τ genMat (k₁ r) hgood]
+      exact pmfDist_le_one _ _
+
+/-- `compileCcaGame1SkipChalFo` coupling between any two `XiphosAlg`s sharing all fields except
+`pkeEncrypt`, which agrees on all matrices satisfying `admissibleKopisMat P τ`, for any Boolean
+post-processing `f : α → Bool`. -/
+private theorem compileCcaGame1SkipChalFo_agree_coupling_le {T : XiphosTypes} {M : ℕ} {α : Type}
+    (P : XiphosParams) (τ : ℝ≥0∞)
+    (alg alg₂ : XiphosAlg T)
+    (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
+    (hdec_eq : alg₂.aeadDecrypt = alg.aeadDecrypt)
+    (hpd_eq : alg₂.pkeDecrypt = alg.pkeDecrypt)
+    (hka_eq : alg₂.kaAgree = alg.kaAgree)
+    (hex_eq : alg₂.extractDiv = alg.extractDiv)
+    (hdp_eq : alg₂.derivePk = alg.derivePk)
+    (hcn_eq : alg₂.checkNote = alg.checkNote)
+    (henc_eq : ∀ r pk m, admissibleKopisMat P τ (genMat (alg.pkSeed pk)) →
+      alg₂.pkeEncrypt r pk m = alg.pkeEncrypt r pk m)
+    (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
+    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (challengeIdx : Fin M) (mStar : T.Msg)
+    (f : α → Bool)
+    (hadmPub : ∀ j : Fin M, admissibleKopisMat P τ (genMat (alg.pkSeed (pubKeys j).2)))
+    (A : CcaAdversary T α) (log : (xiphosOracleSpec T).Log)
+    (hlog : GoodDivLog P τ genMat log) :
+    pmfDist
+      (((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar A).runRandom log).map
+        (f ∘ Prod.fst))
+      (((compileCcaGame1SkipChalFo alg₂ s pubKeys unpubSeed ivkC challenge challengeIdx mStar A).runRandom log).map
+        (f ∘ Prod.fst)) ≤
+    ((compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar A).runRandom log).toOuterMeasure
+      {y | ¬ GoodDivLog P τ genMat y.2} := by
+  have hdec : ∀ (dq : DecapQuery T)
+      (k₁ k₂ : U12Outcome T.Note → MultiOracleComp (xiphosOracleSpec T) α)
+      (l : (xiphosOracleSpec T).Log), GoodDivLog P τ genMat l →
+      (∀ out l', GoodDivLog P τ genMat l' →
+        pmfDist (((k₁ out).runRandom l').map (f ∘ Prod.fst))
+          (((k₂ out).runRandom l').map (f ∘ Prod.fst)) ≤
+        ((k₁ out).runRandom l').toOuterMeasure {y | ¬ GoodDivLog P τ genMat y.2}) →
+      pmfDist
+        (((decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq >>= k₁).runRandom l).map
+          (f ∘ Prod.fst))
+        (((decapU12Game1CompSkipChalFo alg₂ s pubKeys unpubSeed ivkC challengeIdx mStar dq >>= k₂).runRandom l).map
+          (f ∘ Prod.fst)) ≤
+      ((decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq >>= k₁).runRandom l).toOuterMeasure
+        {y | ¬ GoodDivLog P τ genMat y.2} := by
+    intro dq k₁ k₂ l hl hk
+    dsimp only [decapU12Game1CompSkipChalFo]
+    rw [hdec_eq, hpd_eq, hka_eq]
+    refine pmfDist_query_goodDiv_step_map P τ genMat f .H_ct _ _ _ l hl fun cth l1 hl1 => ?_
+    refine pmfDist_query_goodDiv_step_map P τ genMat f .H_ss _ _ _ l1 hl1 fun ssX l2 hl2 => ?_
+    refine pmfDist_query_goodDiv_step_map P τ genMat f .H_KDF _ _ _ l2 hl2 fun kEnc l3 hl3 => ?_
+    cases hdecA : alg.aeadDecrypt kEnc dq.aeadCt with
+    | none =>
+      dsimp only
+      rw [hdecA]
+      exact hk .botStage1 l3 hl3
+    | some pt =>
+      dsimp only
+      rw [hdecA]
+      dsimp only [decapU12Game1SuffixSkipChalFo]
+      rw [hex_eq, hdp_eq, hcn_eq]
+      cases hfp : findPublishedDiv? pubKeys (alg.extractDiv pt) (List.finRange M) with
+      | some j =>
+        refine pmfDist_query_goodDiv_step_map P τ genMat f .H_pk (pubKeys j.1).2 _ _ l3 hl3
+          fun pkhJ l4 hl4 => ?_
+        by_cases hskip : alg.pkeDecrypt s dq.ctX = mStar ∧ j.1 = challengeIdx
+        · simp only [hskip]
+          exact hk .botStage1 l4 hl4
+        · simp only [hskip]
+          refine pmfDist_query_goodDiv_step_map P τ genMat f .H_FO (alg.pkeDecrypt s dq.ctX, pkhJ) _ _ l4 hl4
+            fun rPrime l5 hl5 => ?_
+          dsimp only
+          rw [henc_eq rPrime (pubKeys j.1).2 (alg.pkeDecrypt s dq.ctX) (hadmPub j.1)]
+          split_ifs
+          · cases alg.checkNote ivkC dq.epk pt <;> exact hk _ l5 hl5
+          · exact hk .botStage1 l5 hl5
+      | none =>
+        let t := (unpubSeed, alg.extractDiv pt)
+        have hdiv : ∀ (g₁ g₂ : T.Seed → MultiOracleComp (xiphosOracleSpec T) α),
+            (∀ rhoD l4, admissibleKopisMat P τ (genMat rhoD) → GoodDivLog P τ genMat l4 →
+              pmfDist (((g₁ rhoD).runRandom l4).map (f ∘ Prod.fst))
+                (((g₂ rhoD).runRandom l4).map (f ∘ Prod.fst)) ≤
+              ((g₁ rhoD).runRandom l4).toOuterMeasure {y | ¬ GoodDivLog P τ genMat y.2}) →
+            pmfDist (((MultiOracleComp.query .H_div t g₁).runRandom l3).map (f ∘ Prod.fst))
+              (((MultiOracleComp.query .H_div t g₂).runRandom l3).map (f ∘ Prod.fst)) ≤
+            ((MultiOracleComp.query .H_div t g₁).runRandom l3).toOuterMeasure
+              {y | ¬ GoodDivLog P τ genMat y.2} := fun g₁ g₂ hg => by
+          simp only [MultiOracleComp.runRandom]
+          cases hlook : l3.dlookup ⟨.H_div, t⟩ with
+          | some rhoD => exact hg rhoD l3 (hl3 t rhoD (List.of_mem_dlookup hlook)) hl3
+          | none =>
+            simp only [PMF.map_bind, PMF.toOuterMeasure_bind_apply]
+            refine pmfDist_bind_le' (uniform T.Seed) _ _ _ fun rhoD _ => ?_
+            by_cases hadm : admissibleKopisMat P τ (genMat rhoD)
+            · exact hg rhoD _ hadm fun t' r' hm => by
+                rcases List.mem_cons.mp hm with h | h
+                · cases h; exact hadm
+                · exact hl3 t' r' h
+            · have hbad : ¬ GoodDivLog P τ genMat (⟨⟨.H_div, t⟩, rhoD⟩ :: l3) := fun h =>
+                hadm (h t rhoD List.mem_cons_self)
+              rw [runRandom_not_goodDivLog_eq_one P τ genMat _ hbad]
+              exact pmfDist_le_one _ _
+        refine hdiv _ _ fun rhoD l4 hadmD hl4 => ?_
+        refine pmfDist_query_goodDiv_step_map P τ genMat f .H_pk (alg.derivePk s rhoD) _ _ l4 hl4
+          fun pkhD l5 hl5 => ?_
+        refine pmfDist_query_goodDiv_step_map P τ genMat f .H_FO (alg.pkeDecrypt s dq.ctX, pkhD) _ _ l5 hl5
+          fun rPrime l6 hl6 => ?_
+        dsimp only
+        rw [henc_eq rPrime (alg.derivePk s rhoD) (alg.pkeDecrypt s dq.ctX)
+          (by rwa [alg.pkSeed_derivePk])]
+        split_ifs
+        · cases alg.checkNote ivkC dq.epk pt <;> exact hk _ l6 hl6
+        · exact hk .botStage1 l6 hl6
+  induction A generalizing log with
+  | pure a => simp [compileCcaGame1SkipChalFo, pmfDist_self]
+  | roQuery i t k ih =>
+    exact pmfDist_query_goodDiv_step_map P τ genMat f i t _ _ log hlog fun r log' hlog' =>
+      ih r log' hlog'
+  | decQuery dq k ih =>
+    dsimp only [compileCcaGame1SkipChalFo]
+    split_ifs
+    · exact ih .botStage1 log hlog
+    · exact hdec dq _ _ log hlog fun out log' hlog' => ih out log' hlog'
+
+/-- `compileCcaGame1SkipChalFo` satisfies `QueryBound (fun j => qRO j + qD)`. -/
+private theorem compileCcaGame1SkipChalFo_queryBound_add {T : XiphosTypes} {M : ℕ} {α : Type}
+    (alg : XiphosAlg T) (s : T.SecretVec) (pubKeys : Fin M → T.Div × T.Pk) (unpubSeed : T.Seed)
+    (ivkC : T.ClassicalIvk) (challenge : DecapQuery T) (challengeIdx : Fin M) (mStar : T.Msg)
+    {A : CcaAdversary T α} {qRO : XiphosOracleId → ℕ} {qD : ℕ}
+    (hq : CcaQueryBound A qRO qD) :
+    (compileCcaGame1SkipChalFo alg s pubKeys unpubSeed ivkC challenge challengeIdx mStar A).QueryBound
+      (fun j => qRO j + qD) := by
+  induction hq with
+  | pure a qRO qD => exact (MultiOracleComp.QueryBound.pure a _).mono fun _ => Nat.zero_le _
+  | @roQuery i t k qRO qD _ ih =>
+    exact qb_query_le ih (by simp [Function.update]) fun j hj => by simp [Function.update, hj]
+  | @decQuery dq k qRO qD _ ih =>
+    dsimp only [compileCcaGame1SkipChalFo]
+    split_ifs
+    · exact (ih .botStage1).mono fun j => by omega
+    · have hd : (decapU12Game1CompSkipChalFo alg s pubKeys unpubSeed ivkC challengeIdx mStar dq).QueryBound
+          (fun _ => 1) := by
+        unfold decapU12Game1CompSkipChalFo
+        refine qb_query_le (q := fun i => match i with | .H_ss | .H_KDF | .H_div | .H_pk | .H_FO => 1 | _ => 0)
+          (fun _ => qb_query_le (q := fun i => match i with | .H_KDF | .H_div | .H_pk | .H_FO => 1 | _ => 0)
+            (fun _ => qb_query_le (q := fun i => match i with | .H_div | .H_pk | .H_FO => 1 | _ => 0)
+              (fun _ => ?_) (by decide) (fun j _ => by cases j <;> decide))
+            (by decide) (fun j _ => by cases j <;> decide))
+          (by decide) (fun j _ => by cases j <;> decide)
+        cases hdecA : alg.aeadDecrypt _ _ with
+        | none =>
+          exact (MultiOracleComp.QueryBound.pure _ (fun _ => 0)).mono fun j => by cases j <;> decide
+        | some pt =>
+          exact decapU12Game1SuffixSkipChalFo_queryBound alg s pubKeys unpubSeed ivkC
+            challengeIdx mStar dq _ pt
+      exact (hd.bind fun out => ih out).mono fun j => by omega
+
+/-- Union bound: under `uniform (Fin M → Seed)`, some coordinate expands to a bad matrix with
+probability at most `M * εBadSingle`. -/
+private theorem uniform_vec_badMat_le {Seed : Type*} [Fintype Seed] [Nonempty Seed]
+    (P : XiphosParams) (M : ℕ) (τ : ℝ≥0∞)
+    (genMat : Seed → MatR (ZMod P.q) P.n P.ℓ) {εBadSingle : ℝ≥0∞}
+    (hbad1 : (uniform Seed).toOuterMeasure {rho | ¬ admissibleKopisMat P τ (genMat rho)} ≤
+      εBadSingle) :
+    (uniform (Fin M → Seed)).toOuterMeasure
+      {rho | ∃ j : Fin M, ¬ admissibleKopisMat P τ (genMat (rho j))} ≤
+      (M : ℝ≥0∞) * εBadSingle := by
+  calc (uniform (Fin M → Seed)).toOuterMeasure
+        {rho | ∃ j : Fin M, ¬ admissibleKopisMat P τ (genMat (rho j))}
+      = (uniform (Fin M → Seed)).toOuterMeasure
+          (⋃ j : Fin M, {rho | ¬ admissibleKopisMat P τ (genMat (rho j))}) := by
+          congr 1; ext rho; simp
+    _ ≤ ∑ j : Fin M, (uniform (Fin M → Seed)).toOuterMeasure
+          {rho | ¬ admissibleKopisMat P τ (genMat (rho j))} := by
+          classical
+          simpa using MeasureTheory.measure_iUnion_fintype_le
+            (uniform (Fin M → Seed)).toOuterMeasure
+            (fun j : Fin M => {rho : Fin M → Seed | ¬ admissibleKopisMat P τ (genMat (rho j))})
+    _ ≤ ∑ _j : Fin M, εBadSingle := Finset.sum_le_sum fun j _ => by
+          have hmarg : (uniform (Fin M → Seed)).map (fun rho => rho j) = uniform Seed := by
+            have hinj : Function.Injective (fun (_ : Fin 1) => j) := fun a b _ => Subsingleton.elim a b
+            have h1 := uniform_comp_injective_map_eq (α := Seed) (fun (_ : Fin 1) => j) hinj
+            rw [← uniform_fin1_eval0 (α := Seed), ← h1, PMF.map_comp]; rfl
+          calc (uniform (Fin M → Seed)).toOuterMeasure
+                  {rho | ¬ admissibleKopisMat P τ (genMat (rho j))}
+              = ((uniform (Fin M → Seed)).map fun rho => rho j).toOuterMeasure
+                  {rho | ¬ admissibleKopisMat P τ (genMat rho)} := by
+                rw [PMF.toOuterMeasure_map_apply]; rfl
+            _ = (uniform Seed).toOuterMeasure
+                  {rho | ¬ admissibleKopisMat P τ (genMat rho)} := by rw [hmarg]
+            _ ≤ εBadSingle := hbad1
+    _ = (M : ℝ≥0∞) * εBadSingle := by
+          rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+
+/-- Union bound over `bg ← uniform (Fin M → Seed)` with one coordinate replaced by `rho0`. -/
+private theorem uniform_update_badMat_le {Seed : Type*} [Fintype Seed] [Nonempty Seed]
+    (P : XiphosParams) {M : ℕ} (τ : ℝ≥0∞)
+    (genMat : Seed → MatR (ZMod P.q) P.n P.ℓ) (jStar : Fin M) {εBadSingle : ℝ≥0∞}
+    (hbad1 : (uniform Seed).toOuterMeasure {rho | ¬ admissibleKopisMat P τ (genMat rho)} ≤
+      εBadSingle) :
+    ((uniform Seed).bind fun rho0 =>
+      (uniform (Fin M → Seed)).map fun bg =>
+        Function.update bg jStar rho0).toOuterMeasure
+      {rho | ∃ j : Fin M, ¬ admissibleKopisMat P τ (genMat (rho j))} ≤
+      (M : ℝ≥0∞) * εBadSingle := by
+  classical
+  have heq : ((uniform Seed).bind fun rho0 =>
+      (uniform (Fin M → Seed)).map fun bg => Function.update bg jStar rho0) =
+      uniform (Fin M → Seed) := by
+    ext rho
+    rw [PMF.bind_apply, tsum_fintype]
+    simp_rw [PMF.map_apply, tsum_fintype]
+    have hcard_pos : 0 < Fintype.card Seed := Fintype.card_pos
+    have hcard_fun : Fintype.card (Fin M → Seed) = Fintype.card Seed ^ M := by
+      rw [Fintype.card_fun, Fintype.card_fin]
+    have hinner : ∀ rho0 : Seed,
+        ∑ bg : Fin M → Seed,
+          @ite ℝ≥0∞ (rho = Function.update bg jStar rho0) (Classical.propDecidable _)
+            (uniform (Fin M → Seed) bg) 0 =
+        if rho0 = rho jStar then (Fintype.card Seed : ℝ≥0∞) * (Fintype.card (Fin M → Seed) : ℝ≥0∞)⁻¹
+        else 0 := by
+      intro rho0
+      by_cases hr : rho0 = rho jStar
+      · subst hr
+        rw [ite_eq_left rfl]
+        have hfilt : (Finset.univ.filter fun bg : Fin M → Seed =>
+            rho = Function.update bg jStar (rho jStar)).card = Fintype.card Seed := by
+          refine Finset.card_bij (fun bg _ => bg jStar) ?_ ?_ ?_
+          · intro _ _; exact Finset.mem_univ _
+          · intro bg₁ h₁ bg₂ h₂ hj
+            have e1 := (Finset.mem_filter.mp h₁).2
+            have e2 := (Finset.mem_filter.mp h₂).2
+            funext j
+            by_cases hjj : j = jStar
+            · subst hjj; exact hj
+            · have c1 := congrFun e1 j; have c2 := congrFun e2 j
+              simp only [Function.update_of_ne hjj] at c1 c2
+              exact c1.symm.trans c2
+          · intro a _
+            refine ⟨Function.update rho jStar a, Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩,
+              Function.update_self jStar a rho⟩
+            funext j
+            by_cases hjj : j = jStar
+            · subst hjj; simp
+            · simp [hjj]
+        calc ∑ bg : Fin M → Seed,
+              @ite ℝ≥0∞ (rho = Function.update bg jStar (rho jStar)) (Classical.propDecidable _)
+                (uniform (Fin M → Seed) bg) 0
+            = ∑ _bg ∈ Finset.univ.filter (fun bg : Fin M → Seed =>
+                rho = Function.update bg jStar (rho jStar)),
+                (Fintype.card (Fin M → Seed) : ℝ≥0∞)⁻¹ := by
+              rw [Finset.sum_filter]
+              exact Finset.sum_congr rfl fun bg _ => by
+                by_cases h : rho = Function.update bg jStar (rho jStar)
+                · rw [ite_eq_left h, ite_eq_left h, uniform_apply]
+                · rw [ite_eq_right h, ite_eq_right h]
+          _ = (Fintype.card Seed : ℝ≥0∞) * (Fintype.card (Fin M → Seed) : ℝ≥0∞)⁻¹ := by
+              rw [Finset.sum_const, nsmul_eq_mul, hfilt]
+      · rw [ite_eq_right hr]
+        refine Finset.sum_eq_zero fun bg _ => ite_eq_right fun heq' => hr ?_
+        have := congrFun heq' jStar; simp only [Function.update_self] at this; exact this.symm
+    simp_rw [hinner]
+    rw [Finset.sum_eq_single (rho jStar)]
+    · rw [ite_eq_left rfl, uniform_apply, ← mul_assoc,
+        ENNReal.inv_mul_cancel (by exact_mod_cast hcard_pos.ne') (ENNReal.natCast_ne_top _),
+        one_mul, uniform_apply]
+    · intro rho0 _ hne; rw [ite_eq_right hne, mul_zero]
+    · intro h; exact absurd (Finset.mem_univ _) h
+  rw [heq]
+  exact uniform_vec_badMat_le P M τ genMat hbad1
+
+/-- Helper: `mlwrRealDist` and `mlwrUniformDist` bad-matrix measure bounds (`≤ M * εBadSingle`). -/
+private theorem mlwr_badInst_le {T : XiphosTypes} {M : ℕ}
+    (P : XiphosParams) (τ : ℝ≥0∞)
+    (keyCfg : MLWRConfig T.SecretVec T.Seed (VecR (ZMod P.p) P.n P.ℓ))
+    (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ) {εBadSingle : ℝ≥0∞}
+    (hbad1 : (uniform T.Seed).toOuterMeasure {rho | ¬ admissibleKopisMat P τ (genMat rho)} ≤
+      εBadSingle) :
+    let Sbad : Set (Fin M → T.Seed) :=
+      {rho | ∃ j : Fin M, ¬ admissibleKopisMat P τ (genMat (rho j))}
+    let Sinst : Set (MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) M) := {inst | inst.1 ∈ Sbad}
+    (mlwrRealDist keyCfg M).toOuterMeasure Sinst ≤ (M : ℝ≥0∞) * εBadSingle ∧
+    (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).toOuterMeasure Sinst ≤
+      (M : ℝ≥0∞) * εBadSingle := by
+  intro Sbad Sinst
+  have hSbad : (uniform (Fin M → T.Seed)).toOuterMeasure Sbad ≤ (M : ℝ≥0∞) * εBadSingle :=
+    uniform_vec_badMat_le P M τ genMat hbad1
+  constructor
+  · rw [mlwrRealDist, PMF.toOuterMeasure_bind_apply]
+    calc ∑' s, keyCfg.secretDist s *
+            ((uniform (Fin M → T.Seed)).map fun rho =>
+              (rho, fun j => keyCfg.roundProd (rho j) s)).toOuterMeasure Sinst
+        = ∑' s, keyCfg.secretDist s * (uniform (Fin M → T.Seed)).toOuterMeasure Sbad :=
+          tsum_congr fun s => by rw [PMF.toOuterMeasure_map_apply]; rfl
+      _ = (uniform (Fin M → T.Seed)).toOuterMeasure Sbad := by
+          rw [ENNReal.tsum_mul_right, keyCfg.secretDist.tsum_coe, one_mul]
+      _ ≤ (M : ℝ≥0∞) * εBadSingle := hSbad
+  · rw [mlwrUniformDist, PMF.toOuterMeasure_bind_apply]
+    calc ∑' rho, (uniform (Fin M → T.Seed)) rho *
+            ((uniform (Fin M → VecR (ZMod P.p) P.n P.ℓ)).map fun u => (rho, u)).toOuterMeasure Sinst
+        = ∑' rho, (uniform (Fin M → T.Seed)) rho *
+            Set.indicator Sbad (fun _ => (1 : ℝ≥0∞)) rho :=
+          tsum_congr fun rho => by
+            rw [PMF.toOuterMeasure_map_apply]
+            by_cases hr : rho ∈ Sbad
+            · rw [Set.indicator_of_mem hr, show (fun u => (rho, u)) ⁻¹' Sinst = Set.univ by
+                ext u; exact iff_of_true hr trivial,
+                show (uniform (Fin M → VecR (ZMod P.p) P.n P.ℓ)).toOuterMeasure Set.univ = 1 by
+                  rw [PMF.toOuterMeasure_apply]; simpa only [Set.indicator_univ] using
+                    (uniform _).tsum_coe]
+            · rw [Set.indicator_of_notMem hr, show (fun u => (rho, u)) ⁻¹' Sinst = ∅ by
+                ext u; exact iff_of_false hr id, MeasureTheory.measure_empty]
+      _ = (uniform (Fin M → T.Seed)).toOuterMeasure Sbad := by
+          rw [PMF.toOuterMeasure_apply]
+          exact tsum_congr fun rho => by by_cases hr : rho ∈ Sbad <;> simp [hr]
+      _ ≤ (M : ℝ≥0∞) * εBadSingle := hSbad
+
+/-- Helper: 1-block `encMlwrConfig` MLWR coupling between two PKEs agreeing on admissible seeds. -/
+private theorem encMlwr_clamp_term_le {T : XiphosTypes} {M : ℕ}
+    (P : XiphosParams) (τ : ℝ≥0∞)
+    (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
+    (challengeIdx : Fin M)
+    (pke₁ pke₂ : MKeyPkeScheme T.SecretVec (VecR (ZMod P.q) P.n P.ℓ)
+      T.Seed (VecR (ZMod P.p) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ) (PolyT P) (PolyT P) T.Msg)
+    (hEncDistEq : pke₁.encSecretDist = pke₂.encSecretDist)
+    (hEncMaskEq : pke₁.encMask = pke₂.encMask)
+    (hMaskMsgEq : pke₁.maskMsg = pke₂.maskMsg)
+    (hencU_good : ∀ rho s', admissibleKopisMat P τ (genMat rho) → pke₁.encU rho s' = pke₂.encU rho s')
+    (body₁ body₂ : MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) M →
+      (VecR (ZMod P.p) P.n P.ℓ × PolyT P) → T.Msg → PMF Bool)
+    (hbody : ∀ inst ctRaw m,
+      (∀ j : Fin M, admissibleKopisMat P τ (genMat (inst.1 j))) →
+      body₁ inst ctRaw m = body₂ inst ctRaw m)
+    {εBadSingle : ℝ≥0∞}
+    (hbad1 : (uniform T.Seed).toOuterMeasure {rho | ¬ admissibleKopisMat P τ (genMat rho)} ≤
+      εBadSingle) :
+    let mkD (pke : MKeyPkeScheme T.SecretVec (VecR (ZMod P.q) P.n P.ℓ)
+        T.Seed (VecR (ZMod P.p) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ) (PolyT P) (PolyT P) T.Msg)
+        (bd : MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) M →
+          (VecR (ZMod P.p) P.n P.ℓ × PolyT P) → T.Msg → PMF Bool) :
+        MLWRDistinguisher (T.Seed × VecR (ZMod P.p) P.n P.ℓ)
+          (VecR (ZMod P.p) P.n P.ℓ × PolyT P) 1 :=
+      ⟨fun ctInst =>
+        (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).bind fun bg =>
+          (uniform T.Msg).bind fun m =>
+            bd (Function.update bg.1 challengeIdx (ctInst.1 0).1,
+                Function.update bg.2 challengeIdx (ctInst.1 0).2)
+              ((ctInst.2 0).1, pke.maskMsg (ctInst.2 0).2 m) m⟩
+    mlwrAdvantage pke₁.encMlwrConfig 1 (mkD pke₁ body₁) ≤
+      mlwrAdvantage pke₂.encMlwrConfig 1 (mkD pke₂ body₂) + 2 * ((M : ℝ≥0∞) * εBadSingle) := by
+  intro mkD
+  let Sbad : Set (Fin M → T.Seed) := {rho | ∃ j : Fin M, ¬ admissibleKopisMat P τ (genMat (rho j))}
+  have hupd_bad : ((uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)).bind fun ab =>
+      (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).map fun bg =>
+        Function.update bg.1 challengeIdx (ab 0).1).toOuterMeasure Sbad ≤
+      (M : ℝ≥0∞) * εBadSingle := by
+    have hfst : ((uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)).map fun ab => (ab 0).1) =
+        uniform T.Seed := by
+      calc ((uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)).map fun ab => (ab 0).1)
+          = ((uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)).map fun ab => ab 0).map
+              Prod.fst := by rw [PMF.map_comp]; rfl
+        _ = (uniform (T.Seed × VecR (ZMod P.p) P.n P.ℓ)).map Prod.fst := by
+              rw [uniform_fin1_eval0]
+        _ = uniform T.Seed := by
+              rw [← uniform_prod_eq, PMF.map_bind]
+              have hc (a : T.Seed) :
+                  ((uniform (VecR (ZMod P.p) P.n P.ℓ)).map fun b => (a, b)).map Prod.fst =
+                    PMF.pure a := by
+                rw [PMF.map_comp]; exact PMF.map_const _ a
+              simp_rw [PMF.map_comp, Function.comp_def] at hc
+              simp_rw [PMF.map_comp, Function.comp_def, hc]
+              exact PMF.bind_pure _
+    have hbg : ((mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).map Prod.fst) =
+        uniform (Fin M → T.Seed) := by
+      rw [mlwrUniformDist, PMF.map_bind]
+      have hc (rho : Fin M → T.Seed) :
+          ((uniform (Fin M → VecR (ZMod P.p) P.n P.ℓ)).map fun u => (rho, u)).map Prod.fst =
+            PMF.pure rho := by
+        rw [PMF.map_comp]; exact PMF.map_const _ rho
+      simp_rw [PMF.map_comp, Function.comp_def] at hc
+      simp_rw [PMF.map_comp, Function.comp_def, hc]
+      exact PMF.bind_pure _
+    calc _ = (((uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)).map fun ab => (ab 0).1).bind
+              fun rho0 => ((mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).map Prod.fst).map
+                fun bg1 => Function.update bg1 challengeIdx rho0).toOuterMeasure Sbad := by
+            congr 1; simp [PMF.bind_map, PMF.map_comp, Function.comp_def]
+      _ ≤ (M : ℝ≥0∞) * εBadSingle := by
+            rw [hfst, hbg]; exact uniform_update_badMat_le P τ genMat _ hbad1
+  have hreal_diff :
+      pmfDist ((mlwrRealDist pke₁.encMlwrConfig 1).bind (mkD pke₁ body₁).run)
+        ((mlwrRealDist pke₂.encMlwrConfig 1).bind (mkD pke₂ body₂).run) ≤
+      (M : ℝ≥0∞) * εBadSingle := by
+    simp only [mlwrRealDist, MKeyPkeScheme.encMlwrConfig, PMF.bind_map, PMF.bind_bind,
+      Function.comp_def]
+    rw [hEncDistEq]
+    refine (pmfDist_bind_le' pke₂.encSecretDist _ _
+      (fun _ => (M : ℝ≥0∞) * εBadSingle) fun s' _ => ?_).trans_eq
+      (by rw [ENNReal.tsum_mul_right, pke₂.encSecretDist.tsum_coe, one_mul])
+    refine (pmfDist_bind_le' (uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)) _ _
+      (fun ab => (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).toOuterMeasure
+        {bg | Function.update bg.1 challengeIdx (ab 0).1 ∈ Sbad}) fun ab _ => ?_).trans ?_
+    · refine pmfDist_bind_agree_off_bad _ _ _ _ fun bg hgood => ?_
+      have hall : ∀ j : Fin M,
+          admissibleKopisMat P τ (genMat (Function.update bg.1 challengeIdx (ab 0).1 j)) := by
+        intro j; by_contra hb; exact hgood ⟨j, hb⟩
+      have hadm0 : admissibleKopisMat P τ (genMat (ab 0).1) := by
+        simpa [Function.update_self] using hall challengeIdx
+      congr 1; funext m; dsimp only
+      rw [hencU_good (ab 0).1 s' hadm0, hEncMaskEq, hMaskMsgEq]
+      exact hbody _ _ m hall
+    · rw [show (∑' ab, uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ) ab *
+          (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).toOuterMeasure
+            {bg | Function.update bg.1 challengeIdx (ab 0).1 ∈ Sbad}) =
+          ((uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)).bind fun ab =>
+            (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).map fun bg =>
+              Function.update bg.1 challengeIdx (ab 0).1).toOuterMeasure Sbad by
+        rw [PMF.toOuterMeasure_bind_apply]
+        exact tsum_congr fun ab => by rw [PMF.toOuterMeasure_map_apply]; rfl]
+      exact hupd_bad
+  have hunif_diff :
+      pmfDist ((mlwrUniformDist (T.Seed × VecR (ZMod P.p) P.n P.ℓ)
+          (VecR (ZMod P.p) P.n P.ℓ × PolyT P) 1).bind (mkD pke₁ body₁).run)
+        ((mlwrUniformDist (T.Seed × VecR (ZMod P.p) P.n P.ℓ)
+          (VecR (ZMod P.p) P.n P.ℓ × PolyT P) 1).bind (mkD pke₂ body₂).run) ≤
+      (M : ℝ≥0∞) * εBadSingle := by
+    simp only [mlwrUniformDist, PMF.bind_map, PMF.bind_bind, Function.comp_def]
+    refine (pmfDist_bind_le' (uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)) _ _
+      (fun ab => (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).toOuterMeasure
+        {bg | Function.update bg.1 challengeIdx (ab 0).1 ∈ Sbad}) fun ab _ => ?_).trans ?_
+    · refine (pmfDist_bind_le' (uniform (Fin 1 → VecR (ZMod P.p) P.n P.ℓ × PolyT P)) _ _
+        (fun _ => (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).toOuterMeasure
+          {bg | Function.update bg.1 challengeIdx (ab 0).1 ∈ Sbad}) fun uv _ => ?_).trans_eq
+        (by rw [ENNReal.tsum_mul_right, (uniform _).tsum_coe, one_mul])
+      refine pmfDist_bind_agree_off_bad _ _ _ _ fun bg hgood => ?_
+      have hall : ∀ j : Fin M,
+          admissibleKopisMat P τ (genMat (Function.update bg.1 challengeIdx (ab 0).1 j)) := by
+        intro j; by_contra hb; exact hgood ⟨j, hb⟩
+      congr 1; funext m; dsimp only; rw [hMaskMsgEq]; exact hbody _ _ m hall
+    · rw [show (∑' ab, uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ) ab *
+          (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).toOuterMeasure
+            {bg | Function.update bg.1 challengeIdx (ab 0).1 ∈ Sbad}) =
+          ((uniform (Fin 1 → T.Seed × VecR (ZMod P.p) P.n P.ℓ)).bind fun ab =>
+            (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).map fun bg =>
+              Function.update bg.1 challengeIdx (ab 0).1).toOuterMeasure Sbad by
+        rw [PMF.toOuterMeasure_bind_apply]
+        exact tsum_congr fun ab => by rw [PMF.toOuterMeasure_map_apply]; rfl]
+      exact hupd_bad
+  unfold mlwrAdvantage
+  exact (pmfDist_le_add_endpoints _ _ _ _).trans
+    ((add_le_add (add_le_add le_rfl hreal_diff) hunif_diff).trans_eq (by ring))
+
+/-- Helper: `aeadIntCtxtAdvantage` coupling between `ucfg` and any matching `clampUcfg`. -/
+private theorem aeadIntCtxt_clamp_term_le {T : XiphosTypes} {M qH qD : ℕ}
+    (P : XiphosParams) (τ : ℝ≥0∞)
+    (ucfg clampUcfg : UnifiedConfig T
+      (VecR (ZMod P.q) P.n P.ℓ) (MatR (ZMod P.q) P.n P.ℓ)
+      (VecR (ZMod P.p) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ)
+      (PolyT P) (PolyT P) M)
+    (hdiv : clampUcfg.cfg.diversifiers = ucfg.cfg.diversifiers)
+    (hchal : clampUcfg.cfg.challengeIdx = ucfg.cfg.challengeIdx)
+    (hivk : clampUcfg.cfg.ivkC = ucfg.cfg.ivkC)
+    (hepk : clampUcfg.cfg.epkStar = ucfg.cfg.epkStar)
+    (hgenSec : clampUcfg.cfg.genSecret = ucfg.cfg.genSecret)
+    (hEncPk : clampUcfg.cfg.encodePk = ucfg.cfg.encodePk)
+    (hEncCt : clampUcfg.cfg.encodeCt = ucfg.cfg.encodeCt)
+    (hKeyCfg : clampUcfg.cfg.seededPke.keyCfg = ucfg.cfg.seededPke.keyCfg)
+    (hAeadEnc : clampUcfg.cfg.alg.aeadEncrypt = ucfg.cfg.alg.aeadEncrypt)
+    (hAeadDec : clampUcfg.cfg.alg.aeadDecrypt = ucfg.cfg.alg.aeadDecrypt)
+    (hPkeDec : clampUcfg.cfg.alg.pkeDecrypt = ucfg.cfg.alg.pkeDecrypt)
+    (hKa : clampUcfg.cfg.alg.kaAgree = ucfg.cfg.alg.kaAgree)
+    (hExt : clampUcfg.cfg.alg.extractDiv = ucfg.cfg.alg.extractDiv)
+    (hDer : clampUcfg.cfg.alg.derivePk = ucfg.cfg.alg.derivePk)
+    (hChk : clampUcfg.cfg.alg.checkNote = ucfg.cfg.alg.checkNote)
+    (hPkSeed_encodePk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk rho b) = rho)
+    (henc_alg : ∀ r pk m, admissibleKopisMat P τ (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed pk)) →
+      clampUcfg.cfg.alg.pkeEncrypt r pk m = ucfg.cfg.alg.pkeEncrypt r pk m)
+    (henc_pke : ∀ rho b s' m, admissibleKopisMat P τ (ucfg.cfg.genMat rho) →
+      clampUcfg.cfg.seededPke.encrypt rho b s' m = ucfg.cfg.seededPke.encrypt rho b s' m)
+    (A : UnifiedCcaAdversary T M) (pt : T.Plaintext) {εBadSingle : ℝ≥0∞}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD)
+    (hbad1 : (uniform T.Seed).toOuterMeasure
+      {rho | ¬ admissibleKopisMat P τ (ucfg.cfg.genMat rho)} ≤ εBadSingle) :
+    aeadIntCtxtAdvantage clampUcfg.cfg.alg pt (unifiedIntCtxtAdversary clampUcfg A) ≤
+      aeadIntCtxtAdvantage ucfg.cfg.alg pt (unifiedIntCtxtAdversary ucfg A) +
+      ((M + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+  let Sbad : Set (Fin M → T.Seed) :=
+    {rho | ∃ j : Fin M, ¬ admissibleKopisMat P τ (ucfg.cfg.genMat (rho j))}
+  have hSbad : (uniform (Fin M → T.Seed)).toOuterMeasure Sbad ≤ (M : ℝ≥0∞) * εBadSingle :=
+    uniform_vec_badMat_le P M τ ucfg.cfg.genMat hbad1
+  refine (le_add_pmfDist _ _).trans (add_le_add le_rfl ?_)
+  unfold unifiedIntCtxtAdversary
+  rw [hAeadEnc, hAeadDec]
+  refine (pmfDist_bind_le' (uniform T.AeadKey) _ _
+    (fun _ => ((M + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle) fun kStar _ => ?_).trans_eq
+    (by rw [ENNReal.tsum_mul_right, (uniform T.AeadKey).tsum_coe, one_mul])
+  let cStar := ucfg.cfg.alg.aeadEncrypt kStar pt
+  let fPred (x : Bool × List T.AeadCt × Bool) : Bool :=
+    decide (∃ c' ∈ x.2.1, c' ≠ cStar ∧ (ucfg.cfg.alg.aeadDecrypt kStar c').isSome)
+  simp only [PMF.map_bind, PMF.map_comp]
+  change pmfDist (clampUcfg.cfg.seededPke.keyCfg.secretDist.bind _)
+    (ucfg.cfg.seededPke.keyCfg.secretDist.bind _) ≤ _
+  rw [hKeyCfg]
+  refine (pmfDist_bind_le' ucfg.cfg.seededPke.keyCfg.secretDist _ _
+    (fun _ => ((M + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle) fun s _ => ?_).trans_eq
+    (by rw [ENNReal.tsum_mul_right, ucfg.cfg.seededPke.keyCfg.secretDist.tsum_coe, one_mul])
+  have hrho_step : ∀ rho : Fin M → T.Seed,
+      pmfDist
+        ((uniform T.Msg).bind fun mStar =>
+          (uniform T.FoRand).bind fun rStar =>
+            let instC := (rho, fun j => ucfg.cfg.seededPke.keyCfg.roundProd (rho j) s)
+            let ctRawC := clampUcfg.cfg.seededPke.encrypt (instC.1 clampUcfg.cfg.challengeIdx)
+              (instC.2 clampUcfg.cfg.challengeIdx) (clampUcfg.cfg.genSecret rStar) mStar
+            (uniform T.PkHash).bind fun pkhStar =>
+              (uniform T.CtHash).bind fun cthStar =>
+                (uniform T.Seed).bind fun unpubSeed =>
+                  let view := clampUcfg.cfg.toPublicView instC ctRawC cStar
+                  let pubKeys := fun j => (clampUcfg.cfg.diversifiers j, view.pubKeys j)
+                  let log := clampUcfg.cfg.pubLog instC ctRawC pkhStar cthStar
+                  ((compileCcaGame1SkipChalFo clampUcfg.cfg.alg s pubKeys unpubSeed
+                    clampUcfg.cfg.ivkC view.challenge clampUcfg.cfg.challengeIdx mStar
+                    (guardCtStarTrack view.challenge mStar (A.run view) [] false)).runRandom
+                    log).map (fPred ∘ Prod.fst))
+        ((uniform T.Msg).bind fun mStar =>
+          (uniform T.FoRand).bind fun rStar =>
+            let instR := (rho, fun j => ucfg.cfg.seededPke.keyCfg.roundProd (rho j) s)
+            let ctRawR := ucfg.cfg.seededPke.encrypt (instR.1 ucfg.cfg.challengeIdx)
+              (instR.2 ucfg.cfg.challengeIdx) (ucfg.cfg.genSecret rStar) mStar
+            (uniform T.PkHash).bind fun pkhStar =>
+              (uniform T.CtHash).bind fun cthStar =>
+                (uniform T.Seed).bind fun unpubSeed =>
+                  let view := ucfg.cfg.toPublicView instR ctRawR cStar
+                  let pubKeys := fun j => (ucfg.cfg.diversifiers j, view.pubKeys j)
+                  let log := ucfg.cfg.pubLog instR ctRawR pkhStar cthStar
+                  ((compileCcaGame1SkipChalFo ucfg.cfg.alg s pubKeys unpubSeed
+                    ucfg.cfg.ivkC view.challenge ucfg.cfg.challengeIdx mStar
+                    (guardCtStarTrack view.challenge mStar (A.run view) [] false)).runRandom
+                    log).map (fPred ∘ Prod.fst)) ≤
+      Set.indicator Sbad (fun _ => (1 : ℝ≥0∞)) rho + ((qH + qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+    intro rho
+    by_cases hbadR : rho ∈ Sbad
+    · rw [Set.indicator_of_mem hbadR]; exact (pmfDist_le_one _ _).trans le_self_add
+    · rw [Set.indicator_of_notMem hbadR, zero_add]
+      have hallR : ∀ j : Fin M, admissibleKopisMat P τ (ucfg.cfg.genMat (rho j)) := by
+        intro j; by_contra hb; exact hbadR ⟨j, hb⟩
+      refine (pmfDist_bind_le' (uniform T.Msg) _ _
+        (fun _ => ((qH + qD : ℕ) : ℝ≥0∞) * εBadSingle) fun mStar _ =>
+        (pmfDist_bind_le' (uniform T.FoRand) _ _ _ fun rStar _ =>
+          (pmfDist_bind_le' (uniform T.PkHash) _ _ _ fun pkhStar _ =>
+            (pmfDist_bind_le' (uniform T.CtHash) _ _ _ fun cthStar _ =>
+              (pmfDist_bind_le' (uniform T.Seed) _ _ _ fun unpubSeed _ => ?_).trans_eq
+                (by rw [ENNReal.tsum_mul_right, (uniform T.Seed).tsum_coe, one_mul])).trans_eq
+              (by rw [ENNReal.tsum_mul_right, (uniform T.CtHash).tsum_coe, one_mul])).trans_eq
+            (by rw [ENNReal.tsum_mul_right, (uniform T.PkHash).tsum_coe, one_mul])).trans_eq
+          (by rw [ENNReal.tsum_mul_right, (uniform T.FoRand).tsum_coe, one_mul])).trans_eq
+        (by rw [ENNReal.tsum_mul_right, (uniform T.Msg).tsum_coe, one_mul])
+      let instR := (rho, fun j => ucfg.cfg.seededPke.keyCfg.roundProd (rho j) s)
+      let ctRawR := ucfg.cfg.seededPke.encrypt (rho ucfg.cfg.challengeIdx)
+        (ucfg.cfg.seededPke.keyCfg.roundProd (rho ucfg.cfg.challengeIdx) s)
+        (ucfg.cfg.genSecret rStar) mStar
+      let view := ucfg.cfg.toPublicView instR ctRawR cStar
+      let pubKeys := fun j => (ucfg.cfg.diversifiers j, view.pubKeys j)
+      let log := ucfg.cfg.pubLog instR ctRawR pkhStar cthStar
+      have hctEq : clampUcfg.cfg.seededPke.encrypt (rho clampUcfg.cfg.challengeIdx)
+            (ucfg.cfg.seededPke.keyCfg.roundProd (rho clampUcfg.cfg.challengeIdx) s)
+            (clampUcfg.cfg.genSecret rStar) mStar = ctRawR := by
+        rw [hchal, hgenSec]
+        exact henc_pke (rho ucfg.cfg.challengeIdx) _ _ mStar (hallR ucfg.cfg.challengeIdx)
+      have hviewEq : clampUcfg.cfg.toPublicView
+            (rho, fun j => ucfg.cfg.seededPke.keyCfg.roundProd (rho j) s)
+            (clampUcfg.cfg.seededPke.encrypt (rho clampUcfg.cfg.challengeIdx)
+              (ucfg.cfg.seededPke.keyCfg.roundProd (rho clampUcfg.cfg.challengeIdx) s)
+              (clampUcfg.cfg.genSecret rStar) mStar) cStar = view := by
+        rw [hctEq]; dsimp only [Game234Config.toPublicView]
+        rw [hdiv, hEncPk, hivk, hepk, hEncCt]; rfl
+      have hlogEq : clampUcfg.cfg.pubLog
+            (rho, fun j => ucfg.cfg.seededPke.keyCfg.roundProd (rho j) s)
+            (clampUcfg.cfg.seededPke.encrypt (rho clampUcfg.cfg.challengeIdx)
+              (ucfg.cfg.seededPke.keyCfg.roundProd (rho clampUcfg.cfg.challengeIdx) s)
+              (clampUcfg.cfg.genSecret rStar) mStar) pkhStar cthStar = log := by
+        rw [hctEq]; dsimp only [Game234Config.pubLog]
+        rw [hchal, hEncPk, hEncCt]; rfl
+      have hlogGood : GoodDivLog P τ ucfg.cfg.genMat log := by
+        intro t r hm
+        simp only [log, Game234Config.pubLog, List.mem_cons, List.not_mem_nil, or_false] at hm
+        rcases hm with h | h <;> cases h
+      have hpubAdm : ∀ j : Fin M,
+          admissibleKopisMat P τ (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed (pubKeys j).2)) := by
+        intro j
+        change admissibleKopisMat P τ (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk (rho j) _)))
+        rw [hPkSeed_encodePk]; exact hallR j
+      dsimp only
+      rw [hviewEq, hlogEq, hdiv, hivk, hchal, pmfDist_symm]
+      have hcp := compileCcaGame1SkipChalFo_agree_coupling_le P τ
+        ucfg.cfg.alg clampUcfg.cfg.alg ucfg.cfg.genMat
+        hAeadDec hPkeDec hKa hExt hDer hChk henc_alg
+        s pubKeys unpubSeed ucfg.cfg.ivkC
+        view.challenge ucfg.cfg.challengeIdx mStar fPred hpubAdm
+        (guardCtStarTrack view.challenge mStar (A.run view) [] false) log hlogGood
+      have hqb := compileCcaGame1SkipChalFo_queryBound_add ucfg.cfg.alg s pubKeys unpubSeed
+        ucfg.cfg.ivkC view.challenge ucfg.cfg.challengeIdx mStar
+        (guardCtStarTrack_queryBound view.challenge mStar (A.queryBound view) [] false)
+      have hbadLog := runRandom_badDiv_prob_le P τ ucfg.cfg.genMat hqb hlogGood hbad1
+      have hdivQ : A.qRO .H_div ≤ qH := hqRO .H_div
+      exact hcp.trans (hbadLog.trans (mul_le_mul_left
+        (by exact_mod_cast (by omega : A.qRO .H_div + A.qD ≤ qH + qD)) _))
+  refine (pmfDist_bind_le' (uniform (Fin M → T.Seed)) _ _ _ fun rho _ => by
+    have h := hrho_step rho
+    simpa only [Function.comp_def] using h).trans ?_
+  calc ∑' rho, uniform (Fin M → T.Seed) rho *
+          (Set.indicator Sbad (fun _ => (1 : ℝ≥0∞)) rho + ((qH + qD : ℕ) : ℝ≥0∞) * εBadSingle)
+      = (uniform (Fin M → T.Seed)).toOuterMeasure Sbad +
+          ((qH + qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+        simp_rw [mul_add, ENNReal.tsum_add, ENNReal.tsum_mul_right,
+          (uniform (Fin M → T.Seed)).tsum_coe, one_mul]
+        rw [PMF.toOuterMeasure_apply]
+        congr 1
+        exact tsum_congr fun rho => by by_cases h : rho ∈ Sbad <;> simp [h]
+    _ ≤ (M : ℝ≥0∞) * εBadSingle + ((qH + qD : ℕ) : ℝ≥0∞) * εBadSingle :=
+        add_le_add hSbad le_rfl
+    _ = ((M + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+        simp only [Nat.cast_add]; ring
+
+/-- Helper: `mlwrAdvantage` coupling on `M`-block keys agreeing off `Sinst`. -/
+private theorem mKeyKeys_clamp_term_le {T : XiphosTypes} {M : ℕ}
+    (P : XiphosParams)
+    (keyCfg : MLWRConfig T.SecretVec T.Seed (VecR (ZMod P.p) P.n P.ℓ))
+    (Sinst : Set (MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) M))
+    {ε : ℝ≥0∞}
+    (hSreal : (mlwrRealDist keyCfg M).toOuterMeasure Sinst ≤ ε)
+    (hSunif : (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).toOuterMeasure Sinst ≤ ε)
+    (D₁ D₂ : MLWRDistinguisher T.Seed (VecR (ZMod P.p) P.n P.ℓ) M)
+    (hD : ∀ inst, inst ∉ Sinst → D₁.run inst = D₂.run inst) :
+    mlwrAdvantage keyCfg M D₁ ≤ mlwrAdvantage keyCfg M D₂ + 2 * ε := by
+  unfold mlwrAdvantage
+  refine (pmfDist_le_add_endpoints _ _
+    ((mlwrRealDist keyCfg M).bind D₂.run)
+    ((mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).bind D₂.run)).trans ?_
+  have hr := (pmfDist_bind_agree_off_bad _ D₁.run D₂.run Sinst hD).trans hSreal
+  have hu := (pmfDist_bind_agree_off_bad _ D₁.run D₂.run Sinst hD).trans hSunif
+  exact (add_le_add (add_le_add le_rfl hr) hu).trans_eq (by ring)
+
+/-- Helper: `samplerDistAdvantage` coupling when `D₁ s'` and `D₂ s'` are within `ε`. -/
+private theorem sampler_clamp_term_le {Seed Out : Type*} [Fintype Seed] [Nonempty Seed]
+    (gen : Seed → Out) (targetDist : PMF Out) (D₁ D₂ : Out → PMF Bool) {ε : ℝ≥0∞}
+    (hD : ∀ s', pmfDist (D₁ s') (D₂ s') ≤ ε) :
+    samplerDistAdvantage gen targetDist D₁ ≤ samplerDistAdvantage gen targetDist D₂ + 2 * ε := by
+  unfold samplerDistAdvantage
+  have h1 := (pmfDist_bind_le' ((uniform Seed).map gen) D₁ D₂ (fun _ => ε) fun s' _ => hD s').trans_eq
+    (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
+  have h2 := (pmfDist_bind_le' targetDist D₁ D₂ (fun _ => ε) fun s' _ => hD s').trans_eq
+    (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
+  exact (pmfDist_le_add_endpoints _ _ _ _).trans
+    ((add_le_add (add_le_add le_rfl h1) h2).trans_eq (by ring))
+
+/-- Helper: `mKeyCtDistinguisher` wrapper over `encMlwr_clamp_term_le` with abstract adversaries
+so `unifiedGuardOwCpaAdversary` is never unfolded while aligning `challengeIdx` or instances. -/
+private theorem mKeyCtDistinguisher_clamp_term_le {T : XiphosTypes} {M : ℕ}
+    (P : XiphosParams) (τ : ℝ≥0∞)
+    (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
+    (pke₁ pke₂ : MKeyPkeScheme T.SecretVec (VecR (ZMod P.q) P.n P.ℓ)
+      T.Seed (VecR (ZMod P.p) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ) (PolyT P) (PolyT P) T.Msg)
+    (hEncDistEq : pke₁.encSecretDist = pke₂.encSecretDist)
+    (hEncMaskEq : pke₁.encMask = pke₂.encMask)
+    (hMaskMsgEq : pke₁.maskMsg = pke₂.maskMsg)
+    (hencU_good : ∀ rho s', admissibleKopisMat P τ (genMat rho) → pke₁.encU rho s' = pke₂.encU rho s')
+    (adv₁ adv₂ : MKeyListOwCpaAdversary T.Seed (VecR (ZMod P.p) P.n P.ℓ)
+      (VecR (ZMod P.p) P.n P.ℓ) (PolyT P) T.Msg M)
+    (hchal : adv₁.challengeIdx = adv₂.challengeIdx)
+    (hguess : ∀ inst ctRaw m,
+      (∀ j : Fin M, admissibleKopisMat P τ (genMat (inst.1 j))) →
+      (adv₁.guess inst ctRaw).map (fun L => decide (m ∈ L)) =
+        (adv₂.guess inst ctRaw).map (fun L => decide (m ∈ L)))
+    {εBadSingle : ℝ≥0∞}
+    (hbad1 : (uniform T.Seed).toOuterMeasure {rho | ¬ admissibleKopisMat P τ (genMat rho)} ≤
+      εBadSingle) :
+    mlwrAdvantage pke₁.encMlwrConfig 1 (mKeyCtDistinguisher pke₁ adv₁) ≤
+      mlwrAdvantage pke₂.encMlwrConfig 1 (mKeyCtDistinguisher pke₂ adv₂) +
+      2 * ((M : ℝ≥0∞) * εBadSingle) := by
+  have h := encMlwr_clamp_term_le P τ genMat adv₂.challengeIdx pke₁ pke₂
+    hEncDistEq hEncMaskEq hMaskMsgEq hencU_good
+    (fun inst ctRaw m => (adv₁.guess inst ctRaw).map fun L => decide (m ∈ L))
+    (fun inst ctRaw m => (adv₂.guess inst ctRaw).map fun L => decide (m ∈ L))
+    hguess hbad1
+  have h1 : mKeyCtDistinguisher pke₁ adv₁ =
+      ⟨fun ctInst =>
+        (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).bind fun bg =>
+          (uniform T.Msg).bind fun m =>
+            (adv₁.guess
+              (Function.update bg.1 adv₂.challengeIdx (ctInst.1 0).1,
+               Function.update bg.2 adv₂.challengeIdx (ctInst.1 0).2)
+              ((ctInst.2 0).1, pke₁.maskMsg (ctInst.2 0).2 m)).map fun L => decide (m ∈ L)⟩ := by
+    cases adv₁ with | mk idx g =>
+    cases hchal; rfl
+  rw [h1]
+  exact h
+
+/-- Helper: `game34CtDist` wrapper over `encMlwr_clamp_term_le` with abstract configs/adversaries
+so `toGame2Adversary` is never unfolded while aligning `challengeIdx`. -/
+private theorem game34CtDist_clamp_term_le {T : XiphosTypes} {M : ℕ}
+    (P : XiphosParams) (τ : ℝ≥0∞)
+    (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
+    (cfg₁ cfg₂ : Game234Config T T.SecretVec (VecR (ZMod P.q) P.n P.ℓ)
+      (MatR (ZMod P.q) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ)
+      (VecR (ZMod P.p) P.n P.ℓ) (PolyT P) (PolyT P) M)
+    (hchal : cfg₁.challengeIdx = cfg₂.challengeIdx)
+    (hEncDistEq : cfg₁.seededPke.encSecretDist = cfg₂.seededPke.encSecretDist)
+    (hEncMaskEq : cfg₁.seededPke.encMask = cfg₂.seededPke.encMask)
+    (hMaskMsgEq : cfg₁.seededPke.maskMsg = cfg₂.seededPke.maskMsg)
+    (hencU_good : ∀ rho s', admissibleKopisMat P τ (genMat rho) →
+      cfg₁.seededPke.encU rho s' = cfg₂.seededPke.encU rho s')
+    (A₁ A₂ : Game2Adversary T M) (b : Bool)
+    (hbody : ∀ inst ctRaw,
+      (∀ j : Fin M, admissibleKopisMat P τ (genMat (inst.1 j))) →
+      ((uniform T.PkHash).bind fun pkhStar =>
+        (uniform T.CtHash).bind fun cthStar =>
+          (uniform T.AeadKey).bind fun kStar =>
+            (A₁.run (cfg₁.toPublicView inst ctRaw
+              (cfg₁.alg.aeadEncrypt kStar (cfg₁.challengePt b)))).runRandom
+              (cfg₁.pubLog inst ctRaw pkhStar cthStar) |>.map Prod.fst) =
+      ((uniform T.PkHash).bind fun pkhStar =>
+        (uniform T.CtHash).bind fun cthStar =>
+          (uniform T.AeadKey).bind fun kStar =>
+            (A₂.run (cfg₂.toPublicView inst ctRaw
+              (cfg₂.alg.aeadEncrypt kStar (cfg₂.challengePt b)))).runRandom
+              (cfg₂.pubLog inst ctRaw pkhStar cthStar) |>.map Prod.fst))
+    {εBadSingle : ℝ≥0∞}
+    (hbad1 : (uniform T.Seed).toOuterMeasure {rho | ¬ admissibleKopisMat P τ (genMat rho)} ≤
+      εBadSingle) :
+    mlwrAdvantage cfg₁.seededPke.encMlwrConfig 1 (game34CtDist cfg₁ A₁ b) ≤
+      mlwrAdvantage cfg₂.seededPke.encMlwrConfig 1 (game34CtDist cfg₂ A₂ b) +
+      2 * ((M : ℝ≥0∞) * εBadSingle) := by
+  let bd (cfg : Game234Config T T.SecretVec (VecR (ZMod P.q) P.n P.ℓ)
+      (MatR (ZMod P.q) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ)
+      (VecR (ZMod P.p) P.n P.ℓ) (PolyT P) (PolyT P) M)
+      (A : Game2Adversary T M)
+      (inst : MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) M)
+      (ctRaw : VecR (ZMod P.p) P.n P.ℓ × PolyT P) (_ : T.Msg) : PMF Bool :=
+    (uniform T.PkHash).bind fun pkhStar =>
+      (uniform T.CtHash).bind fun cthStar =>
+        (uniform T.AeadKey).bind fun kStar =>
+          (A.run (cfg.toPublicView inst ctRaw
+            (cfg.alg.aeadEncrypt kStar (cfg.challengePt b)))).runRandom
+            (cfg.pubLog inst ctRaw pkhStar cthStar) |>.map Prod.fst
+  have h := encMlwr_clamp_term_le P τ genMat cfg₂.challengeIdx cfg₁.seededPke cfg₂.seededPke
+    hEncDistEq hEncMaskEq hMaskMsgEq hencU_good (bd cfg₁ A₁) (bd cfg₂ A₂)
+    (fun inst ctRaw _ hall => hbody inst ctRaw hall) hbad1
+  have h1 : ∀ (idx₁ idx₂ : Fin M) (_ : idx₁ = idx₂),
+      (MLWRDistinguisher.mk fun ctInst : MLWRInstance (T.Seed × VecR (ZMod P.p) P.n P.ℓ)
+          (VecR (ZMod P.p) P.n P.ℓ × PolyT P) 1 =>
+        (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).bind fun bg =>
+          (uniform T.Msg).bind fun m =>
+            bd cfg₁ A₁ (Function.update bg.1 idx₁ (ctInst.1 0).1,
+                        Function.update bg.2 idx₁ (ctInst.1 0).2)
+              ((ctInst.2 0).1, cfg₁.seededPke.maskMsg (ctInst.2 0).2 m) m) =
+      ⟨fun ctInst =>
+        (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).bind fun bg =>
+          (uniform T.Msg).bind fun m =>
+            bd cfg₁ A₁ (Function.update bg.1 idx₂ (ctInst.1 0).1,
+                        Function.update bg.2 idx₂ (ctInst.1 0).2)
+              ((ctInst.2 0).1, cfg₁.seededPke.maskMsg (ctInst.2 0).2 m) m⟩ := by
+    intro idx₁ idx₂ heq; subst heq; rfl
+  have hEq1 : game34CtDist cfg₁ A₁ b =
+      ⟨fun ctInst =>
+        (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).bind fun bg =>
+          (uniform T.Msg).bind fun m =>
+            bd cfg₁ A₁ (Function.update bg.1 cfg₁.challengeIdx (ctInst.1 0).1,
+                        Function.update bg.2 cfg₁.challengeIdx (ctInst.1 0).2)
+              ((ctInst.2 0).1, cfg₁.seededPke.maskMsg (ctInst.2 0).2 m) m⟩ := rfl
+  have hEq2 : game34CtDist cfg₂ A₂ b =
+      ⟨fun ctInst =>
+        (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M).bind fun bg =>
+          (uniform T.Msg).bind fun m =>
+            bd cfg₂ A₂ (Function.update bg.1 cfg₂.challengeIdx (ctInst.1 0).1,
+                        Function.update bg.2 cfg₂.challengeIdx (ctInst.1 0).2)
+              ((ctInst.2 0).1, cfg₂.seededPke.maskMsg (ctInst.2 0).2 m) m⟩ := rfl
+  rw [hEq1, hEq2, h1 cfg₁.challengeIdx cfg₂.challengeIdx hchal]
+  exact h
+
+/-- Helper: abstract per-term coupling of `unifiedCapTotal clampUcfg` back to `unifiedCapTotal ucfg`
+so the kernel never unfolds `clampKopisUnifiedConfig` inside the 15-term sum. -/
+private theorem unifiedCapTotal_agree_clamp_le {T : XiphosTypes} {qH qD dfrExp : ℕ}
+    (P : XiphosParams) (τ : ℝ≥0∞)
+    (ucfg clampUcfg : UnifiedConfig T
+      (VecR (ZMod P.q) P.n P.ℓ) (MatR (ZMod P.q) P.n P.ℓ)
+      (VecR (ZMod P.p) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ)
+      (PolyT P) (PolyT P) (10 ^ 6))
+    (hdiv : clampUcfg.cfg.diversifiers = ucfg.cfg.diversifiers)
+    (hchal : clampUcfg.cfg.challengeIdx = ucfg.cfg.challengeIdx)
+    (hivk : clampUcfg.cfg.ivkC = ucfg.cfg.ivkC)
+    (hepk : clampUcfg.cfg.epkStar = ucfg.cfg.epkStar)
+    (hgenSec : clampUcfg.cfg.genSecret = ucfg.cfg.genSecret)
+    (hEncPk : clampUcfg.cfg.encodePk = ucfg.cfg.encodePk)
+    (hEncCt : clampUcfg.cfg.encodeCt = ucfg.cfg.encodeCt)
+    (hKeyCfg : clampUcfg.cfg.seededPke.keyCfg = ucfg.cfg.seededPke.keyCfg)
+    (hEncDistEq : clampUcfg.cfg.pke.encSecretDist = ucfg.cfg.pke.encSecretDist)
+    (hEncMaskEq : clampUcfg.cfg.seededPke.encMask = ucfg.cfg.seededPke.encMask)
+    (hMaskMsgEq : clampUcfg.cfg.seededPke.maskMsg = ucfg.cfg.seededPke.maskMsg)
+    (hPt0 : clampUcfg.cfg.pt0 = ucfg.cfg.pt0)
+    (hPt1 : clampUcfg.cfg.pt1 = ucfg.cfg.pt1)
+    (hChalPt : ∀ b, clampUcfg.cfg.challengePt b = ucfg.cfg.challengePt b)
+    (hAeadScheme : clampUcfg.cfg.aeadScheme = ucfg.cfg.aeadScheme)
+    (hAeadEnc : clampUcfg.cfg.alg.aeadEncrypt = ucfg.cfg.alg.aeadEncrypt)
+    (hAeadDec : clampUcfg.cfg.alg.aeadDecrypt = ucfg.cfg.alg.aeadDecrypt)
+    (hPkeDec : clampUcfg.cfg.alg.pkeDecrypt = ucfg.cfg.alg.pkeDecrypt)
+    (hKa : clampUcfg.cfg.alg.kaAgree = ucfg.cfg.alg.kaAgree)
+    (hExt : clampUcfg.cfg.alg.extractDiv = ucfg.cfg.alg.extractDiv)
+    (hDer : clampUcfg.cfg.alg.derivePk = ucfg.cfg.alg.derivePk)
+    (hChk : clampUcfg.cfg.alg.checkNote = ucfg.cfg.alg.checkNote)
+    (hViewEq : ∀ inst ctRaw aeadCt,
+      clampUcfg.cfg.toPublicView inst ctRaw aeadCt = ucfg.cfg.toPublicView inst ctRaw aeadCt)
+    (hLogEq : ∀ inst ctRaw pkh cth,
+      clampUcfg.cfg.pubLog inst ctRaw pkh cth = ucfg.cfg.pubLog inst ctRaw pkh cth)
+    (hPkSeed_encodePk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk rho b) = rho)
+    (henc_alg : ∀ r pk m, admissibleKopisMat P τ (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed pk)) →
+      clampUcfg.cfg.alg.pkeEncrypt r pk m = ucfg.cfg.alg.pkeEncrypt r pk m)
+    (henc_good : ∀ rho b s' m, admissibleKopisMat P τ (ucfg.cfg.genMat rho) →
+      clampUcfg.cfg.seededPke.encrypt rho b s' m = ucfg.cfg.seededPke.encrypt rho b s' m)
+    (hencU_good : ∀ rho s', admissibleKopisMat P τ (ucfg.cfg.genMat rho) →
+      clampUcfg.cfg.seededPke.encU rho s' = ucfg.cfg.seededPke.encU rho s')
+    (hgood_toGame2 : ∀ (A' : UnifiedCcaAdversary T (10 ^ 6))
+      (inst : MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) (10 ^ 6))
+      (ctRaw : VecR (ZMod P.p) P.n P.ℓ × PolyT P) (aeadCt : T.AeadCt),
+      (∀ j : Fin (10 ^ 6), admissibleKopisMat P τ (ucfg.cfg.genMat (inst.1 j))) →
+      toGame2Comp clampUcfg.cfg.alg A' (ucfg.cfg.toPublicView inst ctRaw aeadCt) =
+        toGame2Comp ucfg.cfg.alg A' (ucfg.cfg.toPublicView inst ctRaw aeadCt))
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {γ ε_aead εBadSingle : ℝ≥0∞}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD)
+    (hbad1 : (uniform T.Seed).toOuterMeasure
+      {rho | ¬ admissibleKopisMat P τ (ucfg.cfg.genMat rho)} ≤ εBadSingle) :
+    unifiedCapTotal clampUcfg A qH qD dfrExp γ ε_aead ≤
+      unifiedCapTotal ucfg A qH qD dfrExp γ ε_aead +
+      ((100 * 10 ^ 6 + 2 * qH + 2 * qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+  let M : ℕ := 10 ^ 6
+  let Sbad : Set (Fin M → T.Seed) :=
+    {rho | ∃ j : Fin M, ¬ admissibleKopisMat P τ (ucfg.cfg.genMat (rho j))}
+  let Sinst : Set (MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) M) := {inst | inst.1 ∈ Sbad}
+  obtain ⟨hSreal, hSunif⟩ := mlwr_badInst_le P τ ucfg.cfg.seededPke.keyCfg ucfg.cfg.genMat hbad1
+  have hkeys_term
+      (D₁ D₂ : MLWRDistinguisher T.Seed (VecR (ZMod P.p) P.n P.ℓ) M)
+      (hD : ∀ inst, inst ∉ Sinst → D₁.run inst = D₂.run inst) :
+      mlwrAdvantage clampUcfg.cfg.seededPke.keyCfg M D₁ ≤
+        mlwrAdvantage ucfg.cfg.seededPke.keyCfg M D₂ + 2 * ((M : ℝ≥0∞) * εBadSingle) := by
+    rw [hKeyCfg]
+    exact mKeyKeys_clamp_term_le P ucfg.cfg.seededPke.keyCfg Sinst hSreal hSunif D₁ D₂ hD
+  have hguard_body (b : Bool) (inst : MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) M)
+      (ctRaw : VecR (ZMod P.p) P.n P.ℓ × PolyT P) (m : T.Msg) (hgood : inst ∉ Sinst) :
+      ((unifiedGuardOwCpaAdversary clampUcfg A b).guess inst ctRaw).map (fun L => decide (m ∈ L)) =
+        ((unifiedGuardOwCpaAdversary ucfg A b).guess inst ctRaw).map (fun L => decide (m ∈ L)) := by
+    have hall : ∀ j : Fin M, admissibleKopisMat P τ (ucfg.cfg.genMat (inst.1 j)) := by
+      intro j; by_contra hb; exact hgood ⟨j, hb⟩
+    dsimp only [unifiedGuardOwCpaAdversary, toGuardedGame2Adversary, toGame2Adversary]
+    simp only [PMF.map_bind]
+    refine congrArg (PMF.bind (uniform T.PkHash)) (funext fun pkhStar =>
+      congrArg (PMF.bind (uniform T.CtHash)) (funext fun cthStar =>
+        congrArg (PMF.bind (uniform T.AeadKey)) (funext fun kStar => ?_)))
+    rw [hLogEq, hViewEq, hAeadEnc, hChalPt]
+    have h := hgood_toGame2 (toGuardedUnifiedAdversary A) inst ctRaw
+      (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b)) hall
+    exact congrArg (fun c => ((c.runRandom (ucfg.cfg.pubLog inst ctRaw pkhStar cthStar)).map
+      fun y => game23ExtractMessages y.2.keys).map fun L => decide (m ∈ L)) h
+  have hg34_body (b : Bool) (inst : MLWRInstance T.Seed (VecR (ZMod P.p) P.n P.ℓ) M)
+      (ctRaw : VecR (ZMod P.p) P.n P.ℓ × PolyT P) (_ : T.Msg) (hgood : inst ∉ Sinst) :
+      (uniform T.PkHash).bind (fun pkhStar =>
+        (uniform T.CtHash).bind fun cthStar =>
+          (uniform T.AeadKey).bind fun kStar =>
+            (((toGame2Adversary clampUcfg.cfg.alg A).run
+              (clampUcfg.cfg.toPublicView inst ctRaw
+                (clampUcfg.cfg.alg.aeadEncrypt kStar (clampUcfg.cfg.challengePt b)))).runRandom
+              (clampUcfg.cfg.pubLog inst ctRaw pkhStar cthStar)).map Prod.fst) =
+      (uniform T.PkHash).bind (fun pkhStar =>
+        (uniform T.CtHash).bind fun cthStar =>
+          (uniform T.AeadKey).bind fun kStar =>
+            (((toGame2Adversary ucfg.cfg.alg A).run
+              (ucfg.cfg.toPublicView inst ctRaw
+                (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b)))).runRandom
+              (ucfg.cfg.pubLog inst ctRaw pkhStar cthStar)).map Prod.fst) := by
+    have hall : ∀ j : Fin M, admissibleKopisMat P τ (ucfg.cfg.genMat (inst.1 j)) := by
+      intro j; by_contra hb; exact hgood ⟨j, hb⟩
+    refine congrArg (PMF.bind (uniform T.PkHash)) (funext fun pkhStar =>
+      congrArg (PMF.bind (uniform T.CtHash)) (funext fun cthStar =>
+        congrArg (PMF.bind (uniform T.AeadKey)) (funext fun kStar => ?_)))
+    rw [hLogEq, hViewEq, hAeadEnc, hChalPt]
+    have h := hgood_toGame2 A inst ctRaw
+      (ucfg.cfg.alg.aeadEncrypt kStar (ucfg.cfg.challengePt b)) hall
+    exact congrArg (fun c => (c.runRandom (ucfg.cfg.pubLog inst ctRaw pkhStar cthStar)).map Prod.fst) h
+  have hsam_term (D₁ D₂ : VecR (ZMod P.q) P.n P.ℓ → PMF Bool)
+      (hD : ∀ s', pmfDist (D₁ s') (D₂ s') ≤ (M : ℝ≥0∞) * εBadSingle) :
+      samplerDistAdvantage clampUcfg.cfg.genSecret clampUcfg.cfg.pke.encSecretDist D₁ ≤
+        samplerDistAdvantage ucfg.cfg.genSecret ucfg.cfg.pke.encSecretDist D₂ +
+        2 * ((M : ℝ≥0∞) * εBadSingle) := by
+    rw [hgenSec, hEncDistEq]
+    exact sampler_clamp_term_le ucfg.cfg.genSecret ucfg.cfg.pke.encSecretDist D₁ D₂ hD
+  have hgKeys (b : Bool) :
+      mlwrAdvantage clampUcfg.cfg.seededPke.keyCfg M
+          (mKeyKeysDistinguisher clampUcfg.cfg.seededPke (unifiedGuardOwCpaAdversary clampUcfg A b)) ≤
+        mlwrAdvantage ucfg.cfg.seededPke.keyCfg M
+          (mKeyKeysDistinguisher ucfg.cfg.seededPke (unifiedGuardOwCpaAdversary ucfg A b)) +
+        2 * ((M : ℝ≥0∞) * εBadSingle) :=
+    hkeys_term _ _ fun inst hgood => by
+      dsimp only [mKeyKeysDistinguisher]
+      have hadmC : admissibleKopisMat P τ (ucfg.cfg.genMat (inst.1 ucfg.cfg.challengeIdx)) := by
+        by_contra hb; exact hgood ⟨ucfg.cfg.challengeIdx, hb⟩
+      have hc1 : (unifiedGuardOwCpaAdversary clampUcfg A b).challengeIdx = ucfg.cfg.challengeIdx :=
+        hchal
+      have hc2 : (unifiedGuardOwCpaAdversary ucfg A b).challengeIdx = ucfg.cfg.challengeIdx := rfl
+      refine congrArg (PMF.bind (uniform T.Msg)) (funext fun m => ?_)
+      change (clampUcfg.cfg.pke.encSecretDist.bind _) = (ucfg.cfg.pke.encSecretDist.bind _)
+      rw [hEncDistEq]
+      refine congrArg (PMF.bind ucfg.cfg.pke.encSecretDist) (funext fun s' => ?_)
+      rw [hc1, hc2, henc_good _ _ s' m hadmC]
+      exact hguard_body b inst _ m hgood
+  have hgCt (b : Bool) :
+      mlwrAdvantage clampUcfg.cfg.seededPke.encMlwrConfig 1
+          (mKeyCtDistinguisher clampUcfg.cfg.seededPke (unifiedGuardOwCpaAdversary clampUcfg A b)) ≤
+        mlwrAdvantage ucfg.cfg.seededPke.encMlwrConfig 1
+          (mKeyCtDistinguisher ucfg.cfg.seededPke (unifiedGuardOwCpaAdversary ucfg A b)) +
+        2 * ((M : ℝ≥0∞) * εBadSingle) :=
+    mKeyCtDistinguisher_clamp_term_le P τ ucfg.cfg.genMat
+      clampUcfg.cfg.seededPke ucfg.cfg.seededPke hEncDistEq hEncMaskEq hMaskMsgEq hencU_good
+      (unifiedGuardOwCpaAdversary clampUcfg A b) (unifiedGuardOwCpaAdversary ucfg A b)
+      hchal
+      (fun inst ctRaw m hall => hguard_body b inst ctRaw m (fun ⟨j, hj⟩ => hj (hall j))) hbad1
+  have hgSam (b : Bool) :
+      samplerDistAdvantage clampUcfg.cfg.genSecret clampUcfg.cfg.pke.encSecretDist
+          (unifiedGuardGenSecretDist clampUcfg A b) ≤
+        samplerDistAdvantage ucfg.cfg.genSecret ucfg.cfg.pke.encSecretDist
+          (unifiedGuardGenSecretDist ucfg A b) +
+        2 * ((M : ℝ≥0∞) * εBadSingle) :=
+    hsam_term _ _ fun s' => by
+      have hrealEq : mlwrRealDist clampUcfg.cfg.seededPke.keyCfg M =
+          mlwrRealDist ucfg.cfg.seededPke.keyCfg M := by rw [hKeyCfg]
+      dsimp only [unifiedGuardGenSecretDist]
+      rw [hrealEq]
+      exact (pmfDist_bind_agree_off_bad (mlwrRealDist ucfg.cfg.seededPke.keyCfg M) _ _ Sinst
+        fun inst hgood => by
+          have hadmC : admissibleKopisMat P τ (ucfg.cfg.genMat (inst.1 ucfg.cfg.challengeIdx)) := by
+            by_contra hb; exact hgood ⟨ucfg.cfg.challengeIdx, hb⟩
+          refine congrArg (PMF.bind (uniform T.Msg)) (funext fun mStar => ?_)
+          rw [hchal, henc_good _ _ s' mStar hadmC]
+          exact hguard_body b inst _ mStar hgood).trans hSreal
+  have h34Sam (b : Bool) :
+      samplerDistAdvantage clampUcfg.cfg.genSecret clampUcfg.cfg.pke.encSecretDist
+          (game34GenSecretDist clampUcfg.cfg (toGame2Adversary clampUcfg.cfg.alg A) b) ≤
+        samplerDistAdvantage ucfg.cfg.genSecret ucfg.cfg.pke.encSecretDist
+          (game34GenSecretDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A) b) +
+        2 * ((M : ℝ≥0∞) * εBadSingle) :=
+    hsam_term _ _ fun s' => by
+      have hrealEq : mlwrRealDist clampUcfg.cfg.seededPke.keyCfg M =
+          mlwrRealDist ucfg.cfg.seededPke.keyCfg M := by rw [hKeyCfg]
+      dsimp only [game34GenSecretDist]
+      rw [hrealEq]
+      exact (pmfDist_bind_agree_off_bad (mlwrRealDist ucfg.cfg.seededPke.keyCfg M) _ _ Sinst
+        fun inst hgood => by
+          have hadmC : admissibleKopisMat P τ (ucfg.cfg.genMat (inst.1 ucfg.cfg.challengeIdx)) := by
+            by_contra hb; exact hgood ⟨ucfg.cfg.challengeIdx, hb⟩
+          refine congrArg (PMF.bind (uniform T.Msg)) (funext fun mStar => ?_)
+          rw [hchal, henc_good _ _ s' mStar hadmC]
+          exact hg34_body b inst _ mStar hgood).trans hSreal
+  have h34Keys (b : Bool) :
+      mlwrAdvantage clampUcfg.cfg.seededPke.keyCfg M
+          (game34KeysDist clampUcfg.cfg (toGame2Adversary clampUcfg.cfg.alg A) b) ≤
+        mlwrAdvantage ucfg.cfg.seededPke.keyCfg M
+          (game34KeysDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A) b) +
+        2 * ((M : ℝ≥0∞) * εBadSingle) :=
+    hkeys_term _ _ fun inst hgood => by
+      dsimp only [game34KeysDist]
+      have hadmC : admissibleKopisMat P τ (ucfg.cfg.genMat (inst.1 ucfg.cfg.challengeIdx)) := by
+        by_contra hb; exact hgood ⟨ucfg.cfg.challengeIdx, hb⟩
+      refine congrArg (PMF.bind (uniform T.Msg)) (funext fun mStar => ?_)
+      change (clampUcfg.cfg.pke.encSecretDist.bind _) = (ucfg.cfg.pke.encSecretDist.bind _)
+      rw [hEncDistEq]
+      refine congrArg (PMF.bind ucfg.cfg.pke.encSecretDist) (funext fun s' => ?_)
+      rw [hchal, henc_good _ _ s' mStar hadmC]
+      exact hg34_body b inst _ mStar hgood
+  have h34Ct (b : Bool) :
+      mlwrAdvantage clampUcfg.cfg.seededPke.encMlwrConfig 1
+          (game34CtDist clampUcfg.cfg (toGame2Adversary clampUcfg.cfg.alg A) b) ≤
+        mlwrAdvantage ucfg.cfg.seededPke.encMlwrConfig 1
+          (game34CtDist ucfg.cfg (toGame2Adversary ucfg.cfg.alg A) b) +
+        2 * ((M : ℝ≥0∞) * εBadSingle) :=
+    game34CtDist_clamp_term_le P τ ucfg.cfg.genMat clampUcfg.cfg ucfg.cfg hchal
+      hEncDistEq hEncMaskEq hMaskMsgEq hencU_good
+      (toGame2Adversary clampUcfg.cfg.alg A) (toGame2Adversary ucfg.cfg.alg A) b
+      (fun inst ctRaw hall => hg34_body b inst ctRaw (Classical.arbitrary T.Msg)
+        (fun ⟨j, hj⟩ => hj (hall j))) hbad1
+  have hAeadCpa :
+      aeadIndCpaAdvantage clampUcfg.cfg.aeadScheme
+          (game4AeadAdversary clampUcfg.cfg (toGame2Adversary clampUcfg.cfg.alg A)) ≤
+        aeadIndCpaAdvantage ucfg.cfg.aeadScheme
+          (game4AeadAdversary ucfg.cfg (toGame2Adversary ucfg.cfg.alg A)) +
+        2 * ((M : ℝ≥0∞) * εBadSingle) := by
+    have hbit (b : Bool) :
+        pmfDist
+          (aeadIndCpaGame clampUcfg.cfg.aeadScheme
+            (game4AeadAdversary clampUcfg.cfg (toGame2Adversary clampUcfg.cfg.alg A)) b)
+          (aeadIndCpaGame ucfg.cfg.aeadScheme
+            (game4AeadAdversary ucfg.cfg (toGame2Adversary ucfg.cfg.alg A)) b) ≤
+        (M : ℝ≥0∞) * εBadSingle := by
+      rw [hAeadScheme]
+      simp only [aeadIndCpaGame, game4AeadAdversary, PMF.bind_map, PMF.bind_bind, Function.comp_def]
+      refine (pmfDist_bind_agree_off_bad (mlwrUniformDist T.Seed (VecR (ZMod P.p) P.n P.ℓ) M)
+        _ _ Sinst fun inst hgood => ?_).trans hSunif
+      have hall : ∀ j : Fin M, admissibleKopisMat P τ (ucfg.cfg.genMat (inst.1 j)) := by
+        intro j; by_contra hb; exact hgood ⟨j, hb⟩
+      refine congrArg (PMF.bind (uniform (VecR (ZMod P.p) P.n P.ℓ))) (funext fun u =>
+        congrArg (PMF.bind (uniform (PolyT P))) (funext fun v =>
+          congrArg (PMF.bind (uniform T.PkHash)) (funext fun pkhStar =>
+            congrArg (PMF.bind (uniform T.CtHash)) (funext fun cthStar =>
+              congrArg (PMF.bind (uniform T.AeadKey)) (funext fun kStar => ?_)))))
+      rw [hLogEq, hViewEq, hPt0, hPt1]
+      have h := hgood_toGame2 A inst (u, v)
+        (ucfg.cfg.aeadScheme.enc kStar (if b then ucfg.cfg.pt1 else ucfg.cfg.pt0)) hall
+      exact congrArg (fun c => (c.runRandom (ucfg.cfg.pubLog inst (u, v) pkhStar cthStar)).map Prod.fst) h
+    unfold aeadIndCpaAdvantage
+    exact (pmfDist_le_add_endpoints _ _ _ _).trans
+      ((add_le_add (add_le_add le_rfl (hbit false)) (hbit true)).trans_eq (by ring))
+  have hInt0 := aeadIntCtxt_clamp_term_le P τ ucfg clampUcfg
+    hdiv hchal hivk hepk hgenSec hEncPk hEncCt hKeyCfg
+    hAeadEnc hAeadDec hPkeDec hKa hExt hDer hChk
+    hPkSeed_encodePk henc_alg henc_good A ucfg.cfg.pt0 hqRO hqD hbad1
+  have hInt1 := aeadIntCtxt_clamp_term_le P τ ucfg clampUcfg
+    hdiv hchal hivk hepk hgenSec hEncPk hEncCt hKeyCfg
+    hAeadEnc hAeadDec hPkeDec hKa hExt hDer hChk
+    hPkSeed_encodePk henc_alg henc_good A ucfg.cfg.pt1 hqRO hqD hbad1
+  have hg_f_k := hgKeys false; have hg_f_c := hgCt false; have hg_f_s := hgSam false
+  have hg_t_k := hgKeys true; have hg_t_c := hgCt true; have hg_t_s := hgSam true
+  have h34_f_s := h34Sam false; have h34_f_k := h34Keys false; have h34_f_c := h34Ct false
+  have h34_t_s := h34Sam true; have h34_t_k := h34Keys true; have h34_t_c := h34Ct true
+  have hsum6 {a₁ b₁ a₂ b₂ a₃ b₃ a₄ b₄ a₅ b₅ a₆ b₆ c : ℝ≥0∞}
+      (h1 : a₁ ≤ b₁ + c) (h2 : a₂ ≤ b₂ + c) (h3 : a₃ ≤ b₃ + c)
+      (h4 : a₄ ≤ b₄ + c) (h5 : a₅ ≤ b₅ + c) (h6 : a₆ ≤ b₆ + c) :
+      a₁ + a₂ + a₃ + a₄ + a₅ + a₆ ≤ b₁ + b₂ + b₃ + b₄ + b₅ + b₆ + 6 * c :=
+    (add_le_add (add_le_add (add_le_add (add_le_add (add_le_add h1 h2) h3) h4) h5) h6).trans_eq
+      (by ring)
+  have hG1 := hsum6 hg_f_k hg_f_c hg_f_s hg_t_k hg_t_c hg_t_s
+  have hG2 := hsum6 h34_f_s h34_f_k h34_f_c h34_t_s h34_t_k h34_t_c
+  have hG4 :
+      aeadIntCtxtAdvantage clampUcfg.cfg.alg clampUcfg.cfg.pt0 (unifiedIntCtxtAdversary clampUcfg A) +
+        aeadIntCtxtAdvantage clampUcfg.cfg.alg clampUcfg.cfg.pt1 (unifiedIntCtxtAdversary clampUcfg A) ≤
+      aeadIntCtxtAdvantage ucfg.cfg.alg ucfg.cfg.pt0 (unifiedIntCtxtAdversary ucfg A) +
+        aeadIntCtxtAdvantage ucfg.cfg.alg ucfg.cfg.pt1 (unifiedIntCtxtAdversary ucfg A) +
+        2 * (((M + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle) := by
+    rw [hPt0, hPt1]
+    exact (add_le_add hInt0 hInt1).trans_eq (by ring)
+  have hG1' : _ ≤ _ := (mul_le_mul_right hG1 7)
+  dsimp only [unifiedCapTotal]
+  dsimp only [M] at hG1' hG2 hG4 ⊢
+  exact (add_le_add (add_le_add (add_le_add (add_le_add hG1' hG2) hAeadCpa) hG4) le_rfl).trans_eq
+    (by simp only [M, Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat]; ring)
+
+/-- **Per-term coupling of `unifiedCapTotal clampUcfg` back to unclamped `unifiedCapTotal ucfg`.**
+Replaces every one of the 15 computational distinguishers/adversaries (`4` `M`-key MLWR, `4`
+`1`-block `encMlwrConfig` MLWR, `4` `samplerDistAdvantage`, `1` `aeadIndCpa`, and `2`
+`aeadIntCtxt`) with its real unclamped counterpart at total statistical cost
+`(100 * 10 ^ 6 + 2 * qH + 2 * qD) * εBadSingle`. -/
+theorem kopis_unifiedCapTotal_clamp_le
+    (P : XiphosParams) (codec : KopisCodec P) (τ : ℝ≥0∞)
+    (T : XiphosTypes)
+    (hSeedT : T.Seed = Bytes 32) (hMsgT : T.Msg = Bytes 32)
+    (hPkT : T.Pk = Bytes P.pkSize) (hCtT : T.Ct = Bytes P.ctSize)
+    (ucfg : UnifiedConfig T
+      (VecR (ZMod P.q) P.n P.ℓ) (MatR (ZMod P.q) P.n P.ℓ)
+      (VecR (ZMod P.p) P.n P.ℓ) (VecR (ZMod P.p) P.n P.ℓ)
+      (PolyT P) (PolyT P) (10 ^ 6))
+    (hEncDist : ucfg.cfg.pke.encSecretDist = cbdSecretPMF P)
+    (hEncU : ∀ A s', ucfg.cfg.pke.encU A s' = compressToR10 P (matVecMul A s'))
+    (hEncMask : ∀ b s', ucfg.cfg.pke.encMask b s' = compressToRT P (vecDot b (vecMap (castQP P) s')))
+    (hMaskMsg : ∀ mask (m : T.Msg),
+      ucfg.cfg.pke.maskMsg mask m = kopisMaskMsg P mask (codec.deserializeMsg (cast hMsgT m)))
+    (hEncPk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.encodePk rho b = cast hPkT.symm (kopisEncodePk P codec (cast hSeedT rho) b))
+    (hEncCt : ∀ ct,
+      ucfg.cfg.encodeCt ct = cast hCtT.symm (kopisEncodeCt P codec ct))
+    (hPkSeed_encodePk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk rho b) = rho)
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD dfrExp : ℕ} {γ ε_aead εBadMat : ℝ≥0∞}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD)
+    (hbadMat : (uniform (MatR (ZMod P.q) P.n P.ℓ)).toOuterMeasure
+        {A | ¬ admissibleKopisMat P τ A} ≤ εBadMat) :
+    let hEnc : ∀ A b s' (m : T.Msg),
+        ucfg.cfg.pke.encrypt A b s' m =
+          (kopisByteMKeyPkeScheme P codec (cbdSecretPMF P) (cbdSecretPMF P)).encrypt
+            A b s' (cast hMsgT m) :=
+      fun A b s' m => by
+        dsimp only [MKeyPkeScheme.encrypt]
+        exact Prod.ext (hEncU A s') (by rw [hMaskMsg, hEncMask]; rfl)
+    let clampUcfg := clampKopisUnifiedConfig P codec τ T hSeedT hMsgT hPkT hCtT
+      ucfg hEnc hEncPk hEncCt
+    let εBadSingle := εBadMat + genMatDistAdvantage 1 ucfg.cfg.genMat (kopisBadMatDist P τ)
+    unifiedCapTotal clampUcfg A qH qD dfrExp γ ε_aead ≤
+      unifiedCapTotal ucfg A qH qD dfrExp γ ε_aead +
+      ((100 * 10 ^ 6 + 2 * qH + 2 * qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+  intro hEnc clampUcfg εBadSingle
+  have hbad1 : (uniform T.Seed).toOuterMeasure
+      {rho | ¬ admissibleKopisMat P τ (ucfg.cfg.genMat rho)} ≤ εBadSingle :=
+    (kopis_badMat_genMat_prob_le P ucfg.cfg.genMat τ).trans (add_le_add_left hbadMat _)
+  exact unifiedCapTotal_agree_clamp_le P τ ucfg clampUcfg
+    rfl rfl rfl rfl rfl rfl rfl rfl
+    hEncDist.symm
+    (funext fun b => funext fun s' => (hEncMask b s').symm)
+    (funext fun mask => funext fun m => (hMaskMsg mask m).symm)
+    rfl rfl (fun _ => rfl) rfl
+    rfl rfl rfl rfl rfl rfl rfl
+    (fun _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    hPkSeed_encodePk
+    (fun r pk m hadm => by
+      show (@ite T.Ct _ (Classical.propDecidable _) _ _) = _
+      exact ite_eq_left hadm)
+    (fun rho b s' m hadm => by
+      let _ : Decidable (admissibleKopisMat P τ (ucfg.cfg.genMat rho)) := Classical.propDecidable _
+      exact Prod.ext
+        (by change (if admissibleKopisMat P τ (ucfg.cfg.genMat rho) then
+                compressToR10 P (matVecMul (ucfg.cfg.genMat rho) s')
+              else vecMap (castQP P) s') = ucfg.cfg.pke.encU (ucfg.cfg.genMat rho) s'
+            rw [ite_eq_left hadm, hEncU])
+        (by change kopisMaskMsg P (compressToRT P (vecDot b (vecMap (castQP P) s')))
+                (codec.deserializeMsg (cast hMsgT m)) =
+              ucfg.cfg.pke.maskMsg (ucfg.cfg.pke.encMask b s') m
+            rw [hMaskMsg, hEncMask]))
+    (fun rho s' hadm => by
+      let _ : Decidable (admissibleKopisMat P τ (ucfg.cfg.genMat rho)) := Classical.propDecidable _
+      change (if admissibleKopisMat P τ (ucfg.cfg.genMat rho) then
+          compressToR10 P (matVecMul (ucfg.cfg.genMat rho) s')
+        else vecMap (castQP P) s') = ucfg.cfg.pke.encU (ucfg.cfg.genMat rho) s'
+      rw [ite_eq_left hadm, hEncU])
+    (fun A' inst ctRaw aeadCt hall => by
+      dsimp only [toGame2Comp]
+      congr 1; funext pubPkh
+      refine compileCcaGame2_clamp_eq P codec τ hMsgT hPkT hCtT ucfg.cfg.alg ucfg.cfg.genMat
+        ucfg.cfg.genSecret _ pubPkh _ _ (fun j => ?_) (A'.run _) []
+      change admissibleKopisMat P τ
+        (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk (inst.1 j) (inst.2 j))))
+      rw [hPkSeed_encodePk]; exact hall j)
+    A hqRO hqD hbad1
+
 /-- **Kopis-768 Classical-ROM IND-CCA2 + U-12 Capstone with `hSpread` discharged (`M = 10 ^ 6`,
-parametric DFR).** Eliminates the unsatisfiable global `UnifiedROM.hSpread` hypothesis via
-`clampKopisUnifiedConfig` at `τ = 2 ^ (-512)` and `γ = 2 ^ (-255)`. The RHS computational
-advantages (`unifiedCapTotal`) are evaluated against `clampUcfg`, which equals `ucfg` everywhere
-except matrices failing `admissibleKopisMat`. Exposes `hSamVec`, `hSamEmb`, `genMatDistAdvantage`,
-and parametric `dfrExp` honestly. -/
+parametric in `γ, τHalf, εSamVec, εSamEmb, dfrExp`).** Eliminates the unsatisfiable global
+`UnifiedROM.hSpread` hypothesis via matrix clamping inside the proof and couples all 15
+computational terms back to the real unclamped `unifiedCapTotal ucfg` via
+`kopis_unifiedCapTotal_clamp_le`. Restricts `hSamVec` to generated admissible matrices; keeps
+`hSamEmb`, `genMatDistAdvantage`, and `dfrExp` explicit. -/
 theorem kopis768_unified_rom_spread_discharged
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
@@ -3517,24 +5178,35 @@ theorem kopis768_unified_rom_spread_discharged
       (PolyT xiphos768Params) (PolyT xiphos768Params) (10 ^ 6))
     (hKeyDist : ∀ s : T.SecretVec,
       ucfg.cfg.pke.keyCfg.secretDist s = cbdSecretPMF xiphos768Params (cast hSecVec s))
-    (hEnc : ∀ A b s' (m : T.Msg),
-      ucfg.cfg.pke.encrypt A b s' m =
-        kopis768ByteMKeyPkeScheme.encrypt A b s' (cast hMsgT m))
+    (hEncDist : ucfg.cfg.pke.encSecretDist = cbdSecretPMF xiphos768Params)
+    (hEncU : ∀ A s', ucfg.cfg.pke.encU A s' = compressToR10 xiphos768Params (matVecMul A s'))
+    (hEncMask : ∀ b s', ucfg.cfg.pke.encMask b s' =
+      compressToRT xiphos768Params (vecDot b (vecMap (castQP xiphos768Params) s')))
+    (hMaskMsg : ∀ mask (m : T.Msg),
+      ucfg.cfg.pke.maskMsg mask m =
+        kopisMaskMsg xiphos768Params mask (kopis768Codec.deserializeMsg (cast hMsgT m)))
     (hEncPk : ∀ (rho : T.Seed) b,
       ucfg.cfg.encodePk rho b =
         cast hPkT.symm (kopisEncodePk xiphos768Params kopis768Codec (cast hSeedT rho) b))
     (hEncCt : ∀ ct,
       ucfg.cfg.encodeCt ct = cast hCtT.symm (kopisEncodeCt xiphos768Params kopis768Codec ct))
+    (hPkSeed_encodePk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk rho b) = rho)
     (hEnc_ct : ∀ r pk m,
       (kopis768Codec.deserializeCt (cast hCtT (ucfg.cfg.alg.pkeEncrypt r pk m))).vecBPrime =
         compressToR10 xiphos768Params
           (matVecMul (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed pk)) (ucfg.cfg.genSecret r)))
-    (hSamVec : ∀ A c,
-      samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos768Params)
-        (kopisSpreadVecDist xiphos768Params A c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹)
+    {τHalf γ : ℕ} {εSamVec εSamEmb : ℝ≥0∞}
+    (hvec : ((2 ^ τHalf : ℕ) : ℝ≥0∞)⁻¹ + εSamVec ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
+    (hemb : ((2 ^ 1436 : ℕ) : ℝ≥0∞)⁻¹ + εSamEmb ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
+    (hSamVec : ∀ (rho : T.Seed),
+      admissibleKopisMat xiphos768Params ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹
+        (ucfg.cfg.genMat rho) →
+      ∀ c, samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos768Params)
+        (kopisSpreadVecDist xiphos768Params (ucfg.cfg.genMat rho) c) ≤ εSamVec)
     (hSamEmb : ∀ c,
       samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos768Params)
-        (kopisSpreadEmbedDist xiphos768Params c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹)
+        (kopisSpreadEmbedDist xiphos768Params c) ≤ εSamEmb)
     {dfrExp : ℕ} {ε_aead : ℝ≥0∞}
     (hDFR : ∑' s : T.SecretVec, cbdSecretPMF xiphos768Params (cast hSecVec s) *
       ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
@@ -3545,22 +5217,34 @@ theorem kopis768_unified_rom_spread_discharged
       (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
     (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
     (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
-    let τ : ℝ≥0∞ := ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
-    let clampUcfg := clampKopisUnifiedConfig xiphos768Params kopis768Codec τ T
-      hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt
-    let εBadSingle := ((2 ^ 923 : ℕ) : ℝ≥0∞)⁻¹ +
+    let τ : ℝ≥0∞ := ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹
+    let εBadMat := ((2 ^ 1435 : ℕ) : ℝ≥0∞)⁻¹ / τ
+    let εBadSingle := εBadMat +
       genMatDistAdvantage 1 ucfg.cfg.genMat (kopisBadMatDist xiphos768Params τ)
-    let εBadMulti := ((2 ^ 903 : ℕ) : ℝ≥0∞)⁻¹ +
+    let εBadMulti := ((10 ^ 6 : ℕ) : ℝ≥0∞) * εBadMat +
       genMatDistAdvantage (10 ^ 6) ucfg.cfg.genMat (kopisBadMatMultiDist xiphos768Params (10 ^ 6) τ)
     pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤
-      unifiedCapTotal clampUcfg A qH qD dfrExp ((2 ^ 255 : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
+      unifiedCapTotal ucfg A qH qD dfrExp ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
       2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti +
-      2 * ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle := by
-  intro τ clampUcfg εBadSingle εBadMulti
+      ((102 * 10 ^ 6 + 4 * qH + 4 * qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+  intro τ εBadMat εBadSingle εBadMulti
+  have hEnc : ∀ A b s' (m : T.Msg),
+      ucfg.cfg.pke.encrypt A b s' m =
+        kopis768ByteMKeyPkeScheme.encrypt A b s' (cast hMsgT m) :=
+    fun A b s' m => by
+      dsimp only [MKeyPkeScheme.encrypt]
+      exact Prod.ext (hEncU A s') (by rw [hMaskMsg, hEncMask]; rfl)
+  let clampUcfg := clampKopisUnifiedConfig xiphos768Params kopis768Codec τ T
+    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt
   have hcard {α : Type} [Fintype α] (h : α = Bytes 32) : Fintype.card α = 2 ^ 256 := by
     subst h; exact card_bytes32
+  have hbadMat : (uniform (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)).toOuterMeasure
+      {A | ¬ admissibleKopisMat xiphos768Params τ A} ≤ εBadMat :=
+    kopis768_badMat_prob_le_of_tau
+      (ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _))
+      (ENNReal.inv_ne_top.mpr (natCast_two_pow_ne_zero (2 * τHalf)))
   have hSpreadC := kopis_clamp_hSpread xiphos768Params kopis768Codec hMsgT hPkT hCtT
-    ucfg.cfg.alg ucfg.cfg.genMat ucfg.cfg.genSecret (by decide) (by decide)
+    ucfg.cfg.alg ucfg.cfg.genMat ucfg.cfg.genSecret (by decide) hvec hemb
     kopis768_ephemeral_min_entropy_error_bound.2.2 hSamVec hSamEmb hEnc_ct
   have hDFR' : ∑' s : T.SecretVec, ucfg.cfg.pke.keyCfg.secretDist s *
       ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
@@ -3572,20 +5256,21 @@ theorem kopis768_unified_rom_spread_discharged
       ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
         pkeMaxKeyDfr clampUcfg.cfg.alg s
           (fun j => (clampUcfg.cfg.diversifiers j, clampUcfg.cfg.alg.derivePk s (rho j))) ≤
-      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + εBadMulti := by
-    refine (kopis_clamp_hDFR_le xiphos768Params kopis768Codec τ hMsgT hPkT hCtT
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + εBadMulti :=
+    kopis_clamp_hDFR_le xiphos768Params kopis768Codec τ hMsgT hPkT hCtT
       ucfg.cfg.alg ucfg.cfg.genMat ucfg.cfg.genSecret ucfg.cfg.pke.keyCfg.secretDist
-      ucfg.cfg.diversifiers hDFR' kopis768_badMat_prob_le_tau512).trans ?_
-    exact add_le_add_right (add_le_add_left (million_mul_inv_pow_le_eq (a := 923) (c := 903) (by decide)) _) _
+      ucfg.cfg.diversifiers hDFR' hbadMat
   have hmain := (xiphos_unified_rom_ind_cca2_u12_prob_le clampUcfg hDFRC hSpreadC hAead A).trans
     (add_le_add le_rfl (spreadBridge_unified_tail_mono hqRO hqD
       (hcard hSeedT) (hcard hMsgT) (hcard hSST) (hcard hPkhT) (hcard hCthT)))
+  have hcap := kopis_unifiedCapTotal_clamp_le xiphos768Params kopis768Codec τ T
+    hSeedT hMsgT hPkT hCtT ucfg hEncDist hEncU hEncMask hMaskMsg hEncPk hEncCt
+    hPkSeed_encodePk A (dfrExp := dfrExp) (γ := ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹) (ε_aead := ε_aead)
+    hqRO hqD hbadMat
   have hcf := kopis_unifiedGame0Dist_clamp_le xiphos768Params kopis768Codec τ T
-    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt A false
-    kopis768_badMat_prob_le_tau512
+    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt A false hbadMat
   have hct := kopis_unifiedGame0Dist_clamp_le xiphos768Params kopis768Codec τ T
-    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt A true
-    kopis768_badMat_prob_le_tau512
+    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt A true hbadMat
   have hdiv : A.qRO .H_div ≤ qH := hqRO .H_div
   have hcf' : pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist clampUcfg A false) ≤
       ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle :=
@@ -3598,15 +5283,27 @@ theorem kopis768_unified_rom_spread_discharged
       (unifiedGame0Dist clampUcfg A false) (unifiedGame0Dist ucfg A true)).trans
     (add_le_add hcf' ((pmfDist_triangle _ (unifiedGame0Dist clampUcfg A true) _).trans
       (add_le_add hmain hct')))
-  refine htri.trans_eq ?_
-  rw [show (2 : ℝ≥0∞) * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * (((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + εBadMulti) =
-      2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ +
-      2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti from mul_add _ _ _]
-  ring
+  calc pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true)
+      ≤ ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle +
+          (unifiedCapTotal clampUcfg A qH qD dfrExp ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
+            2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti +
+            ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle) := by
+          refine htri.trans_eq ?_
+          rw [show (2 : ℝ≥0∞) * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * (((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + εBadMulti) =
+              2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ +
+              2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti from mul_add _ _ _]
+          ring
+    _ ≤ ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle +
+          ((unifiedCapTotal ucfg A qH qD dfrExp ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
+              ((100 * 10 ^ 6 + 2 * qH + 2 * qD : ℕ) : ℝ≥0∞) * εBadSingle) +
+            2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti +
+            ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle) := by gcongr
+    _ = _ := by simp only [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]; ring
 
 /-- **Kopis-1024 Classical-ROM IND-CCA2 + U-12 Capstone with `hSpread` discharged (`M = 10 ^ 6`,
-parametric DFR).** Same as `kopis768_unified_rom_spread_discharged` for Kopis-1024
-(`εBadMat ≤ 2 ^ (-1205)`, `εBadMulti ≤ 2 ^ (-1185) + genMatDistAdvantage M`). -/
+parametric in `γ, τHalf, εSamVec, εSamEmb, dfrExp`).** Same as
+`kopis768_unified_rom_spread_discharged` for Kopis-1024 (`εBadMat = 2 ^ (-1717) / τ`). All 15
+computational terms on the RHS run against real unclamped `ucfg`. -/
 theorem kopis1024_unified_rom_spread_discharged
     (T : XiphosTypes)
     (hSecVec : T.SecretVec = VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
@@ -3623,21 +5320,255 @@ theorem kopis1024_unified_rom_spread_discharged
       (PolyT xiphos1024Params) (PolyT xiphos1024Params) (10 ^ 6))
     (hKeyDist : ∀ s : T.SecretVec,
       ucfg.cfg.pke.keyCfg.secretDist s = cbdSecretPMF xiphos1024Params (cast hSecVec s))
-    (hEnc : ∀ A b s' (m : T.Msg),
-      ucfg.cfg.pke.encrypt A b s' m =
-        kopis1024ByteMKeyPkeScheme.encrypt A b s' (cast hMsgT m))
+    (hEncDist : ucfg.cfg.pke.encSecretDist = cbdSecretPMF xiphos1024Params)
+    (hEncU : ∀ A s', ucfg.cfg.pke.encU A s' = compressToR10 xiphos1024Params (matVecMul A s'))
+    (hEncMask : ∀ b s', ucfg.cfg.pke.encMask b s' =
+      compressToRT xiphos1024Params (vecDot b (vecMap (castQP xiphos1024Params) s')))
+    (hMaskMsg : ∀ mask (m : T.Msg),
+      ucfg.cfg.pke.maskMsg mask m =
+        kopisMaskMsg xiphos1024Params mask (kopis1024Codec.deserializeMsg (cast hMsgT m)))
     (hEncPk : ∀ (rho : T.Seed) b,
       ucfg.cfg.encodePk rho b =
         cast hPkT.symm (kopisEncodePk xiphos1024Params kopis1024Codec (cast hSeedT rho) b))
     (hEncCt : ∀ ct,
       ucfg.cfg.encodeCt ct = cast hCtT.symm (kopisEncodeCt xiphos1024Params kopis1024Codec ct))
+    (hPkSeed_encodePk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk rho b) = rho)
     (hEnc_ct : ∀ r pk m,
       (kopis1024Codec.deserializeCt (cast hCtT (ucfg.cfg.alg.pkeEncrypt r pk m))).vecBPrime =
         compressToR10 xiphos1024Params
           (matVecMul (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed pk)) (ucfg.cfg.genSecret r)))
-    (hSamVec : ∀ A c,
+    {τHalf γ : ℕ} {εSamVec εSamEmb : ℝ≥0∞}
+    (hvec : ((2 ^ τHalf : ℕ) : ℝ≥0∞)⁻¹ + εSamVec ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
+    (hemb : ((2 ^ 1718 : ℕ) : ℝ≥0∞)⁻¹ + εSamEmb ≤ ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹)
+    (hSamVec : ∀ (rho : T.Seed),
+      admissibleKopisMat xiphos1024Params ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹
+        (ucfg.cfg.genMat rho) →
+      ∀ c, samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos1024Params)
+        (kopisSpreadVecDist xiphos1024Params (ucfg.cfg.genMat rho) c) ≤ εSamVec)
+    (hSamEmb : ∀ c,
       samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos1024Params)
-        (kopisSpreadVecDist xiphos1024Params A c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹)
+        (kopisSpreadEmbedDist xiphos1024Params c) ≤ εSamEmb)
+    {dfrExp : ℕ} {ε_aead : ℝ≥0∞}
+    (hDFR : ∑' s : T.SecretVec, cbdSecretPMF xiphos1024Params (cast hSecVec s) *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹)
+    (hAead : ∀ c : T.AeadCt,
+      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
+    let τ : ℝ≥0∞ := ((2 ^ (2 * τHalf) : ℕ) : ℝ≥0∞)⁻¹
+    let εBadMat := ((2 ^ 1717 : ℕ) : ℝ≥0∞)⁻¹ / τ
+    let εBadSingle := εBadMat +
+      genMatDistAdvantage 1 ucfg.cfg.genMat (kopisBadMatDist xiphos1024Params τ)
+    let εBadMulti := ((10 ^ 6 : ℕ) : ℝ≥0∞) * εBadMat +
+      genMatDistAdvantage (10 ^ 6) ucfg.cfg.genMat (kopisBadMatMultiDist xiphos1024Params (10 ^ 6) τ)
+    pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤
+      unifiedCapTotal ucfg A qH qD dfrExp ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
+      2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti +
+      ((102 * 10 ^ 6 + 4 * qH + 4 * qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+  intro τ εBadMat εBadSingle εBadMulti
+  have hEnc : ∀ A b s' (m : T.Msg),
+      ucfg.cfg.pke.encrypt A b s' m =
+        kopis1024ByteMKeyPkeScheme.encrypt A b s' (cast hMsgT m) :=
+    fun A b s' m => by
+      dsimp only [MKeyPkeScheme.encrypt]
+      exact Prod.ext (hEncU A s') (by rw [hMaskMsg, hEncMask]; rfl)
+  let clampUcfg := clampKopisUnifiedConfig xiphos1024Params kopis1024Codec τ T
+    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt
+  have hcard {α : Type} [Fintype α] (h : α = Bytes 32) : Fintype.card α = 2 ^ 256 := by
+    subst h; exact card_bytes32
+  have hbadMat : (uniform (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)).toOuterMeasure
+      {A | ¬ admissibleKopisMat xiphos1024Params τ A} ≤ εBadMat :=
+    kopis1024_badMat_prob_le_of_tau
+      (ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _))
+      (ENNReal.inv_ne_top.mpr (natCast_two_pow_ne_zero (2 * τHalf)))
+  have hSpreadC := kopis_clamp_hSpread xiphos1024Params kopis1024Codec hMsgT hPkT hCtT
+    ucfg.cfg.alg ucfg.cfg.genMat ucfg.cfg.genSecret (by decide) hvec hemb
+    kopis1024_ephemeral_min_entropy_error_bound.2.2 hSamVec hSamEmb hEnc_ct
+  have hDFR' : ∑' s : T.SecretVec, ucfg.cfg.pke.keyCfg.secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ := by
+    simpa only [hKeyDist] using hDFR
+  have hDFRC : ∑' s : T.SecretVec, clampUcfg.cfg.pke.keyCfg.secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr clampUcfg.cfg.alg s
+          (fun j => (clampUcfg.cfg.diversifiers j, clampUcfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + εBadMulti :=
+    kopis_clamp_hDFR_le xiphos1024Params kopis1024Codec τ hMsgT hPkT hCtT
+      ucfg.cfg.alg ucfg.cfg.genMat ucfg.cfg.genSecret ucfg.cfg.pke.keyCfg.secretDist
+      ucfg.cfg.diversifiers hDFR' hbadMat
+  have hmain := (xiphos_unified_rom_ind_cca2_u12_prob_le clampUcfg hDFRC hSpreadC hAead A).trans
+    (add_le_add le_rfl (spreadBridge_unified_tail_mono hqRO hqD
+      (hcard hSeedT) (hcard hMsgT) (hcard hSST) (hcard hPkhT) (hcard hCthT)))
+  have hcap := kopis_unifiedCapTotal_clamp_le xiphos1024Params kopis1024Codec τ T
+    hSeedT hMsgT hPkT hCtT ucfg hEncDist hEncU hEncMask hMaskMsg hEncPk hEncCt
+    hPkSeed_encodePk A (dfrExp := dfrExp) (γ := ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹) (ε_aead := ε_aead)
+    hqRO hqD hbadMat
+  have hcf := kopis_unifiedGame0Dist_clamp_le xiphos1024Params kopis1024Codec τ T
+    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt A false hbadMat
+  have hct := kopis_unifiedGame0Dist_clamp_le xiphos1024Params kopis1024Codec τ T
+    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt A true hbadMat
+  have hdiv : A.qRO .H_div ≤ qH := hqRO .H_div
+  have hcf' : pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist clampUcfg A false) ≤
+      ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle :=
+    hcf.trans (mul_le_mul_left (by exact_mod_cast (by omega : 10 ^ 6 + A.qRO .H_div + A.qD ≤ 10 ^ 6 + qH + qD)) _)
+  have hct' : pmfDist (unifiedGame0Dist clampUcfg A true) (unifiedGame0Dist ucfg A true) ≤
+      ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+    rw [pmfDist_symm]
+    exact hct.trans (mul_le_mul_left (by exact_mod_cast (by omega : 10 ^ 6 + A.qRO .H_div + A.qD ≤ 10 ^ 6 + qH + qD)) _)
+  have htri := (pmfDist_triangle (unifiedGame0Dist ucfg A false)
+      (unifiedGame0Dist clampUcfg A false) (unifiedGame0Dist ucfg A true)).trans
+    (add_le_add hcf' ((pmfDist_triangle _ (unifiedGame0Dist clampUcfg A true) _).trans
+      (add_le_add hmain hct')))
+  calc pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true)
+      ≤ ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle +
+          (unifiedCapTotal clampUcfg A qH qD dfrExp ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
+            2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti +
+            ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle) := by
+          refine htri.trans_eq ?_
+          rw [show (2 : ℝ≥0∞) * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * (((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + εBadMulti) =
+              2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ +
+              2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti from mul_add _ _ _]
+          ring
+    _ ≤ ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle +
+          ((unifiedCapTotal ucfg A qH qD dfrExp ((2 ^ γ : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
+              ((100 * 10 ^ 6 + 2 * qH + 2 * qD : ℕ) : ℝ≥0∞) * εBadSingle) +
+            2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti +
+            ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle) := by gcongr
+    _ = _ := by simp only [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]; ring
+
+/-- **Kopis-768 Classical-ROM capstone at `γ = 242` (`τ = 2 ^ (-512)`, `εSamVec ≤ 2 ^ (-243)`,
+`εSamEmb ≤ 2 ^ (-256)`).** Specializes `kopis768_unified_rom_spread_discharged` with
+`εBadMat = 2 ^ (-923)` and `10 ^ 6 · 2 ^ (-923) ≤ 2 ^ (-903)`; all 15 computational terms run
+against real unclamped `ucfg`. -/
+theorem kopis768_unified_rom_spread_discharged_242
+    (T : XiphosTypes)
+    (hSecVec : T.SecretVec = VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (hSeedT : T.Seed = Bytes 32) (hMsgT : T.Msg = Bytes 32)
+    (hDivT : T.Div = Bytes 11) (hPkT : T.Pk = Bytes xiphos768Params.pkSize)
+    (hCtT : T.Ct = Bytes xiphos768Params.ctSize)
+    (hSST : T.SharedSecret = Bytes 32) (hPkhT : T.PkHash = Bytes 32)
+    (hCthT : T.CtHash = Bytes 32) (hFoT : T.FoRand = Bytes 32)
+    (ucfg : UnifiedConfig T
+      (VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (VecR (ZMod xiphos768Params.p) xiphos768Params.n xiphos768Params.ℓ)
+      (PolyT xiphos768Params) (PolyT xiphos768Params) (10 ^ 6))
+    (hKeyDist : ∀ s : T.SecretVec,
+      ucfg.cfg.pke.keyCfg.secretDist s = cbdSecretPMF xiphos768Params (cast hSecVec s))
+    (hEncDist : ucfg.cfg.pke.encSecretDist = cbdSecretPMF xiphos768Params)
+    (hEncU : ∀ A s', ucfg.cfg.pke.encU A s' = compressToR10 xiphos768Params (matVecMul A s'))
+    (hEncMask : ∀ b s', ucfg.cfg.pke.encMask b s' =
+      compressToRT xiphos768Params (vecDot b (vecMap (castQP xiphos768Params) s')))
+    (hMaskMsg : ∀ mask (m : T.Msg),
+      ucfg.cfg.pke.maskMsg mask m =
+        kopisMaskMsg xiphos768Params mask (kopis768Codec.deserializeMsg (cast hMsgT m)))
+    (hEncPk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.encodePk rho b =
+        cast hPkT.symm (kopisEncodePk xiphos768Params kopis768Codec (cast hSeedT rho) b))
+    (hEncCt : ∀ ct,
+      ucfg.cfg.encodeCt ct = cast hCtT.symm (kopisEncodeCt xiphos768Params kopis768Codec ct))
+    (hPkSeed_encodePk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk rho b) = rho)
+    (hEnc_ct : ∀ r pk m,
+      (kopis768Codec.deserializeCt (cast hCtT (ucfg.cfg.alg.pkeEncrypt r pk m))).vecBPrime =
+        compressToR10 xiphos768Params
+          (matVecMul (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed pk)) (ucfg.cfg.genSecret r)))
+    (hSamVec : ∀ (rho : T.Seed),
+      admissibleKopisMat xiphos768Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (ucfg.cfg.genMat rho) →
+      ∀ c, samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos768Params)
+        (kopisSpreadVecDist xiphos768Params (ucfg.cfg.genMat rho) c) ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹)
+    (hSamEmb : ∀ c,
+      samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos768Params)
+        (kopisSpreadEmbedDist xiphos768Params c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹)
+    {dfrExp : ℕ} {ε_aead : ℝ≥0∞}
+    (hDFR : ∑' s : T.SecretVec, cbdSecretPMF xiphos768Params (cast hSecVec s) *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
+        pkeMaxKeyDfr ucfg.cfg.alg s
+          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹)
+    (hAead : ∀ c : T.AeadCt,
+      (uniform T.AeadKey).toOuterMeasure {k | (ucfg.cfg.alg.aeadDecrypt k c).isSome} ≤ ε_aead)
+    (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
+    (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
+    let τ : ℝ≥0∞ := ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
+    let εBadSingle := ((2 ^ 923 : ℕ) : ℝ≥0∞)⁻¹ +
+      genMatDistAdvantage 1 ucfg.cfg.genMat (kopisBadMatDist xiphos768Params τ)
+    let εBadMulti := ((2 ^ 903 : ℕ) : ℝ≥0∞)⁻¹ +
+      genMatDistAdvantage (10 ^ 6) ucfg.cfg.genMat (kopisBadMatMultiDist xiphos768Params (10 ^ 6) τ)
+    pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤
+      unifiedCapTotal ucfg A qH qD dfrExp ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
+      2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti +
+      ((102 * 10 ^ 6 + 4 * qH + 4 * qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+  have h512 : (2 * 256 : ℕ) = 512 := by decide
+  have hdiv923 : ((2 ^ 1435 : ℕ) : ℝ≥0∞)⁻¹ / ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ =
+      ((2 ^ 923 : ℕ) : ℝ≥0∞)⁻¹ :=
+    inv_pow_div_inv_pow_eq (a := 1435) (b := 2 * 256) (c := 923) (by decide)
+  have hvec : ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ + ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ := by
+    rw [add_comm]
+    exact inv_pow_add_inv_pow_le_eq (a := 243) (b := 256) (c := 242) (by decide) (by decide)
+  have hemb : ((2 ^ 1436 : ℕ) : ℝ≥0∞)⁻¹ + ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ := by
+    rw [add_comm]
+    exact (inv_pow_add_inv_pow_le_eq (a := 256) (b := 1436) (c := 255) (by decide) (by decide)).trans
+      (ENNReal.inv_le_inv.mpr ((Nat.cast_le (α := ℝ≥0∞)).mpr
+        (Nat.pow_le_pow_right (by decide : 0 < 2) (by decide : 242 ≤ 255))))
+  have h := kopis768_unified_rom_spread_discharged T hSecVec hSeedT hMsgT hDivT hPkT hCtT
+    hSST hPkhT hCthT hFoT ucfg hKeyDist hEncDist hEncU hEncMask hMaskMsg hEncPk hEncCt
+    hPkSeed_encodePk hEnc_ct (τHalf := 256) (γ := 242) hvec hemb
+    (by simpa only [h512] using hSamVec) hSamEmb hDFR hAead A hqRO hqD
+  refine h.trans ?_
+  simp only [h512, hdiv923]
+  have hm := million_mul_inv_pow_le_eq (a := 923) (c := 903) (by decide)
+  gcongr
+
+/-- **Kopis-1024 Classical-ROM capstone at `γ = 242` (`τ = 2 ^ (-512)`, `εSamVec ≤ 2 ^ (-243)`,
+`εSamEmb ≤ 2 ^ (-256)`).** Specializes `kopis1024_unified_rom_spread_discharged` with
+`εBadMat = 2 ^ (-1205)` and `10 ^ 6 · 2 ^ (-1205) ≤ 2 ^ (-1185)`; all 15 computational terms run
+against real unclamped `ucfg`. -/
+theorem kopis1024_unified_rom_spread_discharged_242
+    (T : XiphosTypes)
+    (hSecVec : T.SecretVec = VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (hSeedT : T.Seed = Bytes 32) (hMsgT : T.Msg = Bytes 32)
+    (hDivT : T.Div = Bytes 11) (hPkT : T.Pk = Bytes xiphos1024Params.pkSize)
+    (hCtT : T.Ct = Bytes xiphos1024Params.ctSize)
+    (hSST : T.SharedSecret = Bytes 32) (hPkhT : T.PkHash = Bytes 32)
+    (hCthT : T.CtHash = Bytes 32) (hFoT : T.FoRand = Bytes 32)
+    (ucfg : UnifiedConfig T
+      (VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (VecR (ZMod xiphos1024Params.p) xiphos1024Params.n xiphos1024Params.ℓ)
+      (PolyT xiphos1024Params) (PolyT xiphos1024Params) (10 ^ 6))
+    (hKeyDist : ∀ s : T.SecretVec,
+      ucfg.cfg.pke.keyCfg.secretDist s = cbdSecretPMF xiphos1024Params (cast hSecVec s))
+    (hEncDist : ucfg.cfg.pke.encSecretDist = cbdSecretPMF xiphos1024Params)
+    (hEncU : ∀ A s', ucfg.cfg.pke.encU A s' = compressToR10 xiphos1024Params (matVecMul A s'))
+    (hEncMask : ∀ b s', ucfg.cfg.pke.encMask b s' =
+      compressToRT xiphos1024Params (vecDot b (vecMap (castQP xiphos1024Params) s')))
+    (hMaskMsg : ∀ mask (m : T.Msg),
+      ucfg.cfg.pke.maskMsg mask m =
+        kopisMaskMsg xiphos1024Params mask (kopis1024Codec.deserializeMsg (cast hMsgT m)))
+    (hEncPk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.encodePk rho b =
+        cast hPkT.symm (kopisEncodePk xiphos1024Params kopis1024Codec (cast hSeedT rho) b))
+    (hEncCt : ∀ ct,
+      ucfg.cfg.encodeCt ct = cast hCtT.symm (kopisEncodeCt xiphos1024Params kopis1024Codec ct))
+    (hPkSeed_encodePk : ∀ (rho : T.Seed) b,
+      ucfg.cfg.alg.pkSeed (ucfg.cfg.encodePk rho b) = rho)
+    (hEnc_ct : ∀ r pk m,
+      (kopis1024Codec.deserializeCt (cast hCtT (ucfg.cfg.alg.pkeEncrypt r pk m))).vecBPrime =
+        compressToR10 xiphos1024Params
+          (matVecMul (ucfg.cfg.genMat (ucfg.cfg.alg.pkSeed pk)) (ucfg.cfg.genSecret r)))
+    (hSamVec : ∀ (rho : T.Seed),
+      admissibleKopisMat xiphos1024Params ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹ (ucfg.cfg.genMat rho) →
+      ∀ c, samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos1024Params)
+        (kopisSpreadVecDist xiphos1024Params (ucfg.cfg.genMat rho) c) ≤ ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹)
     (hSamEmb : ∀ c,
       samplerDistAdvantage ucfg.cfg.genSecret (cbdSecretPMF xiphos1024Params)
         (kopisSpreadEmbedDist xiphos1024Params c) ≤ ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹)
@@ -3652,63 +5583,34 @@ theorem kopis1024_unified_rom_spread_discharged
     (A : UnifiedCcaAdversary T (10 ^ 6)) {qH qD : ℕ}
     (hqRO : ∀ i, A.qRO i ≤ qH) (hqD : A.qD ≤ qD) :
     let τ : ℝ≥0∞ := ((2 ^ 512 : ℕ) : ℝ≥0∞)⁻¹
-    let clampUcfg := clampKopisUnifiedConfig xiphos1024Params kopis1024Codec τ T
-      hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt
     let εBadSingle := ((2 ^ 1205 : ℕ) : ℝ≥0∞)⁻¹ +
       genMatDistAdvantage 1 ucfg.cfg.genMat (kopisBadMatDist xiphos1024Params τ)
     let εBadMulti := ((2 ^ 1185 : ℕ) : ℝ≥0∞)⁻¹ +
       genMatDistAdvantage (10 ^ 6) ucfg.cfg.genMat (kopisBadMatMultiDist xiphos1024Params (10 ^ 6) τ)
     pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist ucfg A true) ≤
-      unifiedCapTotal clampUcfg A qH qD dfrExp ((2 ^ 255 : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
+      unifiedCapTotal ucfg A qH qD dfrExp ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ ε_aead +
       2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti +
-      2 * ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle := by
-  intro τ clampUcfg εBadSingle εBadMulti
-  have hcard {α : Type} [Fintype α] (h : α = Bytes 32) : Fintype.card α = 2 ^ 256 := by
-    subst h; exact card_bytes32
-  have hSpreadC := kopis_clamp_hSpread xiphos1024Params kopis1024Codec hMsgT hPkT hCtT
-    ucfg.cfg.alg ucfg.cfg.genMat ucfg.cfg.genSecret (by decide) (by decide)
-    kopis1024_ephemeral_min_entropy_error_bound.2.2 hSamVec hSamEmb hEnc_ct
-  have hDFR' : ∑' s : T.SecretVec, ucfg.cfg.pke.keyCfg.secretDist s *
-      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
-        pkeMaxKeyDfr ucfg.cfg.alg s
-          (fun j => (ucfg.cfg.diversifiers j, ucfg.cfg.alg.derivePk s (rho j))) ≤
-      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ := by
-    simpa only [hKeyDist] using hDFR
-  have hDFRC : ∑' s : T.SecretVec, clampUcfg.cfg.pke.keyCfg.secretDist s *
-      ∑' rho : Fin (10 ^ 6) → T.Seed, (uniform (Fin (10 ^ 6) → T.Seed)) rho *
-        pkeMaxKeyDfr clampUcfg.cfg.alg s
-          (fun j => (clampUcfg.cfg.diversifiers j, clampUcfg.cfg.alg.derivePk s (rho j))) ≤
-      ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + εBadMulti := by
-    refine (kopis_clamp_hDFR_le xiphos1024Params kopis1024Codec τ hMsgT hPkT hCtT
-      ucfg.cfg.alg ucfg.cfg.genMat ucfg.cfg.genSecret ucfg.cfg.pke.keyCfg.secretDist
-      ucfg.cfg.diversifiers hDFR' kopis1024_badMat_prob_le_tau512).trans ?_
-    exact add_le_add_right (add_le_add_left (million_mul_inv_pow_le_eq (a := 1205) (c := 1185) (by decide)) _) _
-  have hmain := (xiphos_unified_rom_ind_cca2_u12_prob_le clampUcfg hDFRC hSpreadC hAead A).trans
-    (add_le_add le_rfl (spreadBridge_unified_tail_mono hqRO hqD
-      (hcard hSeedT) (hcard hMsgT) (hcard hSST) (hcard hPkhT) (hcard hCthT)))
-  have hcf := kopis_unifiedGame0Dist_clamp_le xiphos1024Params kopis1024Codec τ T
-    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt A false
-    kopis1024_badMat_prob_le_tau512
-  have hct := kopis_unifiedGame0Dist_clamp_le xiphos1024Params kopis1024Codec τ T
-    hSeedT hMsgT hPkT hCtT ucfg hEnc hEncPk hEncCt A true
-    kopis1024_badMat_prob_le_tau512
-  have hdiv : A.qRO .H_div ≤ qH := hqRO .H_div
-  have hcf' : pmfDist (unifiedGame0Dist ucfg A false) (unifiedGame0Dist clampUcfg A false) ≤
-      ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle :=
-    hcf.trans (mul_le_mul_left (by exact_mod_cast (by omega : 10 ^ 6 + A.qRO .H_div + A.qD ≤ 10 ^ 6 + qH + qD)) _)
-  have hct' : pmfDist (unifiedGame0Dist clampUcfg A true) (unifiedGame0Dist ucfg A true) ≤
-      ((10 ^ 6 + qH + qD : ℕ) : ℝ≥0∞) * εBadSingle := by
-    rw [pmfDist_symm]
-    exact hct.trans (mul_le_mul_left (by exact_mod_cast (by omega : 10 ^ 6 + A.qRO .H_div + A.qD ≤ 10 ^ 6 + qH + qD)) _)
-  have htri := (pmfDist_triangle (unifiedGame0Dist ucfg A false)
-      (unifiedGame0Dist clampUcfg A false) (unifiedGame0Dist ucfg A true)).trans
-    (add_le_add hcf' ((pmfDist_triangle _ (unifiedGame0Dist clampUcfg A true) _).trans
-      (add_le_add hmain hct')))
-  refine htri.trans_eq ?_
-  rw [show (2 : ℝ≥0∞) * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * (((2 : ℝ≥0∞) ^ dfrExp)⁻¹ + εBadMulti) =
-      2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ dfrExp)⁻¹ +
-      2 * ((1 + 8 * qH : ℕ) : ℝ≥0∞) * εBadMulti from mul_add _ _ _]
-  ring
+      ((102 * 10 ^ 6 + 4 * qH + 4 * qD : ℕ) : ℝ≥0∞) * εBadSingle := by
+  have h512 : (2 * 256 : ℕ) = 512 := by decide
+  have hdiv1205 : ((2 ^ 1717 : ℕ) : ℝ≥0∞)⁻¹ / ((2 ^ (2 * 256) : ℕ) : ℝ≥0∞)⁻¹ =
+      ((2 ^ 1205 : ℕ) : ℝ≥0∞)⁻¹ :=
+    inv_pow_div_inv_pow_eq (a := 1717) (b := 2 * 256) (c := 1205) (by decide)
+  have hvec : ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ + ((2 ^ 243 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ := by
+    rw [add_comm]
+    exact inv_pow_add_inv_pow_le_eq (a := 243) (b := 256) (c := 242) (by decide) (by decide)
+  have hemb : ((2 ^ 1718 : ℕ) : ℝ≥0∞)⁻¹ + ((2 ^ 256 : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ := by
+    rw [add_comm]
+    exact (inv_pow_add_inv_pow_le_eq (a := 256) (b := 1718) (c := 255) (by decide) (by decide)).trans
+      (ENNReal.inv_le_inv.mpr ((Nat.cast_le (α := ℝ≥0∞)).mpr
+        (Nat.pow_le_pow_right (by decide : 0 < 2) (by decide : 242 ≤ 255))))
+  have h := kopis1024_unified_rom_spread_discharged T hSecVec hSeedT hMsgT hDivT hPkT hCtT
+    hSST hPkhT hCthT hFoT ucfg hKeyDist hEncDist hEncU hEncMask hMaskMsg hEncPk hEncCt
+    hPkSeed_encodePk hEnc_ct (τHalf := 256) (γ := 242) hvec hemb
+    (by simpa only [h512] using hSamVec) hSamEmb hDFR hAead A hqRO hqD
+  refine h.trans ?_
+  simp only [h512, hdiv1205]
+  have hm := million_mul_inv_pow_le_eq (a := 1205) (c := 1185) (by decide)
+  gcongr
 
 /-- Concrete arithmetic check for the discharged spread and bad-matrix terms at
 `(qH, qD) = (2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)` with `M = 10 ^ 6` and `γ = 2 ^ (-255)`. -/
@@ -3744,6 +5646,43 @@ theorem kopis_spread_rom_arith :
         (h2mul (a := 1 + 8 * 2 ^ 64) (b := 1185) (c := 1116) (by decide) (by norm_num))
         (h2mul (a := 10 ^ 6 + 2 ^ 64 + 2 ^ 40) (b := 1205) (c := 1139) (by decide) (by norm_num))).trans
       (inv_pow_add_inv_pow_le_eq (a := 1116) (b := 1139) (c := 1115) (by decide) (by decide))
+
+/-- Concrete arithmetic check for the discharged spread and unclamped coupling terms at
+`γ = 242`, `M = 10 ^ 6`, `(qH, qD) = (2 ^ 48, 2 ^ 32)` and `(2 ^ 64, 2 ^ 40)`. -/
+theorem kopis_spread_rom_arith_242 :
+    ((32 * (2 ^ 32 : ℕ) + 2 * (2 ^ 48 : ℕ) : ℕ) : ℝ≥0∞) * ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ ≤
+      ((2 ^ 192 : ℕ) : ℝ≥0∞)⁻¹ ∧
+    ((32 * (2 ^ 40 : ℕ) + 2 * (2 ^ 64 : ℕ) : ℕ) : ℝ≥0∞) * ((2 ^ 242 : ℕ) : ℝ≥0∞)⁻¹ ≤
+      ((2 ^ 176 : ℕ) : ℝ≥0∞)⁻¹ ∧
+    (2 * ((1 + 8 * 2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 ^ 903 : ℕ) : ℝ≥0∞)⁻¹ +
+        ((102 * 10 ^ 6 + 4 * 2 ^ 64 + 4 * 2 ^ 40 : ℕ) : ℝ≥0∞) * ((2 ^ 923 : ℕ) : ℝ≥0∞)⁻¹ ≤
+      ((2 ^ 833 : ℕ) : ℝ≥0∞)⁻¹) ∧
+    (2 * ((1 + 8 * 2 ^ 64 : ℕ) : ℝ≥0∞) * ((2 ^ 1185 : ℕ) : ℝ≥0∞)⁻¹ +
+        ((102 * 10 ^ 6 + 4 * 2 ^ 64 + 4 * 2 ^ 40 : ℕ) : ℝ≥0∞) * ((2 ^ 1205 : ℕ) : ℝ≥0∞)⁻¹ ≤
+      ((2 ^ 1115 : ℕ) : ℝ≥0∞)⁻¹) := by
+  have hmul_le {a b c : ℕ} (hab : c ≤ b) (h : a ≤ 2 ^ (b - c)) :
+      (a : ℝ≥0∞) * ((2 ^ b : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ c : ℕ) : ℝ≥0∞)⁻¹ := by
+    calc (a : ℝ≥0∞) * ((2 ^ b : ℕ) : ℝ≥0∞)⁻¹
+        ≤ ((2 ^ (b - c) : ℕ) : ℝ≥0∞) * ((2 ^ b : ℕ) : ℝ≥0∞)⁻¹ := by gcongr
+      _ = ((2 ^ c : ℕ) : ℝ≥0∞)⁻¹ := by
+          have hd := inv_pow_div_inv_pow (a := b) (b := b - c) (by omega)
+          rw [ENNReal.div_eq_inv_mul, inv_inv, show b - (b - c) = c by omega] at hd; exact hd
+  have h2mul {a b c : ℕ} (hab : c ≤ b) (h : 2 * a ≤ 2 ^ (b - c)) :
+      2 * (a : ℝ≥0∞) * ((2 ^ b : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ c : ℕ) : ℝ≥0∞)⁻¹ := by
+    rw [show (2 : ℝ≥0∞) * (a : ℝ≥0∞) = ((2 * a : ℕ) : ℝ≥0∞) by
+      rw [Nat.cast_mul, Nat.cast_ofNat]]
+    exact hmul_le hab h
+  refine ⟨hmul_le (by decide) (by norm_num), hmul_le (by decide) (by norm_num), ?_, ?_⟩
+  · exact (add_le_add
+        (h2mul (a := 1 + 8 * 2 ^ 64) (b := 903) (c := 834) (by decide) (by norm_num))
+        (hmul_le (a := 102 * 10 ^ 6 + 4 * 2 ^ 64 + 4 * 2 ^ 40) (b := 923) (c := 856)
+          (by decide) (by norm_num))).trans
+      (inv_pow_add_inv_pow_le_eq (a := 834) (b := 856) (c := 833) (by decide) (by decide))
+  · exact (add_le_add
+        (h2mul (a := 1 + 8 * 2 ^ 64) (b := 1185) (c := 1116) (by decide) (by norm_num))
+        (hmul_le (a := 102 * 10 ^ 6 + 4 * 2 ^ 64 + 4 * 2 ^ 40) (b := 1205) (c := 1138)
+          (by decide) (by norm_num))).trans
+      (inv_pow_add_inv_pow_le_eq (a := 1116) (b := 1138) (c := 1115) (by decide) (by decide))
 
 end ClassicalRomDischarge
 
