@@ -36,6 +36,7 @@ public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
 public import Xiphos.QROM.HonestExperiment
 public import Xiphos.QROM.Resampling
+public import Xiphos.QROM.PolyOracle
 public import Xiphos.QROM.MixedCompressed
 public import Xiphos.QROM.LocalValidation
 public import Xiphos.QROM.CandidateExtraction
@@ -801,6 +802,29 @@ assert_axioms Xiphos.QROM.abs_pmf_tsum_sub_of_goodCoins_le
 assert_axioms Xiphos.QROM.absDiff_resample_coord_le
 assert_axioms Xiphos.QROM.abs_pmf_resample_coord_le
 assert_axioms Xiphos.QROM.resampling_fin2_tight_example
+-- Zhandry 2q-Wise Polynomial Oracle Simulation & P2 Good-Coins Reserve (Xiphos/QROM/PolyOracle.lean)
+assert_axioms Xiphos.QROM.kWiseUniform_iff_inj
+assert_axioms Xiphos.QROM.uniform_kWiseUniform
+assert_axioms Xiphos.QROM.precomp_injective_kWiseUniform
+assert_axioms Xiphos.QROM.truncate_kWiseUniform
+assert_axioms Xiphos.QROM.polyOraclePMF_kWiseUniform
+assert_axioms Xiphos.QROM.galoisFieldToBitVec_isRegularMap
+assert_axioms Xiphos.QROM.bitVecPolyOraclePMF_kWiseUniform
+assert_axioms Xiphos.QROM.exists_bitVec_kWiseUniform_of_card_le
+assert_axioms Xiphos.QROM.simPerfect_permFamily_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_xorOracle_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_single_in_multi_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_multi_subset_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_multi_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_xiphos_single_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_xiphos_multi_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_with_classical_service_of_kWiseUniform
+assert_axioms Xiphos.QROM.simPerfect_with_classical_service_rounds_of_kWiseUniform
+assert_axioms Xiphos.QROM.poly_step_bound_of_bounded
+assert_axioms Xiphos.QROM.goodCoins_distinguish_prob_le
+assert_axioms Xiphos.QROM.goodCoins_poly_bound_prob_le
+assert_axioms Xiphos.QROM.goodCoins_bitVec_poly_bound_prob_le
 assert_axioms Xiphos.QROM.linear_recorded_round_diff_le
 assert_axioms Xiphos.QROM.RecordedHybridChain.hybrid_step_recorded_prob_le
 assert_axioms Xiphos.QROM.RecordedHybridChain.hybrid_telescope_nat_prob_le
