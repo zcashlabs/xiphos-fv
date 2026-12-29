@@ -289,8 +289,9 @@ def U12Outcome.toU12 {α : Type} : U12Outcome α → Xiphos.U12.U12Outcome α
   | .botStage2 => .botStage2
   | .note val => .note val
 
-/-- A hybrid note ciphertext tuple `(epk, C_enc, ct_X)`, used both for `O_Dec^{U12}` decryption
-queries and for the IND-CCA2 challenge `(epk*, C_enc*, ct_X*)`. -/
+/-- Projected hybrid note ciphertext triple `(epk, C_enc, ct_X)`, used both for `O_Dec^{U12}`
+decryption queries and for the pre-fixed selective challenge `(epk*, C_enc*, ct_X*)`. Omits
+wire-level nullifier/commitment inputs, wire parsing, pre-Stage-1 rejection, and full replay. -/
 structure DecapQuery (T : XiphosTypes) where
   /-- Classical ephemeral public key encoding `epk`. -/
   epk : T.Epk
@@ -351,10 +352,11 @@ def decapU12With {T : XiphosTypes} (alg : XiphosAlg T) (s : T.SecretVec)
     else
       .botStage1
 
-/-- **Spec ↔ Security-model bridge for U-12 decryption.** When a `Xiphos.Spec.XiphosPrimitives`
-instance `P` and `Xiphos.U12.NoteLayer P` share `T`'s carrier types and agree with fixed oracle
-tables `O` on `(H_div, H_ct, H_ss, H_pk, H_fo, H_KDF)`, `decapU12With` over
-`XiphosAlg.ofPrimitives P` reproduces `Xiphos.U12.DeferredOrderDecap P L` on all three outcomes. -/
+/-- **Spec ↔ Security-model result-equality bridge for experimental U-12.** When
+`Xiphos.Spec.XiphosPrimitives` `P` and `Xiphos.U12.NoteLayer P` share `T`'s carrier types and agree
+with fixed oracle tables `O` on `(H_div, H_ct, H_ss, H_pk, H_fo, H_KDF)`, `decapU12With` over
+`XiphosAlg.ofPrimitives P` returns the same outcome as `DeferredOrderDecap P L` (result equality
+only; does not certify dummy execution, constant time, or draft closure order). -/
 theorem decapU12With_ofPrimitives_eq_deferredOrderDecap
     {T : XiphosTypes} (P : Xiphos.Spec.XiphosPrimitives) (L : Xiphos.U12.NoteLayer P)
     (hSec : P.SecVec = T.SecretVec) (hSeed : P.Seed = T.Seed)
@@ -489,9 +491,9 @@ theorem decapU12Game0Comp_runTables_eq_decapU12With {T : XiphosTypes} (alg : Xip
       cases alg.checkNote ivkC q.epk pt <;> rfl
     · rw [ite_eq_right hct, ite_eq_right hct]; rfl
 
-/-- **End-to-end Spec ↔ Game 0 link (CF-04):** running `decapU12Game0Comp` over
-`XiphosAlg.ofPrimitives P` on fixed oracle tables `O` agreeing with `(P, L)` reproduces
-`Xiphos.U12.DeferredOrderDecap P L sk` identically on all three outcomes. -/
+/-- **End-to-end Spec ↔ Game 0 result-equality link (CF-04):** running `decapU12Game0Comp` over
+`XiphosAlg.ofPrimitives P` on fixed oracle tables `O` agreeing with `(P, L)` returns the same
+outcome as `DeferredOrderDecap P L sk` (result equality only; not CT or draft-order evidence). -/
 theorem decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap
     {T : XiphosTypes} (P : Xiphos.Spec.XiphosPrimitives) (L : Xiphos.U12.NoteLayer P)
     (hSec : P.SecVec = T.SecretVec) (hSeed : P.Seed = T.Seed)

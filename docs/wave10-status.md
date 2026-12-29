@@ -32,8 +32,8 @@ Allowed statuses: `CLOSED`, `CONDITIONAL`, `PARTIAL`, `OPEN`, `RE-SCOPED`.
 | `hMatchCap` (`matchCap = 1`) & `honestCtCollProb` | **CONDITIONAL** | `colliding_pke_simCandSsSet_ge_two` disproves unconditional `matchCap = 1`. `honestCtCollProb` remains in `compBit`. |
 | DFR numbers (`2⁻¹³⁶`/`2⁻¹⁶⁵` vs `2⁻¹³¹`/`2⁻¹⁵⁹`) | **RE-SCOPED** / **PARTIAL** | `Kopis.DFR` proves conditional fixed-message single-key `2⁻¹³¹`/`2⁻¹⁵⁹` (union-bounded over `10⁶` keys to `2⁻¹¹¹`/`2⁻¹³⁹`), *not* `pkeMaxKeyDfr` or `2⁻¹³⁶`/`2⁻¹⁶⁵` (external assumptions). |
 | CF-08 Assumption A4 spreadness | **PARTIAL** / **CONDITIONAL** | Legacy `FixedKeySeededSpreadAssumptionA4` disproved for all `γ > 0` at `pk = ⟨0, 0⟩` (`not_fixedKeySeededSpreadAssumptionA4_of_pos`). Repaired `AdmissibleKeySeededSpreadAssumptionA4` remains unproved for real Kopis. |
-| CF-04 Game 0 ↔ `DeferredOrderDecap` bridge / `H_kg` / seeded MLWR | **CLOSED** (links) / **CONDITIONAL** (`H_kg`, seeded MLWR) | `decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap` closed; deterministic `H_kg` and `seededMlwrAdvantage` remain explicit assumptions. |
-| CF-06 & CF-10 Wire-PK `(ρ, b)` unlinkability | **CLOSED** (wire-PK) / **RE-SCOPED** (legacy matrix-only) | Both classical and QROM capstones now expose wire-PK `(ρ, b)` directly; `const_genMat_hides_seed_from_matrix_view` documents the legacy matrix-only limitation. |
+| CF-04 Game 0 ↔ `DeferredOrderDecap` bridge / `H_kg` / seeded MLWR | **CLOSED** (links, result-only) / **CONDITIONAL** (`H_kg`, seeded MLWR) | `decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap` proves result equality only (output independent of fallback `z`; not CT or dummy-execution evidence; U-12 is experimental, not draft-compliant); deterministic `H_kg` and `seededMlwrAdvantage` remain explicit assumptions. |
+| CF-06 & CF-10 Wire-PK `(ρ, b)` unlinkability | **CLOSED** (wire-PK, no-coll) / **RE-SCOPED** (legacy matrix-only) | `adaptive_seeded_unlinkability_prob_le` and QROM seeded capstones expose wire-PK `(ρ, b)` directly (equal seeds discarded in QROM `probQromGuessNoColl`, wallet-`0` priority in `probQromGuessRaw`, fixed `baseTables` and `sched`); concrete classical capstones `xiphos{768,1024}_unlinkability_capstone` (`Capstones.lean:642-647,695-700`) retain matrix-only views (`const_genMat_hides_seed_from_matrix_view`). |
 | CF-09 Shallow CT trace model (`CTComp` / `Stage1LeafCTContracts`) | **PARTIAL** / **RE-SCOPED** | `isCT_pure_accepts_secret_branch` and `vacuous_empty_contracts_leak_nil` witness model boundaries; `Stage1LeafCTContracts` are external per-leaf hardware/compiler assumptions. |
 | CI gates (M-8) | **CLOSED** (snapshot-pinned) | Pinned full action SHAs + tracked `vectors/xiphos768.json` with `--require-ref` (see §5 limits). |
 
@@ -58,7 +58,7 @@ Allowed statuses: `CLOSED`, `CONDITIONAL`, `PARTIAL`, `OPEN`, `RE-SCOPED`.
 | `mat_seed` secrecy (F-01) | Secret key not reused with plain Kopis (`DOMSEP_KGEXPAND = 0x01`) | Required precondition |
 | Arithmetic conjuncts `2⁻⁸²/2⁻⁶⁶`, `2⁻¹¹¹/2⁻⁹⁵` | Config-independent ROM+DFR arithmetic checks excluding `γ`, AEAD, `genSecret`, and MLWR | Pure arithmetic (under assumed `dfrExp`) |
 
-### 2.2 Headline: Wire-PK `(ρ, b)` Unlinkability (Classical ROM & QROM)
+### 2.2 Headline: Wire-PK `(ρ, b)` Unlinkability (Classical ROM & QROM; QROM equal seeds discarded, fixed `baseTables` / `sched`)
 - Classical: `Xiphos.Security.adaptive_seeded_unlinkability_prob_le`
 - QROM: `Xiphos.QROM.xiphos_interactive_qrom_seeded_unlinkability_prob_le`
 - QROM capstones (rewired in Wave 10): `Xiphos.QROM.Capstones.xiphos{768,1024}_qrom_unlinkability_capstone`
@@ -66,20 +66,22 @@ Allowed statuses: `CLOSED`, `CONDITIONAL`, `PARTIAL`, `OPEN`, `RE-SCOPED`.
 | Hypothesis / Term | Exact Lean Role / Statement | Known Satisfiable? |
 |---|---|---|
 | `mlwrAdvantage (cfg.ofSeeded genMat) (M + 1)` | Two one-shot `(M+1)`-block **seeded** Decision-MLWR advantages (`768,000,768` / `1,024,001,024` scalar samples) | Computational assumption |
-| `mat_seed` secrecy (F-01) | Explicit `ms0 = ms1` term charged (`(2 * q_div + 1)/|Seed|` classically; `1/|Seed| + 4 * q_div / √|Seed|` in QROM); assumes no external `mat_seed` leak | Required precondition |
+| `baseTables` & fixed `sched` (QROM only) | Non-`H_div` tables and unprogrammed `H_div` rows fixed to `baseTables`; no full shared-table collision game; `sched` fixed before `UnlinkabilityView` (`initStateOf`, unitaries, `queryExtractOf`, `outProjOf` may depend on view/transcript) | Model scope |
+| `mat_seed` secrecy (F-01) | Classically charges `(2 * q_div + 1)/\|Seed\|`. In QROM, `probQromGuessNoColl` scores `ms0 = ms1` as `0`, and `1/\|Seed\|` bridges to wallet-`0`-priority `probQromGuessRaw` (plus `4 * q_div / √\|Seed\|`), not a full shared-table collision game; assumes no external `mat_seed` leak | Required precondition |
 | Legacy matrix-only capstones (`xiphos{768,1024}_unlinkability_capstone`, `xiphos_interactive_qrom_unlinkability_prob_le`) | Additionally carry `genMatDistAdvantage` / `unlinkGenMatAdv` because they hide `ρ` behind `genMat ρ` (`const_genMat_hides_seed_from_matrix_view`) | Computational assumption |
 
-### 2.3 Conditional QROM Sub-Reductions (NOT Headline)
+### 2.3 Conditional QROM Sub-Reductions (NOT Headline; requires `0 < qRO .H_FO + qRO .H_ss`, fixed `sched`, projected `DecapQuery`)
 - `Xiphos.QROM.live_hop12_conditional_prob_le` (`LiveCapstone.lean:2475`)
 - `Xiphos.QROM.honest_live_qrom_ind_cca2_u12_prob_le` (`LiveCapstone.lean:3498`)
 - `Xiphos.QROM.Capstones.xiphos{768,1024}_live_qrom_ind_cca2_u12_conditional_of_hop12` (`QROM/Capstones.lean:311,347`)
 
 | Hypothesis / Term | Exact Lean Role / Statement | Known Satisfiable? |
 |---|---|---|
+| Positive query premise `0 < qRO .H_FO + qRO .H_ss` | Required by `honest_live_qrom_ind_cca2_u12_prob_le` and `leakage_augmented_qrom_ind_cca2_prob_le` (stripped adversary). Note `reducedLiveHop12_q0_witness_exists` (Wave 12) has `qRO = 0` and does **not** satisfy it | Required premise |
 | `W12 : ∀ b, LiveHop12Witness ...` | Carries `pkHashNoColl`, real sampled `hKdf`, `ffpGame := canonicalMFfpNgGameOfCfg cfg`, `kdfG`/`kdfH` pinned to `programHKdf`/`ctx.hKdf`, and explicit `εTable13`/`εTable32` gaps. **Still witness-chosen (C3):** `kdfAlg`/`kdfProj`, `intOtherDecap`/`intRealDecap`, `diffOtherDecap`/`diffRealDecap`, `extSpecs`/`extFinalSteps`/`extProj`/`extInit`, `ffpChain`/`ffpInit`/`ffpPreStep`/`ffpRS`/`ffpLastState`/`ffpReadCand`. | Only `qD = 0` smoke test `c1Hop12Witness` exists; **no non-degenerate `qD ≥ 1` witness constructed** |
 | `εTable13`, `εTable32` | Explicit nonnegative gaps separating programmed `honestGame1Tables` from unprogrammed `honestGame3Tables` (Fable C2). Placed inside `liveHop12Bound` / `compBit`, **outside** `liveQromStatOverhead`. | **Unreduced** (not bounded by OW-CPA/MLWR in Lean) |
 | `matchCap` / `hMatchCap` | Bounds `(simCandSsSet ...).card ≤ matchCap` over all samples, `hFO` tables, and non-challenge `q`. `matchCap = 1` is disproved for colliding PKEs (`colliding_pke_simCandSsSet_ge_two`). | Conditional on PKE non-collision / assumed `matchCap` |
-| Unbounded `liveSimOracleFull` & fixed `msgEnum` | Unused decorative `hMsgComplete` dropped in Wave 10; theorems hold for any fixed `msgEnum : List T.Msg`. Faithful simulation of the full message space requires passing a complete `msgEnum`. | Computational-model scope (unbounded brute-force simulator) |
+| Unbounded `liveSimOracleFull` & fixed `msgEnum` | Unused decorative `hMsgComplete` dropped in Wave 10; theorems hold for any fixed `msgEnum : List T.Msg`. Empty `msgEnum = []` rejects every simulated decapsulation; faithful simulation requires a complete `msgEnum`. | Computational-model scope (unbounded brute-force simulator) |
 | `honestCtCollProb` & `liveOwStepBound` | Inside `compBit` (excluded from `liveQromStatOverhead`); `liveOwStepBound` reduces to seeded OW-CPA (`liveOwStepBound_le_owCpa_sqrt`). | Computational / collision assumptions |
 | `δInd` & `mFfpNgBitGuessAdv` | Fixed-candidate premise `∀ c, Pr_sec[Fail] ≤ δInd` (distinct from `pkeMaxKeyDfr`); `2⁻¹³⁶`/`2⁻¹⁶⁵` in `_stat_overhead_arith` / `_vs_hhk17_conditional_arith` / `canonical_mFfpNg_kopis_no_cliff` are **external unproved assumptions**. | External assumption |
 | `γ`-spreadness (`γ ≤ 255`) | `kopis{768,1024}_randmat_cbd_helper` is a random-matrix CBD helper only and does **not** prove fixed-key `H_FO`-seed spreadness (`AdmissibleKeySeededSpreadAssumptionA4`). | External assumption |

@@ -18,10 +18,11 @@ live QROM proof (`HonestExperiment` → `LiveCapstone`) and `SideChannelBridge`,
 joint-`H_div` interactive 7-oracle QROM diversified public-key unlinkability theorems:
 
 * **Wire public-key `(ρ, b)` unlinkability (`xiphos_interactive_qrom_seeded_unlinkability_prob_le`)**:
-  exposes the exact transmitted seed-plus-sample view `(ρ, b)` (matching `kopisEncodePk`), proves
-  raw-seed consistency with `H_div(ms_i, d) = toSeedEquiv.symm (rho_i d)`, handles the `ms0 = ms1`
-  collision explicitly (`1 / |T.Seed|`), and reduces to two `(M + 1)`-block seeded Decision-MLWR
-  advantages over `E.cfg.ofSeeded E.genMat` (zero `genMat`-hiding gap).
+  exposes `(ρ, b)` (matching `kopisEncodePk`), **scores equal master seeds `ms0 = ms1` as `0`**
+  (`probQromGuessNoColl`), fixes non-`H_div` tables and unprogrammed `H_div` rows to `baseTables`
+  (no full shared-table collision game; `probQromGuessRaw` gives wallet `0` priority on equality),
+  fixes `sched` before the view, and reduces to two `(M + 1)`-block seeded Decision-MLWR terms
+  over `E.cfg.ofSeeded E.genMat` (no `genMat`-hiding gap).
 * **Matrix-only unlinkability (`xiphos_interactive_qrom_unlinkability_prob_le`, legacy)**:
   models the strictly weaker `(genMat ρ, b)` view hiding `ρ`, decoupling `genMat` via
   `unlinkGenMatAdv`.
@@ -299,7 +300,8 @@ noncomputable def unlinkGenMatAdv {Seed Matrix : Type*} [Fintype Seed] [Nonempty
   pmfDist (((uniform (Fin k → Seed)).map fun r j => genMat (r j)).bind D)
     ((uniform (Fin k → Matrix)).bind D)
 
-/-- Interactive 7-oracle quantum unlinkability adversary (`qD = 0`). -/
+/-- Interactive 7-oracle quantum unlinkability adversary (`qD = 0`). The oracle schedule `sched`
+is fixed before `UnlinkabilityView`; `initStateOf`, unitaries, and `outProjOf` may depend on it. -/
 structure InteractiveUnlinkQAdv (T : XiphosTypes) (Matrix Sample : Type)
     [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
     (M m : ℕ) (W : Type) [Fintype W] [DecidableEq W] where
@@ -424,7 +426,8 @@ def InteractiveUnlinkEnv.oracle1 (ms1 : T.Seed) (rho1 : T.Div → T.Seed)
   if p.1 = ms1 then E.toSeedEquiv.symm (rho1 p.2) else E.baseTables .H_div p
 
 /-- `H_div` table with `mat_seed_0` programmed to `toSeedEquiv.symm (rho0 d)` and `mat_seed_1`
-programmed to `toSeedEquiv.symm (rho1 d)`. -/
+programmed to `toSeedEquiv.symm (rho1 d)` (wallet `0` takes priority if `ms0 = ms1`; unprogrammed
+rows come from fixed `E.baseTables .H_div`). -/
 def InteractiveUnlinkEnv.oracle01 (ms1 ms0 : T.Seed) (rho1 rho0 : T.Div → T.Seed)
     (p : T.Seed × T.Div) : BitVec m :=
   letI := T.decEqSeed
@@ -770,8 +773,9 @@ theorem unlink_decoupled_to_mlwr_le :
   rw [hswap] at h0
   exact (abs_sub_le (E.probDecoupledGuess A) (μMid' true).toReal _).trans (add_le_add h0 h1)
 
-/-- **Joint-`H_div` Interactive 7-Oracle QROM Diversified Public-Key Unlinkability (no `ms0 = ms1`
-cutoff).** -/
+/-- **Matrix-Only Interactive 7-Oracle QROM Unlinkability (`probQromGuessRaw`, no `ms0 = ms1`
+cutoff).** Gives wallet `0` priority on `ms0 = ms1` and fixes non-`H_div` tables and unprogrammed
+`H_div` rows to `baseTables` (no full shared-table collision game); `sched` is fixed beforehand. -/
 theorem xiphos_interactive_qrom_unlinkability_raw_prob_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     E.probQromGuessRaw A ≤
@@ -792,11 +796,10 @@ theorem xiphos_interactive_qrom_unlinkability_raw_prob_le :
   linarith [unlink_step0_le E A, unlink_step1_le E A, unlink_decoupled_to_mlwr_le E A,
     unlinkGuessGame_toReal_le E.cfg M (unlinkMlwrAdv E A)]
 
-/-- **Joint-`H_div` Interactive 7-Oracle QROM Diversified Public-Key Unlinkability.** Samples
-`rho0, rho1 : T.Div → T.Seed` inside the expectation, constructs `view`'s matrices from
-`genMat (rho_i (divs.wallet_i j))`, programs `H_div(ms_i, d) = toSeedEquiv.symm (rho_i d)`,
-handles the `ms0 = ms1` collision explicitly (`1 / |T.Seed|`), and decouples `genMat` via
-`unlinkGenMatAdv`. -/
+/-- **Legacy Matrix-Only Interactive 7-Oracle QROM Unlinkability (`probQromGuessNoColl`).**
+Hides `ρ` behind `genMat ρ`, **scores `ms0 = ms1` as `0`** (collisions discarded), fixes
+non-`H_div` tables and unprogrammed `H_div` rows to `baseTables` (no full shared-table game),
+fixes `sched` before the view, and decouples `genMat` via `unlinkGenMatAdv`. -/
 theorem xiphos_interactive_qrom_unlinkability_prob_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     E.probQromGuessNoColl A ≤
@@ -818,7 +821,8 @@ end UnlinkAssembly
 /-! ## Wire public-key `(ρ, b)` joint-`H_div` interactive 7-oracle QROM unlinkability (CF-06/CF-10) -/
 
 /-- Wire public-key `(ρ, b)` interactive 7-oracle QROM unlinkability adversary (`qD = 0`).
-Receives `UnlinkabilityView T.Seed Sample M` (pairs `(ρ, b)` matching `kopisEncodePk`). -/
+Receives `UnlinkabilityView T.Seed Sample M` (pairs `(ρ, b)` matching `kopisEncodePk`).
+The oracle schedule `sched` is fixed before the view. -/
 abbrev InteractiveSeededUnlinkQAdv (T : XiphosTypes) (Sample : Type)
     [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS] [Fintype T.Epk]
     (M m : ℕ) (W : Type) [Fintype W] [DecidableEq W] :=
@@ -868,7 +872,8 @@ def InteractiveSeededUnlinkEnv.oracle1 (ms1 : T.Seed) (rho1 : T.Div → T.Seed)
   if p.1 = ms1 then E.toSeedEquiv.symm (rho1 p.2) else E.baseTables .H_div p
 
 /-- `H_div` table with `mat_seed_0` programmed to `toSeedEquiv.symm (rho0 d)` and `mat_seed_1`
-programmed to `toSeedEquiv.symm (rho1 d)`. -/
+programmed to `toSeedEquiv.symm (rho1 d)` (wallet `0` takes priority if `ms0 = ms1`; unprogrammed
+rows come from fixed `E.baseTables .H_div`). -/
 def InteractiveSeededUnlinkEnv.oracle01 (ms1 ms0 : T.Seed) (rho1 rho0 : T.Div → T.Seed)
     (p : T.Seed × T.Div) : BitVec m :=
   letI := T.decEqSeed
@@ -1138,8 +1143,8 @@ theorem probDecoupledGuessSeeded_eq_mlwr_game :
 
 /-- **Wire public-key `(ρ, b)` Interactive 7-Oracle QROM Unlinkability (`probQromGuessRaw`, no
 `ms0 = ms1` cutoff).** Gives wallet `0` priority in the shared `H_div` table on equal master seeds
-and fixes non-`H_div` tables to `baseTables` (no full shared-table collision game); oracle schedule
-`sched` is fixed before the public view. -/
+and fixes non-`H_div` tables and unprogrammed `H_div` rows to `baseTables` (no full shared-table
+collision game); oracle schedule `sched` is fixed before the public view. -/
 theorem xiphos_interactive_qrom_seeded_unlinkability_raw_prob_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     E.probQromGuessRaw A ≤
@@ -1161,9 +1166,9 @@ theorem xiphos_interactive_qrom_seeded_unlinkability_raw_prob_le :
 
 /-- **Wire public-key `(ρ, b)` Interactive 7-Oracle QROM Unlinkability (`probQromGuessNoColl`,
 CF-06/CF-10).** Exposes `(ρ, b)` (matching `kopisEncodePk`), **scores equal master seeds
-`ms0 = ms1` as `0`** (collision discarded), fixes non-`H_div` tables to `baseTables` (no full
-shared-table game), fixes oracle schedule `sched`, and reduces to two `(M + 1)`-block seeded
-Decision-MLWR advantages over `E.cfg.ofSeeded E.genMat` (no `genMat`-hiding gap). -/
+`ms0 = ms1` as `0`** (collision discarded), fixes non-`H_div` tables and unprogrammed `H_div` rows
+to `baseTables` (no full shared-table game), fixes oracle schedule `sched`, and reduces to two
+`(M + 1)`-block seeded Decision-MLWR advantages over `E.cfg.ofSeeded E.genMat` (no `genMat` gap). -/
 theorem xiphos_interactive_qrom_seeded_unlinkability_prob_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     E.probQromGuessNoColl A ≤

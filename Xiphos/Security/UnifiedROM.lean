@@ -16,7 +16,8 @@ public import Xiphos.Security.Game234
 # Unified Classical-ROM Selective Hybrid Confidentiality + Experimental U-12 Reduction
 
 This module closes the cross-hop adversary wiring boundary by driving all five games
-(`unifiedGame0Dist` through `unifiedGame4Dist`) with a **single adaptive `UnifiedCcaAdversary`**
+(`unifiedGame0Dist` through `unifiedGame4Dist`) with a **single post-challenge adaptive
+`UnifiedCcaAdversary`**
 operating over the seven domain-separated random oracles (`xiphosOracleSpec T`) and the
 three-outcome `O_Dec^{U12}` decryption oracle (`botStage1 | botStage2 | note`), while exposing the
 classical incoming viewing key `ivk_c` in `PublicView T M`.
@@ -66,8 +67,9 @@ classical incoming viewing key `ivk_c` in `PublicView T M`.
   AEAD IND-CPA (`aeadIndCpaAdvantage`), one-ciphertext AEAD INT-CTXT (`aeadIntCtxtAdvantage`),
   unqueried-key AEAD integrity (`ε_aead`), key-averaged multi-key DFR (`𝔼[pkeMaxKeyDfr] ≤ δ_DFR` —
   external assumption, not derived from `Kopis.DFR`'s single-key fixed-message bound), and
-  ciphertext spreadness (`γ`). Full hybrid CCA2 with `dq.ctX = ct*` mathematically requires AEAD
-  INT-CTXT (a malleable IND-CPA cipher fails Game 1 → Game 2 on `(epk*, c', ct*)`). Superposition
+  ciphertext spreadness (`γ`). Selective hybrid confidentiality with `dq.ctX = ct*` mathematically
+  requires AEAD INT-CTXT (a malleable IND-CPA cipher fails Game 1 → Game 2 on `(epk*, c', ct*)`).
+  Superposition
   QROM semantics remain outside the classical `MultiOracleComp` kernel.
 -/
 

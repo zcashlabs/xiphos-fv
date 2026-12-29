@@ -38,10 +38,10 @@ public import Xiphos.Leakage.SideChannelBridge
 # Xiphos Trusted Definitions & Single-File Audit Entrypoint
 
 Single-file, zero-proof TCB audit entrypoint for the Xiphos formalization (updated for Wave 12).
-Re-exports (via transparent `abbrev` aliases) every headline definition, bridge, cryptographic
-assumption, residual hypothesis, negative counterexample, canonical Game 0 experiment, headline
-classical-ROM theorem, and conditional QROM sub-reduction statement that an external auditor
-needs to inspect.
+Re-exports (via transparent `abbrev` aliases) the primary definitions, bridges, cryptographic
+assumptions, residual hypotheses, negative counterexamples, canonical Game 0 experiments, headline
+classical-ROM theorems, and conditional QROM sub-reduction statements for external review
+(additional unaliased carriers are indexed in item 3 below).
 
 Contains **no `sorry`, no bespoke `axiom`, no `native_decide`, and no proof bodies**.
 See `docs/wave12-status.md` (extending `docs/wave11-status.md` and `docs/wave10-status.md`) for
@@ -64,8 +64,10 @@ the authoritative per-finding status and residual-assumptions ledger.
    `HonestMlwrBridge`, `liveOwStepBound`, `honestCtCollProb`, `simCandSsSet`, and external
    `Stage1LeafCTContracts`.
    Unaliased definitions indexed here for auditors (no extra `abbrev` added in this prose-only
-   pass): `UnifiedCcaAdversary`, `InteractiveXiphosQAdv`, `InteractiveSeededUnlinkQAdv`,
-   `unlinkRomSeededTrueGuessGame`, `KopisCoeffTailBound`, and `ReducedLiveHop12Witness`.
+   pass): `UnifiedCcaAdversary`, `AdaptiveSeededUnlinkabilityAdversary`, `InteractiveXiphosQAdv`,
+   `InteractiveSeededUnlinkQAdv`, `InteractiveSeededUnlinkEnv`, `probQromGuessNoColl`,
+   `probQromGuessRaw`, `unlinkRomSeededTrueGuessGame`, `KopisCoeffTailBound`, and
+   `ReducedLiveHop12Witness`.
 4. **Experiment Configurations & Canonical ROM / QROM Game 0** — `UnifiedConfig`,
    `HonestQromConfig`, `HonestCtxNoSsKdf`, `unifiedGame0Dist`, `decapU12Game0Comp`,
    `probHonestGame0`, `firstCandidate`, `liveSimOracleFull`, `mkSecretFreeMFfpNgAdv`, and coupled
@@ -101,18 +103,19 @@ the authoritative per-finding status and residual-assumptions ledger.
   `xiphos_interactive_qrom_seeded_unlinkability_prob_le` and
   `xiphos{768,1024}_qrom_unlinkability_capstone` score equal master seeds (`ms0 = ms1`) as `0`
   (`probQromGuessNoColl`), while `probQromGuessRaw` gives wallet `0` priority in the shared table
-  on equality and fixes non-`H_div` tables to `baseTables` (no full shared-table collision game).
-  In `InteractiveXiphosQAdv`, the oracle schedule `sched` (oracle names, order, and query counts
-  between classical decapsulations) is fixed before the public view; only unitaries adapt to the
-  view and transcript.
+  on equality and fixes non-`H_div` tables and unprogrammed `H_div` rows to `baseTables` (no full
+  shared-table collision game). In `InteractiveXiphosQAdv`, the oracle schedule `sched` (oracle
+  names, order, and query counts between classical decapsulations) is fixed before the public view;
+  `initStateOf`, unitaries, `queryExtractOf`, and `outProjOf` may adapt to the view/transcript.
 - **Projected decapsulation queries & experimental U-12**:
   `DecapQuery` is the projected triple `(epk, aeadCt, ctX)` with total `kaAgree`; nullifier and
   commitment are captured only by the fixed `checkNote` callback rather than independent per-query
   adversary inputs. Wire-output parsing, malformed inputs failing before Stage 1, and full wire
-  replay rules are unresolved. The `Spec ↔ Model` / U-12 bridge (`decapU12With_ofPrimitives_*`)
-  proves **result equality only** under matching functions and tables (fixed-table output is
-  independent of fallback secret `z`; failure returns before comparing reconstructed ciphertext),
-  not dummy execution or constant time. The U-12 deferred check order is **experimental**, not
+  replay rules are unresolved. The `Spec ↔ Model` / Game 0 result-equality bridges
+  (`decapU12With_ofPrimitives_*`, `decapU12Game0Comp_*`) prove **result equality only** under
+  matching functions and tables (fixed-table output is independent of fallback secret `z`; failure
+  returns before comparing reconstructed ciphertext), not dummy execution or constant time. The U-12
+  deferred check order is **experimental**, not
   draft-compliant (`note_encryption.rs` in the drafted path branches on tag and note failures).
 - **Conditional QROM Hop 1 → 2 (`LiveHop12Witness`)**: `honest_live_qrom_ind_cca2_u12_prob_le`
   eliminates `hOwStep` internally (`live_game225_to_game25_ow_le`), drops the unused decorative
@@ -156,10 +159,9 @@ abbrev XiphosAlg := @Xiphos.Security.XiphosAlg
 protocol specification `Xiphos.Spec.XiphosPrimitives`. -/
 abbrev XiphosAlg_ofPrimitives := @Xiphos.Security.XiphosAlg.ofPrimitives
 
-/-- Berik U-12 deferred-order two-stage decapsulation specification (`botStage1 | botStage2 | note`).
-Stage 1 runs KDF, AEAD decryption, diversifier extraction, and **Xiphos FO re-encryption**
-(`FoValid`); Stage 2 runs classical note checks (`checkNote`: lead byte, `pk_d`, `epk`, `cm*`)
-only after Stage 1 accepts. -/
+/-- Experimental U-12 deferred-order two-stage decapsulation (`botStage1 | botStage2 | note`,
+not draft-compliant). Stage 1 runs KDF, AEAD decryption, diversifier extraction, and Xiphos FO
+re-encryption (`FoValid`); Stage 2 runs `checkNote` only after Stage 1 accepts. -/
 abbrev DeferredOrderDecap := @Xiphos.U12.DeferredOrderDecap
 
 /-- Model-level Berik U-12 decapsulation function parameterized by `XiphosAlg`, secret key `s`,
@@ -175,13 +177,15 @@ constant time, or compliance with the drafted non-deferred closure order. -/
 abbrev decapU12With_ofPrimitives_eq_deferredOrderDecap :=
   @Xiphos.Security.decapU12With_ofPrimitives_eq_deferredOrderDecap
 
-/-- **Game 0 Linking Lemma (CF-04)**: running `decapU12Game0Comp` on fixed tables `O` equals
-`decapU12With` with `rhoOf d := O .H_div (matSeed, d)`. -/
+/-- **Game 0 Result-Equality Linking Lemma (CF-04)**: on fixed tables `O`, `decapU12Game0Comp`
+returns the same outcome as `decapU12With` (`rhoOf d := O .H_div (matSeed, d)`). Result equality
+only (independent of `z`; not dummy-execution or constant-time evidence). -/
 abbrev decapU12Game0Comp_runTables_eq_decapU12With :=
   @Xiphos.Security.decapU12Game0Comp_runTables_eq_decapU12With
 
-/-- **End-to-End `Spec ↔ Game 0` Bridge Theorem (CF-04)**: running `decapU12Game0Comp` over
-`XiphosAlg.ofPrimitives` on fixed tables `O` equals `DeferredOrderDecap`. -/
+/-- **End-to-End `Spec ↔ Game 0` Result-Equality Bridge (CF-04)**: under matching functions and
+fixed tables `O`, `decapU12Game0Comp` over `XiphosAlg.ofPrimitives` returns the same outcome as
+`DeferredOrderDecap` (result equality only; not CT or draft-closure evidence). -/
 abbrev decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap :=
   @Xiphos.Security.decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap
 
@@ -356,9 +360,9 @@ derives all `M` diversified public keys from a single `matSeed`, and executes th
 adversary against real `decapU12Game0Comp` with all 7 random oracles live. -/
 noncomputable abbrev unifiedGame0Dist := @Xiphos.Security.unifiedGame0Dist
 
-/-- Real classical-ROM Game 0 Berik U-12 decapsulation oracle computation (with `z` and `H_fb`
-live for implicit-rejection fallback). Linked to `decapU12With` / `DeferredOrderDecap` via
-`decapU12Game0Comp_ofPrimitives_runTables_eq_deferredOrderDecap`. -/
+/-- Real classical-ROM Game 0 experimental U-12 decapsulation oracle computation (queries `H_fb`
+with `z` on failure, though fixed-table outcome is independent of `z` and never returns a fallback
+key). Linked for result equality only to `decapU12With` / `DeferredOrderDecap`. -/
 abbrev decapU12Game0Comp := @Xiphos.Security.decapU12Game0Comp
 
 /-- **Canonical Honest Live Interactive QROM Game 0 Acceptance Probability**:
@@ -372,9 +376,8 @@ abbrev firstCandidate := @Xiphos.QROM.firstCandidate
 
 /-- Live QROM Game 2–3 simulator oracle performing consistent `programHFO` and internal classical
 `H_ss`/`H_KDF` routing for non-challenge ciphertexts. Unbounded total-table brute-force simulator
-over `msgEnum × Fin M` (Wave 10 dropped the unused decorative `hMsgComplete` hypothesis from the
-live theorem; faithful simulation of the full message space requires passing a complete
-`msgEnum`). -/
+over `msgEnum × Fin M` (passing `msgEnum = []` rejects every simulated decapsulation; Wave 10
+dropped the unused decorative `hMsgComplete` hypothesis from the live theorem). -/
 abbrev liveSimOracleFull := @Xiphos.QROM.liveSimOracleFull
 
 /-- Secret-free reduction adapter constructing a `CanonicalMFfpNgGame` adversary from a QROM
@@ -434,20 +437,21 @@ abbrev adaptive_seeded_unlinkability_prob_le :=
 
 /-- **Wire-PK `(ρ, b)` Interactive QROM Unlinkability Theorem** (CF-06): exposes raw seed `ρ`
 and reduces `probQromGuessNoColl` (**equal master seeds `ms0 = ms1` discarded / scored `0`**;
-non-`H_div` tables fixed to `baseTables`; no full shared-table collision game) to `1/2 + 1/|Seed| +
-4·qDiv/√|Seed| + 2` seeded Decision-MLWR advantages. Fixed oracle schedule `sched`. -/
+non-`H_div` tables and unprogrammed `H_div` rows fixed to `baseTables`; no full shared-table
+collision game) to `1/2 + 1/|Seed| + 4·qDiv/√|Seed| + 2` seeded Decision-MLWR advantages. Fixed
+oracle schedule `sched`. -/
 abbrev xiphos_interactive_qrom_seeded_unlinkability_prob_le :=
   @Xiphos.QROM.xiphos_interactive_qrom_seeded_unlinkability_prob_le
 
 /-- **Xiphos-768 Wire-PK `(ρ, b)` QROM Unlinkability (`M = 10⁶`, `|Seed| = 2²⁵⁶`).**
-Equal master seeds discarded (`probQromGuessNoColl`), non-`H_div` tables fixed to `baseTables`,
-fixed oracle schedule; no full shared-table game or `genMat`-hiding gap. -/
+Equal master seeds discarded (`probQromGuessNoColl`), non-`H_div` tables and unprogrammed `H_div`
+rows fixed to `baseTables`, fixed oracle schedule; no full shared-table game or `genMat` gap. -/
 abbrev xiphos768_qrom_unlinkability_capstone :=
   @Xiphos.QROM.Capstones.xiphos768_qrom_unlinkability_capstone
 
 /-- **Xiphos-1024 Wire-PK `(ρ, b)` QROM Unlinkability (`M = 10⁶`, `|Seed| = 2²⁵⁶`).**
-Equal master seeds discarded (`probQromGuessNoColl`), non-`H_div` tables fixed to `baseTables`,
-fixed oracle schedule; no full shared-table game or `genMat`-hiding gap. -/
+Equal master seeds discarded (`probQromGuessNoColl`), non-`H_div` tables and unprogrammed `H_div`
+rows fixed to `baseTables`, fixed oracle schedule; no full shared-table game or `genMat` gap. -/
 abbrev xiphos1024_qrom_unlinkability_capstone :=
   @Xiphos.QROM.Capstones.xiphos1024_qrom_unlinkability_capstone
 
@@ -527,21 +531,22 @@ variant. Classical ROM only. -/
 abbrev xiphos1024_unlinkability_capstone :=
   @Xiphos.Capstones.xiphos1024_unlinkability_capstone
 
-/-- **Legacy Joint-`H_div` Interactive QROM Matrix-Only Unlinkability Theorem** (hides `ρ` behind
-`genMat ρ`; see `xiphos_interactive_qrom_seeded_unlinkability_prob_le` for wire-PK `(ρ, b)`). -/
+/-- **Legacy Matrix-Only Interactive QROM Unlinkability** (hides `ρ` behind `genMat ρ`, scores
+`ms0 = ms1` as `0`, fixes non-`H_div` tables and unprogrammed `H_div` rows to `baseTables`, fixed
+`sched`; see `xiphos_interactive_qrom_seeded_unlinkability_prob_le` for wire-PK `(ρ, b)`). -/
 abbrev xiphos_interactive_qrom_unlinkability_prob_le :=
   @Xiphos.QROM.xiphos_interactive_qrom_unlinkability_prob_le
 
-/-- **Classical-ROM Constant-Time Leakage Transfer Theorem**: any adversary observing the live
-`(stage1U12CT ...).2` Stage-1 trace gets zero extra advantage over
-`xiphos_unified_rom_ind_cca2_u12_prob_le` (conditional on external `Stage1LeafCTContracts`). -/
+/-- **Classical-ROM Leakage Transfer (Selective Hybrid Confidentiality + Experimental U-12)**:
+zero extra advantage over `xiphos_unified_rom_ind_cca2_u12_prob_le` given external
+`Stage1LeafCTContracts` (shallow trace model only; not compiled-binary CT evidence). -/
 abbrev leakage_augmented_rom_ind_cca2_prob_le :=
   @Xiphos.Leakage.leakage_augmented_rom_ind_cca2_prob_le
 
-/-- **Interactive-QROM Constant-Time Leakage Transfer Theorem**: any quantum adversary observing
-the live `(stage1U12CT ...).2` Stage-1 trace gets zero extra advantage over
-`honest_live_qrom_ind_cca2_u12_prob_le` (conditional on `W12`, unreduced `εTable13`/`εTable32`,
-`hMatchCap`, and external `Stage1LeafCTContracts`). -/
+/-- **Interactive-QROM Leakage Transfer (Selective Hybrid Confidentiality + Experimental U-12)**:
+zero extra advantage over `honest_live_qrom_ind_cca2_u12_prob_le` given positive query premise
+`0 < qRO .H_FO + qRO .H_ss`, `W12`, unreduced `εTable13`/`εTable32`, `hMatchCap`, and external
+`Stage1LeafCTContracts` (fixed `sched`, shallow trace model only). -/
 abbrev leakage_augmented_qrom_ind_cca2_prob_le :=
   @Xiphos.Leakage.leakage_augmented_qrom_ind_cca2_prob_le
 
@@ -632,11 +637,13 @@ abbrev honest_implicit_hq_goodCoins_ind_cca2_u12_prob_le :=
 /-- Explicit `bitVecPolyOraclePMF` Game 3 replacement for the 6 non-`H_pk`, non-`H_FO` tables. -/
 abbrev probImplG3_bitVecPolyOracle_eq := @Xiphos.QROM.probImplG3_bitVecPolyOracle_eq
 
-/-- Conditional interactive-QROM zero-leakage transfer over `honest_implicit_hq_ind_cca2_u12_prob_le`. -/
+/-- Conditional leakage transfer over `honest_implicit_hq_ind_cca2_u12_prob_le` (selective hybrid
+confidentiality + experimental U-12; fixed `sched`, external `Stage1LeafCTContracts`). -/
 abbrev leakage_augmented_implicit_hq_ind_cca2_u12_prob_le :=
   @Xiphos.Leakage.leakage_augmented_implicit_hq_ind_cca2_u12_prob_le
 
-/-- Conditional interactive-QROM zero-leakage transfer (linear-in-`δ` `goodCoins` variant). -/
+/-- Conditional leakage transfer (linear-in-`δ` `goodCoins`, selective hybrid confidentiality +
+experimental U-12; fixed `sched`, external `Stage1LeafCTContracts`). -/
 abbrev leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le :=
   @Xiphos.Leakage.leakage_augmented_implicit_hq_goodCoins_ind_cca2_u12_prob_le
 
@@ -764,16 +771,16 @@ abbrev honest_implicit_hq_goodCoins_active_qD1_test :=
 abbrev honest_implicit_hq_active_qD1_test :=
   @Xiphos.QROM.honest_implicit_hq_active_qD1_test
 
-/-- Implicit-`H_q(ct)` QROM capstone with seeded single-guess OW bridged to `mKeyOwCpaGame` plus
-`samplerDistAdvantage` (`2·(q_FO+q_ss)·(√mKeyOwCpaGame + √samplerDistAdvantage)`). -/
+/-- Implicit-`H_q(ct)` selective hybrid confidentiality + experimental U-12 with seeded single-guess
+OW bridged to `mKeyOwCpaGame` plus `samplerDistAdvantage` (fixed `sched`, projected queries). -/
 abbrev honest_implicit_hq_goodCoins_ind_cca2_u12_mKeyOwCpa_prob_le :=
   @Xiphos.QROM.honest_implicit_hq_goodCoins_ind_cca2_u12_mKeyOwCpa_prob_le
 
-/-- Reduced 28-field `LiveHop12Witness` (down from 66 fields; `qD = 0` witness inhabited via
-`reducedLiveHop12_q0_witness_exists`, which does **not** satisfy the live theorem's positive-query
-premise `0 < qRO .H_FO + qRO .H_ss`; empty `msgEnum` rejects every simulated decapsulation;
-`εTable13`/`εTable32` remain unreduced and the Wave 11/12 `ImplicitHq` stack bypasses this
-structure). -/
+/-- Conditional Hop 1 → 2 theorem over the reduced 28-field `ReducedLiveHop12Witness` (down from
+66 fields; `qD = 0` witness inhabited via `reducedLiveHop12_q0_witness_exists`, which does **not**
+satisfy the live theorem's positive-query premise `0 < qRO .H_FO + qRO .H_ss`; empty `msgEnum`
+rejects every simulated decapsulation; `εTable13`/`εTable32` remain unreduced and Wave 11/12
+`ImplicitHq` bypasses this structure). -/
 abbrev reduced_live_hop12_conditional_prob_le :=
   @Xiphos.QROM.reduced_live_hop12_conditional_prob_le
 

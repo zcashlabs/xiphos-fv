@@ -33,12 +33,13 @@ theorem (`Xiphos.QROM.InteractiveQROM`) to the deployed literal parameters of **
   discharge fixed-key `H_FO`-seed spreadness; legacy `FixedKeySeededSpreadAssumptionA4` was
   disproved at `pk = ⟨0, 0⟩` and replaced by `AdmissibleKeySeededSpreadAssumptionA4` with
   `γ ≤ 255`), and `gamma_le_{m,256}_of_*`.
+* **Headline wire-PK QROM unlinkability** (equal seeds discarded, fixed `baseTables` / `sched`):
+  `xiphos{768,1024}_qrom_unlinkability_capstone` (rewired to
+  `xiphos_interactive_qrom_seeded_unlinkability_prob_le`).
 * **Conditional QROM sub-reductions & arithmetic checks** (NOT headline; classical ROM selective
   hybrid confidentiality with adaptive post-challenge queries is the headline, living in
   `Xiphos.Capstones`):
   `xiphos{768,1024}_live_qrom_ind_cca2_u12_conditional_of_hop12`,
-  `xiphos{768,1024}_qrom_unlinkability_capstone` (rewired to wire-PK seeded unlinkability
-  `xiphos_interactive_qrom_seeded_unlinkability_prob_le`),
   `xiphos768_hhm22_vs_hhk17_conditional_arith`, and `xiphos{768,1024}_qrom_stat_overhead_arith`.
 -/
 
@@ -382,7 +383,7 @@ theorem xiphos1024_live_qrom_ind_cca2_u12_conditional_of_hop12 :
 
 end LiveCapstones
 
-/-! ## Wire-PK `(ρ, b)` Joint-`H_div` QROM diversified public-key unlinkability capstones (`M = 10 ^ 6`) -/
+/-! ## Wire-PK `(ρ, b)` QROM diversified public-key unlinkability (`M = 10 ^ 6`, equal seeds `0`) -/
 
 section UnlinkCapstones
 
@@ -397,8 +398,9 @@ variable {T : XiphosTypes} {Secret Matrix Sample : Type}
 
 include hSeed in
 /-- **Xiphos-768 Wire-PK `(ρ, b)` QROM Unlinkability (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).**
-Scores equal master seeds (`ms0 = ms1`) as `0` (`probQromGuessNoColl`), fixes non-`H_div` tables to
-`baseTables` (no full shared-table collision game), and uses a fixed oracle schedule `sched`. -/
+Scores equal master seeds (`ms0 = ms1`) as `0` (`probQromGuessNoColl`), fixes non-`H_div` tables
+and unprogrammed `H_div` rows to `baseTables` (no full shared-table collision game), and fixes
+oracle schedule `sched` before the view. -/
 theorem xiphos768_qrom_unlinkability_capstone :
     mlwrScalarSamples xiphos768Params.ℓ xiphos768Params.n (10 ^ 6 + 1) = 768000768 ∧
       E.probQromGuessNoColl A ≤
@@ -415,8 +417,9 @@ theorem xiphos768_qrom_unlinkability_capstone :
 
 include hSeed in
 /-- **Xiphos-1024 Wire-PK `(ρ, b)` QROM Unlinkability (`M = 10 ^ 6`, `|Seed| = 2 ^ 256`).**
-Scores equal master seeds (`ms0 = ms1`) as `0` (`probQromGuessNoColl`), fixes non-`H_div` tables to
-`baseTables` (no full shared-table collision game), and uses a fixed oracle schedule `sched`. -/
+Scores equal master seeds (`ms0 = ms1`) as `0` (`probQromGuessNoColl`), fixes non-`H_div` tables
+and unprogrammed `H_div` rows to `baseTables` (no full shared-table collision game), and fixes
+oracle schedule `sched` before the view. -/
 theorem xiphos1024_qrom_unlinkability_capstone :
     mlwrScalarSamples xiphos1024Params.ℓ xiphos1024Params.n (10 ^ 6 + 1) = 1024001024 ∧
       E.probQromGuessNoColl A ≤

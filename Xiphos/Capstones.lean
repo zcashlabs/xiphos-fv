@@ -203,13 +203,13 @@ private theorem u12_zero_s_leakage_capstone_of {T : XiphosTypes} (alg : XiphosAl
   exact (pmfDist_le_of_outerMeasure' _ _ h.1 h.2).trans
     (u12_bound_mono hqRO hSeed hSS hPkh)
 
-/-! ## Theorem 1 capstones: Berik U-12 Zero-`s` Leakage at deployed parameters -/
+/-! ## Theorem 1 bounds: Experimental U-12 Zero-`s` Leakage at deployed parameters -/
 
-/-- **Xiphos-768 Experimental U-12 Zero-`s` Leakage bound.** At `M = 10^6` diversified public keys,
-256-bit oracle ranges (`2^256`), and Kopis-768 honest DFR `δ_768 = 2⁻¹³⁶`, any selective hybrid
-confidentiality adversary with adaptive post-challenge queries, classical `ivk_c`, and budgets
-`(qRO ≤ qH, qD)` distinguishes the real `O_Dec^{U12}` oracle from the secret-free simulator
-`compileCcaGame2` (zero access to `s`). Classical ROM only; U-12 is experimental, not draft. -/
+/-- **Xiphos-768 Experimental U-12 Zero-`s` Leakage bound.** At `M = 10^6` diversified public keys
+and 256-bit oracle ranges (`2^256`), given external assumed per-key, per-message `hDFR` at
+`δ_768 = 2⁻¹³⁶`, upper-bounds the distinguishing advantage of any selective hybrid confidentiality
+adversary (adaptive post-challenge queries, classical `ivk_c`, budgets `(qRO ≤ qH, qD)`) between
+Game 1 `O_Dec^{U12}` and secret-free `compileCcaGame2`. Classical ROM only; U-12 is experimental. -/
 theorem xiphos768_u12_zero_s_leakage_capstone {T : XiphosTypes} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin (10 ^ 6) → T.Div × T.Pk) (pubPkh : Fin (10 ^ 6) → T.PkHash)
     (hinjPk : Function.Injective fun j => (pubKeys j).2)
@@ -241,9 +241,10 @@ theorem xiphos768_u12_zero_s_leakage_capstone {T : XiphosTypes} (alg : XiphosAlg
   u12_zero_s_leakage_capstone_of alg s pubKeys pubPkh hinjPk hinjPkh ivkC challenge
     hSeed hSS hPkh hDFR hSpread hAead hq hqRO
 
-/-- **Xiphos-1024 Berik U-12 Zero-`s` Leakage capstone.** Specializes `u12_zero_s_leakage_prob_le`
-to `M = 10^6`, 256-bit oracle ranges (`2^256`), and Kopis-1024 honest DFR `δ_1024 = 2⁻¹⁶⁵`.
-Classical ROM only. -/
+/-- **Xiphos-1024 Experimental U-12 Zero-`s` Leakage bound.** Specializes
+`u12_zero_s_leakage_prob_le` to `M = 10^6`, 256-bit oracle ranges (`2^256`), and external assumed
+per-key, per-message `hDFR` at `δ_1024 = 2⁻¹⁶⁵`, upper-bounding the Game 1 vs. Game 2
+distinguishing advantage. Classical ROM only; U-12 is experimental, not draft. -/
 theorem xiphos1024_u12_zero_s_leakage_capstone {T : XiphosTypes} (alg : XiphosAlg T)
     (s : T.SecretVec) (pubKeys : Fin (10 ^ 6) → T.Div × T.Pk) (pubPkh : Fin (10 ^ 6) → T.PkHash)
     (hinjPk : Function.Injective fun j => (pubKeys j).2)
