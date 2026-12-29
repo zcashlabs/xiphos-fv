@@ -22,36 +22,54 @@ public import Xiphos.Security.UnifiedROM
 # Tightened Kopis DFR (Fourier/Bahadur–Rao), message independence, and `pkeMaxKeyDfr` bridge
 
 Closes the 5-bit (Kopis-768) and 6-bit (Kopis-1024) slack between the Chernoff bounds in
-`Xiphos.Kopis.DFR` (`2⁻¹³¹` / `2⁻¹⁵⁹`) and exact discrete convolution (`2⁻¹³⁶·¹²` / `2⁻¹⁶⁵·²¹`),
-proves exact message independence of Kopis PKE decryption failure (`0` bits lost over all `2²⁵⁶`
-messages), and establishes the exact honest bridge to `pkeMaxKeyDfr`, `PublishedKeyDfrBound`, and
-`Xiphos.Security.UnifiedROM`'s `hDFR` hypothesis.
+`Xiphos.Kopis.DFR` (`2⁻¹³¹` / `2⁻¹⁵⁹`) and discrete convolution (`2⁻¹³⁶·¹²` / `2⁻¹⁶⁵·²¹`), proves
+exact message independence of Kopis PKE decryption failure (`0` bits lost over all `2²⁵⁶` messages),
+and establishes conditional bridges to `pkeChallengeDfr`, `pkeMaxKeyDfr`, `PublishedKeyDfrBound`,
+and `Xiphos.Security.UnifiedROM`'s `hDFR` hypothesis.
 
 ## Exact results and remaining gaps
 
 - **Fourier/Bahadur–Rao single-key bounds** (*proven*, conditional on
-  `KopisDfrIndependenceAssumption` at `m = 0`):
+  `KopisDfrIndependenceAssumption` or the weakened `KopisCoeffTailBound` at `m = 0`):
   - Kopis-768: single-coefficient `≤ 2⁻¹⁴⁴`, full-polynomial (`256` coords) `≤ 2⁻¹³⁶`
-    (`kopis768_single_coeff_dfr_tight_bound`, `kopis768_pke_decrypt_fail_prob_le_of_independence_tight`).
+    (`kopis768_single_coeff_dfr_tight_bound`,
+    `kopis768_pke_decrypt_fail_prob_le_of_independence_tight`,
+    `kopis768_pke_decrypt_fail_prob_le_of_tail_le`).
   - Kopis-1024: single-coefficient `≤ 2⁻¹⁷³`, full-polynomial (`256` coords) `≤ 2⁻¹⁶⁵`
-    (`kopis1024_single_coeff_dfr_tight_bound`, `kopis1024_pke_decrypt_fail_prob_le_of_independence_tight`).
-- **Message independence** (*proven*, unconditional): because `2 ^ shiftPT ∣ 2 ^ (logP - 1)`
-  (`64 ∣ 512` for Kopis-768, `16 ∣ 512` for Kopis-1024), `pkeCiphertextNoiseP`, `pkeNoiseQ`, and
-  the exact decryption failure event `pkeDecrypt s (pkeEncryptFromNonce pk m s') ≠ m` are invariant
-  in `m` (`pkeDecrypt_pkeEncrypt_eq_iff_zero_msg`, `kopis_pkeKeyDfr_eq_zero_msg`). Thus the
-  `⨆ m : T.Msg` inside `pkeKeyDfr` costs `0` bits.
-- **Multi-key `pkeMaxKeyDfr` bridge** (*proven*, conditional on `KopisDfrIndependenceAssumption`
-  on each key `j` at `m = 0`): for `M = 10⁶`, `⨆ j : Fin M` inside `𝔼_{s, rhoOf}` yields
-  `PublishedKeyDfrBound cfg (2⁻¹¹⁶)` (Kopis-768) and `PublishedKeyDfrBound cfg (2⁻¹⁴⁵)` (Kopis-1024)
-  via `kopis{768,1024}_publishedKeyDfrBound_of_independence`, and the matching `UnifiedROM` bounds.
-- **Remaining unclosed gaps** (*open*):
-  1. `KopisDfrIndependenceAssumption` is not proved for real `pkeNoiseQ` (neither under uniform
-     `(A, s, s')` nor under `genMat`/`genSecret`).
-  2. The `M`-key gap (`20` bits at `M = 10⁶`: `2⁻¹¹⁶` vs `2⁻¹³⁶`, `2⁻¹⁴⁵` vs `2⁻¹⁶⁵`) is **sharp**
-     under per-key marginals alone (`max_key_expect_sharp_counterexample`): closing it requires
-     either a cross-key tail-concentration hypothesis on `Pr_r[Fail(s, pk_j, 0, r)]` or pulling
-     `⨆ j` outside `𝔼_{s, rhoOf}` in `PublishedKeyDfrBound` / `UnifiedROM.hDFR`.
-  3. Rounding means match `Xiphos.Kopis.PKE` exactly (`roundErrRpVal` on `[-3, 4]` has mean
+    (`kopis1024_single_coeff_dfr_tight_bound`,
+    `kopis1024_pke_decrypt_fail_prob_le_of_independence_tight`,
+    `kopis1024_pke_decrypt_fail_prob_le_of_tail_le`).
+- **Message independence** (*proven*, unconditional on algebraic Kopis): because
+  `2 ^ shiftPT ∣ 2 ^ (logP - 1)` (`64 ∣ 512` for Kopis-768, `16 ∣ 512` for Kopis-1024),
+  `pkeCiphertextNoiseP`, `pkeNoiseQ`, and `pkeDecrypt s (pkeEncryptFromNonce pk m s') ≠ m` are
+  invariant in `m` (`pkeDecrypt_pkeEncrypt_eq_iff_zero_msg`, `kopis_pkeKeyDfr_eq_zero_msg`). Thus
+  `⨆ m : T.Msg` inside `pkeKeyDfr` costs `0` bits (subject to explicit `hfail` for abstract `alg`).
+- **Single-key `pkeChallengeDfr` bridge** (*proven*, conditional on `KopisCoeffTailBound` or
+  `KopisDfrIndependenceAssumption` on `challengeIdx` at `m = 0`, plus explicit `hfail`): bounds
+  `pkeChallengeDfr cfg ≤ 2⁻¹³⁶` (Kopis-768) and `≤ 2⁻¹⁶⁵` (Kopis-1024) for any `M` with zero
+  `M`-key union loss (`kopis{768,1024}_pkeChallengeDfr_le_of_{tail_le,independence}`).
+- **Multi-key `PublishedKeyDfrBound` and `UnifiedROM.hDFR` bridges** (*proven*, specialized to
+  `M = 10⁶`, conditional on per-key `KopisCoeffTailBound` or `KopisDfrIndependenceAssumption` at
+  `m = 0`, plus explicit `hfail`): `⨆ j : Fin (10 ^ 6)` inside `𝔼_{s, rhoOf}` yields `≤ 2⁻¹¹⁶`
+  (Kopis-768) and `≤ 2⁻¹⁴⁵` (Kopis-1024) via
+  `kopis{768,1024}_publishedKeyDfrBound_of_{independence,tail_le}` and
+  `kopis{768,1024}_unifiedRom_hDFR_of_{independence,tail_le}`.
+- **Remaining unclosed gaps and assumptions** (*open*):
+  1. `KopisDfrIndependenceAssumption` is **one-sided marginal tail domination** (not literal joint
+     independence across terms) against the exact `kopisCoeffSamplePMF` tail (`~2⁻¹⁴⁴·¹²` /
+     `~2⁻¹⁷³·²¹`, leaving only `~0.12` / `0.21` bits slack above `2⁻¹⁴⁴` / `2⁻¹⁷³`) with zero
+     additive XOF slack; it is not proved for real `pkeNoiseQ` under uniform `(A, s, s')` or under
+     `genMat`/`genSecret`. The `KopisCoeffTailBound` variants (`≤ 2⁻¹⁴⁴` / `≤ 2⁻¹⁷³`) remove the
+     dependence on the exact model tail while keeping the zero-XOF-slack marginal caveat.
+  2. The equivalence hypothesis `hfail` (abstract `alg` fails decryption iff algebraic Kopis fails)
+     is explicit in all `XiphosAlg` bridges and is not discharged for arbitrary `XiphosAlg`.
+  3. The `M`-key gap (`20` bits at `M = 10⁶`: `2⁻¹¹⁶` vs `2⁻¹³⁶`, `2⁻¹⁴⁵` vs `2⁻¹⁶⁵`) is sharp
+     under per-key marginals alone (`max_key_expect_sharp_counterexample`, an abstract
+     disjoint-indicator toy rather than a Kopis shared-secret witness). Independence across `M` keys
+     alone does not eliminate the `M · δ` order on `𝔼[⨆ j, X_j]` either; closing it requires
+     either a cross-key tail-concentration bound on `Pr_r[Fail(s, pk_j, 0, r)]` or pulling `⨆ j`
+     outside `𝔼_{s, rhoOf}` in `PublishedKeyDfrBound` / `UnifiedROM.hDFR`.
+  4. Rounding means match `Xiphos.Kopis.PKE` exactly (`roundErrRpVal` on `[-3, 4]` has mean
      `+1/2`, `𝔼[E·S] = 0` by `CBD_μ` symmetry; `roundErrRtVal` on `[-32, 31]` / `[-8, 7]` has mean
      `-1/2`; real `pkeInnerNoiseQ` is divisible by `2 ^ shiftQP = 8`, which changes the exact DP
      DFR by only `~0.13` bits).
@@ -1836,8 +1854,10 @@ theorem kopis1024_cbd_dfr_tight_bound :
 
 /-- **Kopis-768 tightened single-key PKE decryption-failure bound (`≤ 2⁻¹³⁶`).**
 Closes the `5`-bit Chernoff gap relative to `kopis768_pke_decrypt_fail_prob_le_of_independence`
-(`2⁻¹³¹`). Still conditional on `KopisDfrIndependenceAssumption`, and does not remove the
-`M`-key gap to `pkeMaxKeyDfr`. -/
+(`2⁻¹³¹`). Conditional on `KopisDfrIndependenceAssumption` (one-sided marginal tail domination
+against exact `kopisCoeffSamplePMF` with zero additive XOF slack); see
+`kopis768_pke_decrypt_fail_prob_le_of_tail_le` for the relaxed `2⁻¹⁴⁴` threshold. Does not remove
+the `M`-key gap to `pkeMaxKeyDfr`. -/
 theorem kopis768_pke_decrypt_fail_prob_le_of_independence_tight {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
     (matA : Ω → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
     (secS secS' : Ω → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
@@ -1853,8 +1873,10 @@ theorem kopis768_pke_decrypt_fail_prob_le_of_independence_tight {Ω : Type*} [Fi
 
 /-- **Kopis-1024 tightened single-key PKE decryption-failure bound (`≤ 2⁻¹⁶⁵`).**
 Closes the `6`-bit Chernoff gap relative to `kopis1024_pke_decrypt_fail_prob_le_of_independence`
-(`2⁻¹⁵⁹`). Still conditional on `KopisDfrIndependenceAssumption`, and does not remove the
-`M`-key gap to `pkeMaxKeyDfr`. -/
+(`2⁻¹⁵⁹`). Conditional on `KopisDfrIndependenceAssumption` (one-sided marginal tail domination
+against exact `kopisCoeffSamplePMF` with zero additive XOF slack); see
+`kopis1024_pke_decrypt_fail_prob_le_of_tail_le` for the relaxed `2⁻¹⁷³` threshold. Does not remove
+the `M`-key gap to `pkeMaxKeyDfr`. -/
 theorem kopis1024_pke_decrypt_fail_prob_le_of_independence_tight {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
     (matA : Ω → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
     (secS secS' : Ω → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
@@ -1867,6 +1889,124 @@ theorem kopis1024_pke_decrypt_fail_prob_le_of_independence_tight {Ω : Type*} [F
       ((2 : ℝ≥0∞) ^ 165)⁻¹ :=
   (kopis_pke_decrypt_fail_prob_le_of_independence xiphos1024Params ν matA secS secS' m hInd).trans <|
     (ENNReal.ofReal_le_ofReal kopis1024_cbd_dfr_tight_bound).trans_eq (ofReal_inv_two_pow' 165)
+
+/-! ## Weakened marginal tail-bound endpoints (`≤ 2⁻¹⁴⁴` / `≤ 2⁻¹⁷³`) -/
+
+/-- Assumption: each coordinate of the exact rounding-residual linear form `dfrLinearForm`
+matching `(pkeNoiseQ P A s s' m).coeff k` exceeds `[-q/4, q/4)` with probability at most
+`ε_coeff` under `ν`. Relaxes `KopisDfrIndependenceAssumption` from the exact model tail to an
+explicit upper threshold `ε_coeff`. -/
+structure KopisCoeffTailBound (P : XiphosParams)
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ)
+    (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
+    (m : Poly2 P) (ε_coeff : ℝ) : Prop where
+  /-- One-sided marginal tail cap on `dfrLinearForm` evaluated on the real rounding residuals. -/
+  hmarg : ∀ k : Fin P.n,
+    pmfProb ν (fun ω => kopisNoiseQExceeds P
+      (dfrLinearForm P
+        (fun idx => (roundErrRpVal P (pkeNoiseRpIndices P (matA ω) (secS ω) (secS' ω) idx),
+                     pkeNoiseSignSecret P (secS ω) (secS' ω) k idx))
+        (roundErrRtVal P (pkeNoiseRtIndex P (matA ω) (secS ω) (secS' ω) m k)))) ≤ ε_coeff
+
+/-- `KopisDfrIndependenceAssumption` implies `KopisCoeffTailBound` whenever the model tail is at
+most `ε_coeff`. -/
+theorem kopisCoeffTailBound_of_independence (P : XiphosParams)
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ) (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
+    (m : Poly2 P) {ε_coeff : ℝ}
+    (hInd : KopisDfrIndependenceAssumption P ν matA secS secS' m)
+    (hε : pmfProb (kopisCoeffSamplePMF P) (fun ω => kopisNoiseQExceeds P (kopisCoeffNoiseQ P ω)) ≤
+      ε_coeff) :
+    KopisCoeffTailBound P ν matA secS secS' m ε_coeff :=
+  ⟨fun k => (hInd.hmarg k).trans hε⟩
+
+/-- Kopis-768 specialization of `kopisCoeffTailBound_of_independence` at `ε_coeff = 2⁻¹⁴⁴`. -/
+theorem kopis768_coeffTailBound_of_independence
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (secS secS' : Ω → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (m : Poly2 xiphos768Params)
+    (hInd : KopisDfrIndependenceAssumption xiphos768Params ν matA secS secS' m) :
+    KopisCoeffTailBound xiphos768Params ν matA secS secS' m (2 ^ 144 : ℝ)⁻¹ :=
+  kopisCoeffTailBound_of_independence xiphos768Params ν matA secS secS' m hInd
+    kopis768_single_coeff_dfr_tight_bound.1
+
+/-- Kopis-1024 specialization of `kopisCoeffTailBound_of_independence` at `ε_coeff = 2⁻¹⁷³`. -/
+theorem kopis1024_coeffTailBound_of_independence
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (secS secS' : Ω → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (m : Poly2 xiphos1024Params)
+    (hInd : KopisDfrIndependenceAssumption xiphos1024Params ν matA secS secS' m) :
+    KopisCoeffTailBound xiphos1024Params ν matA secS secS' m (2 ^ 173 : ℝ)⁻¹ :=
+  kopisCoeffTailBound_of_independence xiphos1024Params ν matA secS secS' m hInd
+    kopis1024_single_coeff_dfr_tight_bound.1
+
+/-- **Generic PKE-to-DFR bridge from `KopisCoeffTailBound`.** Rewrites each coefficient of
+`pkeNoiseQ` via `pkeNoiseQ_coeff_eq_dfrLinearForm` and applies a `P.n`-coordinate union bound. -/
+theorem kopis_pke_decrypt_fail_prob_le_of_tail_le (P : XiphosParams)
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ) (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
+    (m : Poly2 P) {ε_coeff : ℝ}
+    (hTail : KopisCoeffTailBound P ν matA secS secS' m ε_coeff) :
+    ν.toOuterMeasure
+        {ω | pkeDecrypt P (secS ω)
+          (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      ENNReal.ofReal ((P.n : ℝ) * ε_coeff) :=
+  kopis_pke_decrypt_fail_prob_le_of_noise_model P ν matA secS secS' m fun k => by
+    have h := hTail.hmarg k
+    have heq : (fun ω => kopisNoiseQExceeds P ((pkeNoiseQ P (matA ω) (secS ω) (secS' ω) m).coeff k)) =
+      (fun ω => kopisNoiseQExceeds P
+        (dfrLinearForm P
+          (fun idx => (roundErrRpVal P (pkeNoiseRpIndices P (matA ω) (secS ω) (secS' ω) idx),
+                       pkeNoiseSignSecret P (secS ω) (secS' ω) k idx))
+          (roundErrRtVal P (pkeNoiseRtIndex P (matA ω) (secS ω) (secS' ω) m k)))) :=
+      funext fun ω => congrArg (kopisNoiseQExceeds P)
+        (pkeNoiseQ_coeff_eq_dfrLinearForm P (matA ω) (secS ω) (secS' ω) m k)
+    simpa only [heq] using h
+
+/-- **Kopis-768 single-key PKE decryption-failure bound (`≤ 2⁻¹³⁶`) from `2⁻¹⁴⁴` tail cap.**
+Weakens `kopis768_pke_decrypt_fail_prob_le_of_independence_tight` by requiring only
+`KopisCoeffTailBound` at `2⁻¹⁴⁴` instead of domination by the exact `kopisCoeffSamplePMF` tail.
+Still conditional on one-sided marginal tail domination with zero additive XOF slack, and does not
+remove the `M`-key gap to `pkeMaxKeyDfr`. -/
+theorem kopis768_pke_decrypt_fail_prob_le_of_tail_le {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (secS secS' : Ω → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (m : Poly2 xiphos768Params)
+    (hTail : KopisCoeffTailBound xiphos768Params ν matA secS secS' m (2 ^ 144 : ℝ)⁻¹) :
+    ν.toOuterMeasure
+        {ω | pkeDecrypt xiphos768Params (secS ω)
+          (pkeEncryptFromNonce xiphos768Params
+            (pkeKeyGenFromSamples xiphos768Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      ((2 : ℝ≥0∞) ^ 136)⁻¹ := by
+  have h := kopis_pke_decrypt_fail_prob_le_of_tail_le xiphos768Params ν matA secS secS' m hTail
+  have hmul : (xiphos768Params.n : ℝ) * (2 ^ 144 : ℝ)⁻¹ = (2 ^ 136 : ℝ)⁻¹ := by
+    rw [show xiphos768Params.n = 256 from rfl, show (144 : ℕ) = 136 + 8 from rfl, pow_add, mul_inv]
+    norm_num
+  rwa [hmul, ofReal_inv_two_pow' 136] at h
+
+/-- **Kopis-1024 single-key PKE decryption-failure bound (`≤ 2⁻¹⁶⁵`) from `2⁻¹⁷³` tail cap.**
+Weakens `kopis1024_pke_decrypt_fail_prob_le_of_independence_tight` by requiring only
+`KopisCoeffTailBound` at `2⁻¹⁷³` instead of domination by the exact `kopisCoeffSamplePMF` tail.
+Still conditional on one-sided marginal tail domination with zero additive XOF slack, and does not
+remove the `M`-key gap to `pkeMaxKeyDfr`. -/
+theorem kopis1024_pke_decrypt_fail_prob_le_of_tail_le {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (secS secS' : Ω → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (m : Poly2 xiphos1024Params)
+    (hTail : KopisCoeffTailBound xiphos1024Params ν matA secS secS' m (2 ^ 173 : ℝ)⁻¹) :
+    ν.toOuterMeasure
+        {ω | pkeDecrypt xiphos1024Params (secS ω)
+          (pkeEncryptFromNonce xiphos1024Params
+            (pkeKeyGenFromSamples xiphos1024Params (matA ω) (secS ω)) m (secS' ω)) ≠ m} ≤
+      ((2 : ℝ≥0∞) ^ 165)⁻¹ := by
+  have h := kopis_pke_decrypt_fail_prob_le_of_tail_le xiphos1024Params ν matA secS secS' m hTail
+  have hmul : (xiphos1024Params.n : ℝ) * (2 ^ 173 : ℝ)⁻¹ = (2 ^ 165 : ℝ)⁻¹ := by
+    rw [show xiphos1024Params.n = 256 from rfl, show (173 : ℕ) = 165 + 8 from rfl, pow_add, mul_inv]
+    norm_num
+  rwa [hmul, ofReal_inv_two_pow' 165] at h
 
 /-! ## Message independence of Kopis PKE noise and decryption failure -/
 
@@ -1926,6 +2066,15 @@ theorem kopisDfrIndependenceAssumption_of_zero_msg (P : XiphosParams)
     (hInd0 : KopisDfrIndependenceAssumption P ν matA secS secS' 0) (m : Poly2 P) :
     KopisDfrIndependenceAssumption P ν matA secS secS' m :=
   ⟨fun k => by simpa only [pkeNoiseRtIndex_eq_zero_msg] using hInd0.hmarg k⟩
+
+/-- `KopisCoeffTailBound` at `m = 0` implies it for every message `m : Poly2 P`. -/
+theorem kopisCoeffTailBound_of_zero_msg (P : XiphosParams)
+    {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
+    (matA : Ω → MatR (ZMod P.q) P.n P.ℓ) (secS secS' : Ω → VecR (ZMod P.q) P.n P.ℓ)
+    {ε_coeff : ℝ}
+    (hTail0 : KopisCoeffTailBound P ν matA secS secS' 0 ε_coeff) (m : Poly2 P) :
+    KopisCoeffTailBound P ν matA secS secS' m ε_coeff :=
+  ⟨fun k => by simpa only [pkeNoiseRtIndex_eq_zero_msg] using hTail0.hmarg k⟩
 
 private theorem decodeMsgCoeff_sub_encodeMsgCoeff (P : XiphosParams) (x : ZMod P.p) (m : ZMod 2) :
     decodeMsgCoeff P (x - encodeMsgCoeff P m) = decodeMsgCoeff P x + m := by
@@ -2037,8 +2186,10 @@ theorem pkeKeyDfr_eq_msg_of_msg_indep {T : XiphosTypes} (alg : XiphosAlg T)
   refine le_antisymm (iSup_le fun m => ?_) (le_iSup_of_le m₀ le_rfl)
   exact le_of_eq (congrArg (uniform T.FoRand).toOuterMeasure (Set.ext fun r => hmsg m r))
 
-/-- For algebraic Kopis PKE with any matrix/nonce samplers, `pkeKeyDfr` equals the single-message
-`m = 0` failure probability (`0` bits lost over all `2²⁵⁶` messages). -/
+/-- For abstract `alg` satisfying the explicit equivalence `hfail` with algebraic Kopis PKE,
+`pkeKeyDfr` equals the single-message `eMsg.symm 0` failure probability (`0` bits lost over all
+`2²⁵⁶` messages). `hfail` is an explicit hypothesis and is not discharged for arbitrary
+`XiphosAlg`. -/
 theorem kopis_pkeKeyDfr_eq_zero_msg {T : XiphosTypes} (P : XiphosParams)
     (alg : XiphosAlg T)
     (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
@@ -2198,8 +2349,10 @@ theorem publishedKeyDfrBound_of_key_marginal {T : XiphosTypes} [Fintype T.Div]
     (ENNReal.toReal_ofReal (mul_nonneg (Nat.cast_nonneg M) hδ))
 
 /-- **Kopis-768 all-message multi-key union bound (`M = 10⁶`, `≤ 2⁻¹¹⁶`).**
-Improves `kopis768_pke_multi_key_fixed_msg_union_bound` (`2⁻¹¹¹`) by `5` bits and upgrades from a
-fixed message to all `m : Poly2` simultaneously via `pkeDecrypt_pkeEncrypt_eq_iff_zero_msg`. -/
+Specialized to `M = 10⁶`; improves `kopis768_pke_multi_key_fixed_msg_union_bound` (`2⁻¹¹¹`) by `5`
+bits and covers all `m : Poly2` via `pkeDecrypt_pkeEncrypt_eq_iff_zero_msg`. Conditional on
+`KopisDfrIndependenceAssumption` (one-sided marginal tail domination with zero additive XOF
+slack) on each key `j` at `m = 0`. -/
 theorem kopis768_pke_multi_key_all_msg_union_bound_tight {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
     (matA : Fin (10 ^ 6) → Ω → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
     (secS secS' : Ω → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
@@ -2235,8 +2388,10 @@ theorem kopis768_pke_multi_key_all_msg_union_bound_tight {Ω : Type*} [Fintype �
           ← mul_assoc, ENNReal.mul_inv_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
 
 /-- **Kopis-1024 all-message multi-key union bound (`M = 10⁶`, `≤ 2⁻¹⁴⁵`).**
-Improves `kopis1024_pke_multi_key_fixed_msg_union_bound` (`2⁻¹³⁹`) by `6` bits and upgrades from a
-fixed message to all `m : Poly2` simultaneously via `pkeDecrypt_pkeEncrypt_eq_iff_zero_msg`. -/
+Specialized to `M = 10⁶`; improves `kopis1024_pke_multi_key_fixed_msg_union_bound` (`2⁻¹³⁹`) by `6`
+bits and covers all `m : Poly2` via `pkeDecrypt_pkeEncrypt_eq_iff_zero_msg`. Conditional on
+`KopisDfrIndependenceAssumption` (one-sided marginal tail domination with zero additive XOF
+slack) on each key `j` at `m = 0`. -/
 theorem kopis1024_pke_multi_key_all_msg_union_bound_tight {Ω : Type*} [Fintype Ω] (ν : PMF Ω)
     (matA : Fin (10 ^ 6) → Ω → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
     (secS secS' : Ω → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
@@ -2271,11 +2426,14 @@ theorem kopis1024_pke_multi_key_all_msg_union_bound_tight {Ω : Type*} [Fintype 
           ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num))),
           ← mul_assoc, ENNReal.mul_inv_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)), one_mul]
 
-/-- **Sharpness of the `M`-factor under per-key marginals.**
-For any `M ≥ 1` and `δ ∈ [0, 1]` with `M * δ ≤ 1`, disjoint events `E_j` each of probability `δ`
-satisfy `E[X_j] = δ` for every `j` yet `E[⨆ j, X_j] = M * δ`. Thus eliminating the `20`-bit gap
-between `2⁻¹¹⁶` / `2⁻¹⁴⁵` and `2⁻¹³⁶` / `2⁻¹⁶⁵` in `PublishedKeyDfrBound` / `UnifiedROM.hDFR` is
-impossible from single-key marginals alone. -/
+/-- **Sharpness of the `M`-factor under per-key marginals (abstract toy witness).**
+For any `M ≥ 1` and `δ ∈ [0, 1]` with `M * δ ≤ 1`, disjoint indicator events on `Option (Fin M)`
+each of probability `δ` satisfy `E[X_j] = δ` for every `j` yet `E[⨆ j, X_j] = M * δ`. This is an
+abstract disjoint-indicator toy (not a Kopis shared-secret witness): it shows single-key marginals
+alone cannot eliminate the `M · δ` factor in `PublishedKeyDfrBound` / `UnifiedROM.hDFR`.
+Independence across `M` keys alone does not eliminate the `M · δ` order on `E[⨆ j, X_j]` either;
+closing the `20`-bit gap at `M = 10⁶` requires a stronger cross-key tail-concentration bound on
+`Pr_r[Fail(s, pk_j, 0, r)]` or pulling `⨆ j` outside `E_{s, rhoOf}`. -/
 theorem max_key_expect_sharp_counterexample {M : ℕ} (hM : 0 < M) {δ : ℝ}
     (hδ0 : 0 ≤ δ) (hMδ : (M : ℝ) * δ ≤ 1) :
     ∃ (μ : PMF (Option (Fin M))) (X : Fin M → Option (Fin M) → ℝ),
@@ -2322,9 +2480,372 @@ theorem max_key_expect_sharp_counterexample {M : ℕ} (hM : 0 < M) {δ : ℝ}
       Option.isSome_some, mul_one, μ, PMF.ofFintype_apply, w, ENNReal.toReal_ofReal hδ0,
       Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
+private theorem key_fail_iter_tsum_eq {T : XiphosTypes} {I : Type*} [Fintype I] [DecidableEq I]
+    [Fintype T.SecretVec] [Fintype T.Seed] [Nonempty T.Seed] (P : XiphosParams)
+    (alg : XiphosAlg T) (secretDist : PMF T.SecretVec)
+    (genMat : T.Seed → MatR (ZMod P.q) P.n P.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod P.q) P.n P.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod P.q) P.n P.ℓ)
+    (eMsg : T.Msg ≃ Poly2 P)
+    (hfail : ∀ s matSeed msg r,
+      alg.pkeDecrypt s (alg.pkeEncrypt r (alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt P (eSec s)
+        (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (idx : I) :
+    (∑' s : T.SecretVec, secretDist s *
+      ∑' rhoOf : I → T.Seed, uniform (I → T.Seed) rhoOf *
+        (uniform T.FoRand).toOuterMeasure
+          {r | alg.pkeDecrypt s (alg.pkeEncrypt r (alg.derivePk s (rhoOf idx)) (eMsg.symm 0)) ≠
+            eMsg.symm 0}) =
+    (prodPMF secretDist (prodPMF (uniform (I → T.Seed)) (uniform T.FoRand))).toOuterMeasure
+      {ω | pkeDecrypt P (eSec ω.1)
+        (pkeEncryptFromNonce P (pkeKeyGenFromSamples P (genMat (ω.2.1 idx)) (eSec ω.1))
+          0 (genEncSecret ω.2.2)) ≠ 0} := by
+  rw [tsum_fintype, PMF.toOuterMeasure_apply, tsum_fintype, Fintype.sum_prod_type]
+  refine Finset.sum_congr rfl fun s _ => ?_
+  rw [tsum_fintype, Fintype.sum_prod_type, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun rhoOf _ => ?_
+  rw [PMF.toOuterMeasure_apply, tsum_fintype, Finset.mul_sum, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun r _ => ?_
+  have h := hfail s (rhoOf idx) (eMsg.symm 0) r
+  rw [Equiv.apply_symm_apply] at h
+  by_cases hc : alg.pkeDecrypt s
+      (alg.pkeEncrypt r (alg.derivePk s (rhoOf idx)) (eMsg.symm 0)) ≠ eMsg.symm 0
+  · simp [Set.indicator, hc, h.mp hc, prodPMF_apply]
+  · simp [Set.indicator, hc, mt h.mpr hc]
+
+/-- **Generic single-key `pkeChallengeDfr` bridge from message-`m₀` failure marginal.**
+Evaluates `honestSampleAvg` on `challengeIdx` (no `M`-key union loss) and transfers the `rStarBits`
+marginal from `uniform (BitVec m)` to `uniform T.FoRand` via `cfg.codec.toFoRandEquiv`. -/
+theorem pkeChallengeDfr_le_of_key_marginal {T : XiphosTypes}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
+    [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] {M m : ℕ}
+    (cfg : HonestQromConfig T M m) (m₀ : T.Msg) {δ : ℝ} (hδ : 0 ≤ δ)
+    (hmsg : ∀ s rho msg r,
+      cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s rho) msg) ≠ msg ↔
+      cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s rho) m₀) ≠ m₀)
+    (hmarg : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      (∑' s : T.SecretVec, cfg.secretDist s *
+        ∑' rhoOf : T.Div → T.Seed, uniform (T.Div → T.Seed) rhoOf *
+          (uniform T.FoRand).toOuterMeasure
+            {r | cfg.alg.pkeDecrypt s
+              (cfg.alg.pkeEncrypt r
+                (cfg.alg.derivePk s (rhoOf (cfg.diversifiers cfg.challengeIdx))) m₀) ≠ m₀}) ≤
+        ENNReal.ofReal δ) :
+    pkeChallengeDfr cfg ≤ δ := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  let _ : Fintype T.Msg := T.fintypeMsg; let _ : Nonempty T.Msg := T.nonemptyMsg
+  let _ : Fintype T.CtHash := T.fintypeCtHash; let _ : Fintype T.SharedSecret := T.fintypeSharedSecret
+  let failEv (s : T.SecretVec) (rhoOf : T.Div → T.Seed) (rBits : BitVec m) : Prop :=
+    cfg.alg.pkeDecrypt s
+      (cfg.alg.pkeEncrypt (cfg.codec.toFoRandEquiv rBits)
+        (cfg.alg.derivePk s (rhoOf (cfg.diversifiers cfg.challengeIdx))) m₀) ≠ m₀
+  let _ : DecidablePred fun t : T.SecretVec × (T.Div → T.Seed) × BitVec m => failEv t.1 t.2.1 t.2.2 :=
+    fun _ => Classical.propDecidable _
+  have hpure : ∀ (s : T.SecretVec) (rhoOf : T.Div → T.Seed) (rBits : BitVec m),
+      (if failEv s rhoOf rBits then (1 : ℝ) else 0) =
+        ((PMF.pure (decide (failEv s rhoOf rBits)) true : ℝ≥0∞)).toReal := fun s rhoOf rBits => by
+    by_cases h : failEv s rhoOf rBits <;> simp [h]
+  have hrew : pkeChallengeDfr cfg =
+      (((honestSampleDist cfg).bind fun smp =>
+        PMF.pure (decide (failEv smp.secretVec smp.rhoOf smp.rStarBits))) true).toReal := by
+    unfold pkeChallengeDfr honestSampleAvg
+    rw [PMF.bind_apply, ENNReal.tsum_toReal_eq fun smp => ENNReal.mul_ne_top
+      (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ _))
+      (ne_top_of_le_ne_top ENNReal.one_ne_top (PMF.coe_le_one _ true))]
+    refine tsum_congr fun smp => ?_
+    rw [ENNReal.toReal_mul, ← hpure]
+    congr 1
+    have hiff := hmsg smp.secretVec (smp.rhoOf (cfg.diversifiers cfg.challengeIdx))
+      smp.mStar (smp.rStar cfg)
+    change (if cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) ≠ smp.mStar then (1 : ℝ) else 0) =
+      if failEv smp.secretVec smp.rhoOf smp.rStarBits then 1 else 0
+    by_cases hc : failEv smp.secretVec smp.rhoOf smp.rStarBits
+    · simp [hc, show cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) ≠ smp.mStar from
+        hiff.mpr hc]
+    · simp [hc, show ¬ (cfg.alg.pkeDecrypt smp.secretVec (smp.challengeCt cfg) ≠ smp.mStar) from
+        mt hiff.mp hc]
+  have hcollapse : ((honestSampleDist cfg).bind fun smp =>
+        PMF.pure (decide (failEv smp.secretVec smp.rhoOf smp.rStarBits))) true =
+      ∑' s : T.SecretVec, cfg.secretDist s *
+        ∑' rhoOf : T.Div → T.Seed, uniform (T.Div → T.Seed) rhoOf *
+          (uniform T.FoRand).toOuterMeasure
+            {r | cfg.alg.pkeDecrypt s
+              (cfg.alg.pkeEncrypt r
+                (cfg.alg.derivePk s (rhoOf (cfg.diversifiers cfg.challengeIdx))) m₀) ≠ m₀} := by
+    unfold honestSampleDist
+    simp only [PMF.bind_bind, PMF.map, Function.comp_apply, PMF.pure_bind]
+    have htail_const : ∀ s rhoOf rBits,
+        ((uniform (BitVec m)).bind fun _ =>
+          (uniform (BitVec m)).bind fun _ =>
+          (uniform (T.Seed × T.Div → BitVec m)).bind fun _ =>
+          (uniform (T.Msg × T.CtHash → BitVec m)).bind fun _ =>
+          (uniform (T.Seed × T.CtHash → BitVec m)).bind fun _ =>
+          (uniform (T.ClassicalSS × T.Epk × T.SharedSecret → BitVec m)).bind fun _ =>
+            PMF.pure (decide (failEv s rhoOf rBits))) =
+        PMF.pure (decide (failEv s rhoOf rBits)) := fun _ _ _ => by simp only [PMF.bind_const]
+    simp_rw [htail_const, PMF.bind_const]
+    simp only [PMF.bind_apply]
+    refine tsum_congr fun s => ?_
+    congr 1; refine tsum_congr fun rhoOf => ?_
+    congr 1
+    have hr_eq : (∑' rBits : BitVec m, uniform (BitVec m) rBits *
+          PMF.pure (decide (failEv s rhoOf rBits)) true) =
+        (uniform (BitVec m)).toOuterMeasure {rBits | failEv s rhoOf rBits} := by
+      rw [PMF.toOuterMeasure_apply]
+      refine tsum_congr fun rBits => ?_
+      by_cases h : failEv s rhoOf rBits <;> simp [Set.indicator, h]
+    rw [hr_eq, PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply, tsum_fintype, tsum_fintype]
+    have hcard : Fintype.card (BitVec m) = Fintype.card T.FoRand :=
+      Fintype.card_congr cfg.codec.toFoRandEquiv
+    refine Fintype.sum_equiv cfg.codec.toFoRandEquiv _ _ fun rBits => ?_
+    by_cases h : failEv s rhoOf rBits
+    · simp [Set.indicator, h, failEv, uniform, PMF.ofFintype_apply, hcard]
+    · simp [Set.indicator, h, failEv]
+  rw [hrew, hcollapse]
+  exact (ENNReal.toReal_mono ENNReal.ofReal_ne_top hmarg).trans_eq (ENNReal.toReal_ofReal hδ)
+
+/-- **Kopis-768 single-key `pkeChallengeDfr` bridge (`≤ 2⁻¹³⁶`, no `M`-key union loss).**
+Bounds `pkeChallengeDfr cfg` directly on `cfg.challengeIdx` for any `M`. Conditional on
+`KopisCoeffTailBound` at `2⁻¹⁴⁴` (one-sided marginal tail domination with zero additive XOF slack)
+at `m = 0`, and explicit equivalence `hfail` (not discharged for arbitrary `XiphosAlg`). -/
+theorem kopis768_pkeChallengeDfr_le_of_tail_le {T : XiphosTypes}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.SecretVec]
+    [Fintype T.ClassicalSS] [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] {M m : ℕ}
+    (cfg : HonestQromConfig T M m)
+    (genMat : T.Seed → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos768Params)
+    (hfail : ∀ s matSeed msg r,
+      cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos768Params (eSec s)
+        (pkeEncryptFromNonce xiphos768Params
+          (pkeKeyGenFromSamples xiphos768Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hTail0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      KopisCoeffTailBound xiphos768Params
+        (prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand)))
+        (fun ω => genMat (ω.2.1 (cfg.diversifiers cfg.challengeIdx)))
+        (fun ω => eSec ω.1)
+        (fun ω => genEncSecret ω.2.2)
+        0 (2 ^ 144 : ℝ)⁻¹) :
+    pkeChallengeDfr cfg ≤ (2 ^ 136 : ℝ)⁻¹ := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  refine pkeChallengeDfr_le_of_key_marginal cfg (eMsg.symm 0) (by positivity)
+    (fun s rho msg r => ?_) ?_
+  · rw [hfail s rho msg r, hfail s rho (eMsg.symm 0) r, Equiv.apply_symm_apply]
+    exact pkeDecrypt_pkeEncrypt_eq_iff_zero_msg xiphos768Params
+      (genMat rho) (eSec s) (genEncSecret r) (eMsg msg)
+  · let ν := prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand))
+    rw [key_fail_iter_tsum_eq xiphos768Params cfg.alg cfg.secretDist
+        genMat genEncSecret eSec eMsg hfail (cfg.diversifiers cfg.challengeIdx),
+      ofReal_inv_two_pow' 136]
+    exact kopis768_pke_decrypt_fail_prob_le_of_tail_le ν
+      (fun ω => genMat (ω.2.1 (cfg.diversifiers cfg.challengeIdx)))
+      (fun ω => eSec ω.1) (fun ω => genEncSecret ω.2.2) 0 hTail0
+
+/-- **Kopis-1024 single-key `pkeChallengeDfr` bridge (`≤ 2⁻¹⁶⁵`, no `M`-key union loss).**
+Bounds `pkeChallengeDfr cfg` directly on `cfg.challengeIdx` for any `M`. Conditional on
+`KopisCoeffTailBound` at `2⁻¹⁷³` (one-sided marginal tail domination with zero additive XOF slack)
+at `m = 0`, and explicit equivalence `hfail` (not discharged for arbitrary `XiphosAlg`). -/
+theorem kopis1024_pkeChallengeDfr_le_of_tail_le {T : XiphosTypes}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.SecretVec]
+    [Fintype T.ClassicalSS] [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] {M m : ℕ}
+    (cfg : HonestQromConfig T M m)
+    (genMat : T.Seed → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos1024Params)
+    (hfail : ∀ s matSeed msg r,
+      cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos1024Params (eSec s)
+        (pkeEncryptFromNonce xiphos1024Params
+          (pkeKeyGenFromSamples xiphos1024Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hTail0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      KopisCoeffTailBound xiphos1024Params
+        (prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand)))
+        (fun ω => genMat (ω.2.1 (cfg.diversifiers cfg.challengeIdx)))
+        (fun ω => eSec ω.1)
+        (fun ω => genEncSecret ω.2.2)
+        0 (2 ^ 173 : ℝ)⁻¹) :
+    pkeChallengeDfr cfg ≤ (2 ^ 165 : ℝ)⁻¹ := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  refine pkeChallengeDfr_le_of_key_marginal cfg (eMsg.symm 0) (by positivity)
+    (fun s rho msg r => ?_) ?_
+  · rw [hfail s rho msg r, hfail s rho (eMsg.symm 0) r, Equiv.apply_symm_apply]
+    exact pkeDecrypt_pkeEncrypt_eq_iff_zero_msg xiphos1024Params
+      (genMat rho) (eSec s) (genEncSecret r) (eMsg msg)
+  · let ν := prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand))
+    rw [key_fail_iter_tsum_eq xiphos1024Params cfg.alg cfg.secretDist
+        genMat genEncSecret eSec eMsg hfail (cfg.diversifiers cfg.challengeIdx),
+      ofReal_inv_two_pow' 165]
+    exact kopis1024_pke_decrypt_fail_prob_le_of_tail_le ν
+      (fun ω => genMat (ω.2.1 (cfg.diversifiers cfg.challengeIdx)))
+      (fun ω => eSec ω.1) (fun ω => genEncSecret ω.2.2) 0 hTail0
+
+/-- **Kopis-768 single-key `pkeChallengeDfr` bridge (`≤ 2⁻¹³⁶`, no `M`-key union loss).**
+Corollary of `kopis768_pkeChallengeDfr_le_of_tail_le` from `KopisDfrIndependenceAssumption`
+(one-sided marginal tail domination with zero additive XOF slack) on `cfg.challengeIdx` at `m = 0`,
+plus explicit `hfail` (not discharged for arbitrary `XiphosAlg`). -/
+theorem kopis768_pkeChallengeDfr_le_of_independence {T : XiphosTypes}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.SecretVec]
+    [Fintype T.ClassicalSS] [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] {M m : ℕ}
+    (cfg : HonestQromConfig T M m)
+    (genMat : T.Seed → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos768Params)
+    (hfail : ∀ s matSeed msg r,
+      cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos768Params (eSec s)
+        (pkeEncryptFromNonce xiphos768Params
+          (pkeKeyGenFromSamples xiphos768Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hInd0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      KopisDfrIndependenceAssumption xiphos768Params
+        (prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand)))
+        (fun ω => genMat (ω.2.1 (cfg.diversifiers cfg.challengeIdx)))
+        (fun ω => eSec ω.1)
+        (fun ω => genEncSecret ω.2.2)
+        0) :
+    pkeChallengeDfr cfg ≤ (2 ^ 136 : ℝ)⁻¹ :=
+  letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+  kopis768_pkeChallengeDfr_le_of_tail_le cfg genMat genEncSecret eSec eMsg hfail
+    (kopis768_coeffTailBound_of_independence _ _ _ _ 0 hInd0)
+
+/-- **Kopis-1024 single-key `pkeChallengeDfr` bridge (`≤ 2⁻¹⁶⁵`, no `M`-key union loss).**
+Corollary of `kopis1024_pkeChallengeDfr_le_of_tail_le` from `KopisDfrIndependenceAssumption`
+(one-sided marginal tail domination with zero additive XOF slack) on `cfg.challengeIdx` at `m = 0`,
+plus explicit `hfail` (not discharged for arbitrary `XiphosAlg`). -/
+theorem kopis1024_pkeChallengeDfr_le_of_independence {T : XiphosTypes}
+    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.SecretVec]
+    [Fintype T.ClassicalSS] [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] {M m : ℕ}
+    (cfg : HonestQromConfig T M m)
+    (genMat : T.Seed → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos1024Params)
+    (hfail : ∀ s matSeed msg r,
+      cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos1024Params (eSec s)
+        (pkeEncryptFromNonce xiphos1024Params
+          (pkeKeyGenFromSamples xiphos1024Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hInd0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      KopisDfrIndependenceAssumption xiphos1024Params
+        (prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand)))
+        (fun ω => genMat (ω.2.1 (cfg.diversifiers cfg.challengeIdx)))
+        (fun ω => eSec ω.1)
+        (fun ω => genEncSecret ω.2.2)
+        0) :
+    pkeChallengeDfr cfg ≤ (2 ^ 165 : ℝ)⁻¹ :=
+  letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+  kopis1024_pkeChallengeDfr_le_of_tail_le cfg genMat genEncSecret eSec eMsg hfail
+    (kopis1024_coeffTailBound_of_independence _ _ _ _ 0 hInd0)
+
+/-- **Kopis-768 `PublishedKeyDfrBound` bridge (`M = 10⁶`, `εDfr = 2⁻¹¹⁶`) from `2⁻¹⁴⁴` tail cap.**
+Specialized to `M = 10⁶`. Conditional on `KopisCoeffTailBound` at `2⁻¹⁴⁴` (one-sided marginal tail
+domination with zero additive XOF slack) on each key `j : Fin (10 ^ 6)` at `m = 0`, and explicit
+`hfail` (not discharged for arbitrary `XiphosAlg`). Does not yield `2⁻¹³⁶` because `⨆ j` sits inside
+`𝔼_{s, rhoOf}`. -/
+theorem kopis768_publishedKeyDfrBound_of_tail_le {T : XiphosTypes} [Fintype T.Div]
+    [Fintype T.SecretVec] [Fintype T.ClassicalSS] [Fintype T.Epk] {m : ℕ}
+    (cfg : HonestQromConfig T (10 ^ 6) m)
+    (genMat : T.Seed → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos768Params)
+    (hfail : ∀ s matSeed msg r,
+      cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos768Params (eSec s)
+        (pkeEncryptFromNonce xiphos768Params
+          (pkeKeyGenFromSamples xiphos768Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hTail0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      ∀ j : Fin (10 ^ 6),
+        KopisCoeffTailBound xiphos768Params
+          (prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand)))
+          (fun ω => genMat (ω.2.1 (cfg.diversifiers j)))
+          (fun ω => eSec ω.1)
+          (fun ω => genEncSecret ω.2.2)
+          0 (2 ^ 144 : ℝ)⁻¹) :
+    PublishedKeyDfrBound cfg ((2 ^ 116 : ℝ)⁻¹) := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  have hbound : PublishedKeyDfrBound cfg (((10 ^ 6 : ℕ) : ℝ) * (2 ^ 136 : ℝ)⁻¹) := by
+    refine publishedKeyDfrBound_of_key_marginal cfg (eMsg.symm 0) (by positivity)
+      (fun s rho msg r => ?_) (fun j => ?_)
+    · rw [hfail s rho msg r, hfail s rho (eMsg.symm 0) r, Equiv.apply_symm_apply]
+      exact pkeDecrypt_pkeEncrypt_eq_iff_zero_msg xiphos768Params
+        (genMat rho) (eSec s) (genEncSecret r) (eMsg msg)
+    · let ν := prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand))
+      rw [key_fail_iter_tsum_eq xiphos768Params cfg.alg cfg.secretDist
+          genMat genEncSecret eSec eMsg hfail (cfg.diversifiers j),
+        ofReal_inv_two_pow' 136]
+      exact kopis768_pke_decrypt_fail_prob_le_of_tail_le ν
+        (fun ω => genMat (ω.2.1 (cfg.diversifiers j))) (fun ω => eSec ω.1)
+        (fun ω => genEncSecret ω.2.2) 0 (hTail0 j)
+  refine ⟨by positivity, hbound.2.trans ?_⟩
+  have h10 : ((10 ^ 6 : ℕ) : ℝ) ≤ (2 ^ 20 : ℝ) := by norm_num
+  calc ((10 ^ 6 : ℕ) : ℝ) * (2 ^ 136 : ℝ)⁻¹
+      ≤ (2 ^ 20 : ℝ) * (2 ^ 136 : ℝ)⁻¹ := mul_le_mul_of_nonneg_right h10 (by positivity)
+    _ = (2 ^ 116 : ℝ)⁻¹ := by norm_num
+
+/-- **Kopis-1024 `PublishedKeyDfrBound` bridge (`M = 10⁶`, `εDfr = 2⁻¹⁴⁵`) from `2⁻¹⁷³` tail cap.**
+Specialized to `M = 10⁶`. Conditional on `KopisCoeffTailBound` at `2⁻¹⁷³` (one-sided marginal tail
+domination with zero additive XOF slack) on each key `j : Fin (10 ^ 6)` at `m = 0`, and explicit
+`hfail` (not discharged for arbitrary `XiphosAlg`). Does not yield `2⁻¹⁶⁵` because `⨆ j` sits inside
+`𝔼_{s, rhoOf}`. -/
+theorem kopis1024_publishedKeyDfrBound_of_tail_le {T : XiphosTypes} [Fintype T.Div]
+    [Fintype T.SecretVec] [Fintype T.ClassicalSS] [Fintype T.Epk] {m : ℕ}
+    (cfg : HonestQromConfig T (10 ^ 6) m)
+    (genMat : T.Seed → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos1024Params)
+    (hfail : ∀ s matSeed msg r,
+      cfg.alg.pkeDecrypt s (cfg.alg.pkeEncrypt r (cfg.alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos1024Params (eSec s)
+        (pkeEncryptFromNonce xiphos1024Params
+          (pkeKeyGenFromSamples xiphos1024Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hTail0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      ∀ j : Fin (10 ^ 6),
+        KopisCoeffTailBound xiphos1024Params
+          (prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand)))
+          (fun ω => genMat (ω.2.1 (cfg.diversifiers j)))
+          (fun ω => eSec ω.1)
+          (fun ω => genEncSecret ω.2.2)
+          0 (2 ^ 173 : ℝ)⁻¹) :
+    PublishedKeyDfrBound cfg ((2 ^ 145 : ℝ)⁻¹) := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  have hbound : PublishedKeyDfrBound cfg (((10 ^ 6 : ℕ) : ℝ) * (2 ^ 165 : ℝ)⁻¹) := by
+    refine publishedKeyDfrBound_of_key_marginal cfg (eMsg.symm 0) (by positivity)
+      (fun s rho msg r => ?_) (fun j => ?_)
+    · rw [hfail s rho msg r, hfail s rho (eMsg.symm 0) r, Equiv.apply_symm_apply]
+      exact pkeDecrypt_pkeEncrypt_eq_iff_zero_msg xiphos1024Params
+        (genMat rho) (eSec s) (genEncSecret r) (eMsg msg)
+    · let ν := prodPMF cfg.secretDist (prodPMF (uniform (T.Div → T.Seed)) (uniform T.FoRand))
+      rw [key_fail_iter_tsum_eq xiphos1024Params cfg.alg cfg.secretDist
+          genMat genEncSecret eSec eMsg hfail (cfg.diversifiers j),
+        ofReal_inv_two_pow' 165]
+      exact kopis1024_pke_decrypt_fail_prob_le_of_tail_le ν
+        (fun ω => genMat (ω.2.1 (cfg.diversifiers j))) (fun ω => eSec ω.1)
+        (fun ω => genEncSecret ω.2.2) 0 (hTail0 j)
+  refine ⟨by positivity, hbound.2.trans ?_⟩
+  have h10 : ((10 ^ 6 : ℕ) : ℝ) ≤ (2 ^ 20 : ℝ) := by norm_num
+  calc ((10 ^ 6 : ℕ) : ℝ) * (2 ^ 165 : ℝ)⁻¹
+      ≤ (2 ^ 20 : ℝ) * (2 ^ 165 : ℝ)⁻¹ := mul_le_mul_of_nonneg_right h10 (by positivity)
+    _ = (2 ^ 145 : ℝ)⁻¹ := by norm_num
+
 /-- **Kopis-768 `PublishedKeyDfrBound` bridge (`M = 10⁶`, `εDfr = 2⁻¹¹⁶`).**
-Conditional on `KopisDfrIndependenceAssumption` on the joint `(s, rhoOf, r)` distribution for each
-key `j : Fin (10⁶)` at `m = 0`. Does **not** yield `2⁻¹³⁶` because `⨆ j` sits inside `𝔼_{s, rhoOf}`. -/
+Specialized to `M = 10⁶`. Conditional on `KopisDfrIndependenceAssumption` (one-sided marginal tail
+domination against exact `kopisCoeffSamplePMF` with zero additive XOF slack) on each key
+`j : Fin (10 ^ 6)` at `m = 0`, and explicit `hfail` (not discharged for arbitrary `XiphosAlg`).
+See `kopis768_publishedKeyDfrBound_of_tail_le` for the relaxed `2⁻¹⁴⁴` threshold. Does not yield
+`2⁻¹³⁶` because `⨆ j` sits inside `𝔼_{s, rhoOf}`. -/
 theorem kopis768_publishedKeyDfrBound_of_independence {T : XiphosTypes} [Fintype T.Div]
     [Fintype T.SecretVec] [Fintype T.ClassicalSS] [Fintype T.Epk] {m : ℕ}
     (cfg : HonestQromConfig T (10 ^ 6) m)
@@ -2389,8 +2910,11 @@ theorem kopis768_publishedKeyDfrBound_of_independence {T : XiphosTypes} [Fintype
     _ = (2 ^ 116 : ℝ)⁻¹ := by norm_num
 
 /-- **Kopis-1024 `PublishedKeyDfrBound` bridge (`M = 10⁶`, `εDfr = 2⁻¹⁴⁵`).**
-Conditional on `KopisDfrIndependenceAssumption` on the joint `(s, rhoOf, r)` distribution for each
-key `j : Fin (10⁶)` at `m = 0`. Does **not** yield `2⁻¹⁶⁵` because `⨆ j` sits inside `𝔼_{s, rhoOf}`. -/
+Specialized to `M = 10⁶`. Conditional on `KopisDfrIndependenceAssumption` (one-sided marginal tail
+domination against exact `kopisCoeffSamplePMF` with zero additive XOF slack) on each key
+`j : Fin (10 ^ 6)` at `m = 0`, and explicit `hfail` (not discharged for arbitrary `XiphosAlg`).
+See `kopis1024_publishedKeyDfrBound_of_tail_le` for the relaxed `2⁻¹⁷³` threshold. Does not yield
+`2⁻¹⁶⁵` because `⨆ j` sits inside `𝔼_{s, rhoOf}`. -/
 theorem kopis1024_publishedKeyDfrBound_of_independence {T : XiphosTypes} [Fintype T.Div]
     [Fintype T.SecretVec] [Fintype T.ClassicalSS] [Fintype T.Epk] {m : ℕ}
     (cfg : HonestQromConfig T (10 ^ 6) m)
@@ -2453,6 +2977,172 @@ theorem kopis1024_publishedKeyDfrBound_of_independence {T : XiphosTypes} [Fintyp
   calc ((10 ^ 6 : ℕ) : ℝ) * (2 ^ 165 : ℝ)⁻¹
       ≤ (2 ^ 20 : ℝ) * (2 ^ 165 : ℝ)⁻¹ := mul_le_mul_of_nonneg_right h10 (by positivity)
     _ = (2 ^ 145 : ℝ)⁻¹ := by norm_num
+
+/-- **Kopis-768 `UnifiedROM.hDFR` bridge (`M = 10⁶`, `≤ 2⁻¹¹⁶`) from `2⁻¹⁴⁴` tail cap.**
+Produces the exact `hDFR` hypothesis consumed by `unified_rom_capstone_of` when instantiated with
+`ucfg.cfg.alg`, `ucfg.cfg.pke.keyCfg.secretDist`, and `ucfg.cfg.diversifiers`. Conditional on
+per-key `KopisCoeffTailBound` at `2⁻¹⁴⁴` (one-sided marginal tail domination with zero additive
+XOF slack) at `m = 0`, and explicit `hfail` (not discharged for arbitrary `XiphosAlg`). Does not
+yield `2⁻¹³⁶` because `⨆ j` sits inside `𝔼_{s, rho}`. -/
+theorem kopis768_unifiedRom_hDFR_of_tail_le {T : XiphosTypes} [Fintype T.SecretVec]
+    (alg : XiphosAlg T) (secretDist : PMF T.SecretVec) (diversifiers : Fin (10 ^ 6) → T.Div)
+    (genMat : T.Seed → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos768Params)
+    (hfail : ∀ s matSeed msg r,
+      alg.pkeDecrypt s (alg.pkeEncrypt r (alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos768Params (eSec s)
+        (pkeEncryptFromNonce xiphos768Params
+          (pkeKeyGenFromSamples xiphos768Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hTail0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      ∀ j : Fin (10 ^ 6),
+        KopisCoeffTailBound xiphos768Params
+          (prodPMF secretDist (prodPMF (uniform (Fin (10 ^ 6) → T.Seed)) (uniform T.FoRand)))
+          (fun ω => genMat (ω.2.1 j))
+          (fun ω => eSec ω.1)
+          (fun ω => genEncSecret ω.2.2)
+          0 (2 ^ 144 : ℝ)⁻¹) :
+    ∑' s : T.SecretVec, secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, uniform (Fin (10 ^ 6) → T.Seed) rho *
+        pkeMaxKeyDfr alg s (fun j => (diversifiers j, alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 116)⁻¹ := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  refine (unifiedRom_hDFR_of_key_marginal alg secretDist diversifiers (eMsg.symm 0)
+    (δ := ((2 : ℝ≥0∞) ^ 136)⁻¹) (fun s rho msg r => ?_) (fun j => ?_)).trans ?_
+  · rw [hfail s rho msg r, hfail s rho (eMsg.symm 0) r, Equiv.apply_symm_apply]
+    exact pkeDecrypt_pkeEncrypt_eq_iff_zero_msg xiphos768Params
+      (genMat rho) (eSec s) (genEncSecret r) (eMsg msg)
+  · let ν := prodPMF secretDist (prodPMF (uniform (Fin (10 ^ 6) → T.Seed)) (uniform T.FoRand))
+    rw [key_fail_iter_tsum_eq xiphos768Params alg secretDist genMat genEncSecret eSec eMsg hfail j]
+    exact kopis768_pke_decrypt_fail_prob_le_of_tail_le ν
+      (fun ω => genMat (ω.2.1 j)) (fun ω => eSec ω.1) (fun ω => genEncSecret ω.2.2) 0 (hTail0 j)
+  · have h10 : ((10 ^ 6 : ℕ) : ℝ≥0∞) ≤ (2 : ℝ≥0∞) ^ 20 := by
+      exact_mod_cast (by norm_num : 10 ^ 6 ≤ 2 ^ 20)
+    calc ((10 ^ 6 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 136)⁻¹
+        ≤ (2 : ℝ≥0∞) ^ 20 * ((2 : ℝ≥0∞) ^ 136)⁻¹ := by gcongr
+      _ = ((2 : ℝ≥0∞) ^ 116)⁻¹ := by
+          rw [show (2 : ℝ≥0∞) ^ 136 = (2 : ℝ≥0∞) ^ 20 * (2 : ℝ≥0∞) ^ 116 by rw [← pow_add],
+            ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num))),
+            ← mul_assoc, ENNReal.mul_inv_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)),
+            one_mul]
+
+/-- **Kopis-1024 `UnifiedROM.hDFR` bridge (`M = 10⁶`, `≤ 2⁻¹⁴⁵`) from `2⁻¹⁷³` tail cap.**
+Produces the exact `hDFR` hypothesis consumed by `unified_rom_capstone_of` when instantiated with
+`ucfg.cfg.alg`, `ucfg.cfg.pke.keyCfg.secretDist`, and `ucfg.cfg.diversifiers`. Conditional on
+per-key `KopisCoeffTailBound` at `2⁻¹⁷³` (one-sided marginal tail domination with zero additive
+XOF slack) at `m = 0`, and explicit `hfail` (not discharged for arbitrary `XiphosAlg`). Does not
+yield `2⁻¹⁶⁵` because `⨆ j` sits inside `𝔼_{s, rho}`. -/
+theorem kopis1024_unifiedRom_hDFR_of_tail_le {T : XiphosTypes} [Fintype T.SecretVec]
+    (alg : XiphosAlg T) (secretDist : PMF T.SecretVec) (diversifiers : Fin (10 ^ 6) → T.Div)
+    (genMat : T.Seed → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos1024Params)
+    (hfail : ∀ s matSeed msg r,
+      alg.pkeDecrypt s (alg.pkeEncrypt r (alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos1024Params (eSec s)
+        (pkeEncryptFromNonce xiphos1024Params
+          (pkeKeyGenFromSamples xiphos1024Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hTail0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      ∀ j : Fin (10 ^ 6),
+        KopisCoeffTailBound xiphos1024Params
+          (prodPMF secretDist (prodPMF (uniform (Fin (10 ^ 6) → T.Seed)) (uniform T.FoRand)))
+          (fun ω => genMat (ω.2.1 j))
+          (fun ω => eSec ω.1)
+          (fun ω => genEncSecret ω.2.2)
+          0 (2 ^ 173 : ℝ)⁻¹) :
+    ∑' s : T.SecretVec, secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, uniform (Fin (10 ^ 6) → T.Seed) rho *
+        pkeMaxKeyDfr alg s (fun j => (diversifiers j, alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 145)⁻¹ := by
+  let _ : Fintype T.Seed := T.fintypeSeed; let _ : Nonempty T.Seed := T.nonemptySeed
+  refine (unifiedRom_hDFR_of_key_marginal alg secretDist diversifiers (eMsg.symm 0)
+    (δ := ((2 : ℝ≥0∞) ^ 165)⁻¹) (fun s rho msg r => ?_) (fun j => ?_)).trans ?_
+  · rw [hfail s rho msg r, hfail s rho (eMsg.symm 0) r, Equiv.apply_symm_apply]
+    exact pkeDecrypt_pkeEncrypt_eq_iff_zero_msg xiphos1024Params
+      (genMat rho) (eSec s) (genEncSecret r) (eMsg msg)
+  · let ν := prodPMF secretDist (prodPMF (uniform (Fin (10 ^ 6) → T.Seed)) (uniform T.FoRand))
+    rw [key_fail_iter_tsum_eq xiphos1024Params alg secretDist genMat genEncSecret eSec eMsg hfail j]
+    exact kopis1024_pke_decrypt_fail_prob_le_of_tail_le ν
+      (fun ω => genMat (ω.2.1 j)) (fun ω => eSec ω.1) (fun ω => genEncSecret ω.2.2) 0 (hTail0 j)
+  · have h10 : ((10 ^ 6 : ℕ) : ℝ≥0∞) ≤ (2 : ℝ≥0∞) ^ 20 := by
+      exact_mod_cast (by norm_num : 10 ^ 6 ≤ 2 ^ 20)
+    calc ((10 ^ 6 : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ 165)⁻¹
+        ≤ (2 : ℝ≥0∞) ^ 20 * ((2 : ℝ≥0∞) ^ 165)⁻¹ := by gcongr
+      _ = ((2 : ℝ≥0∞) ^ 145)⁻¹ := by
+          rw [show (2 : ℝ≥0∞) ^ 165 = (2 : ℝ≥0∞) ^ 20 * (2 : ℝ≥0∞) ^ 145 by rw [← pow_add],
+            ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top (by norm_num))),
+            ← mul_assoc, ENNReal.mul_inv_cancel (by positivity) (ENNReal.pow_ne_top (by norm_num)),
+            one_mul]
+
+/-- **Kopis-768 `UnifiedROM.hDFR` bridge (`M = 10⁶`, `≤ 2⁻¹¹⁶`).**
+Corollary of `kopis768_unifiedRom_hDFR_of_tail_le` from per-key `KopisDfrIndependenceAssumption`
+(one-sided marginal tail domination with zero additive XOF slack) at `m = 0`, plus explicit `hfail`
+(not discharged for arbitrary `XiphosAlg`). Does not yield `2⁻¹³⁶` because `⨆ j` sits inside
+`𝔼_{s, rho}`. -/
+theorem kopis768_unifiedRom_hDFR_of_independence {T : XiphosTypes} [Fintype T.SecretVec]
+    (alg : XiphosAlg T) (secretDist : PMF T.SecretVec) (diversifiers : Fin (10 ^ 6) → T.Div)
+    (genMat : T.Seed → MatR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos768Params.q) xiphos768Params.n xiphos768Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos768Params)
+    (hfail : ∀ s matSeed msg r,
+      alg.pkeDecrypt s (alg.pkeEncrypt r (alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos768Params (eSec s)
+        (pkeEncryptFromNonce xiphos768Params
+          (pkeKeyGenFromSamples xiphos768Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hInd0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      ∀ j : Fin (10 ^ 6),
+        KopisDfrIndependenceAssumption xiphos768Params
+          (prodPMF secretDist (prodPMF (uniform (Fin (10 ^ 6) → T.Seed)) (uniform T.FoRand)))
+          (fun ω => genMat (ω.2.1 j))
+          (fun ω => eSec ω.1)
+          (fun ω => genEncSecret ω.2.2)
+          0) :
+    ∑' s : T.SecretVec, secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, uniform (Fin (10 ^ 6) → T.Seed) rho *
+        pkeMaxKeyDfr alg s (fun j => (diversifiers j, alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 116)⁻¹ :=
+  letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+  kopis768_unifiedRom_hDFR_of_tail_le alg secretDist diversifiers genMat genEncSecret eSec eMsg
+    hfail fun j => kopis768_coeffTailBound_of_independence _ _ _ _ 0 (hInd0 j)
+
+/-- **Kopis-1024 `UnifiedROM.hDFR` bridge (`M = 10⁶`, `≤ 2⁻¹⁴⁵`).**
+Corollary of `kopis1024_unifiedRom_hDFR_of_tail_le` from per-key `KopisDfrIndependenceAssumption`
+(one-sided marginal tail domination with zero additive XOF slack) at `m = 0`, plus explicit `hfail`
+(not discharged for arbitrary `XiphosAlg`). Does not yield `2⁻¹⁶⁵` because `⨆ j` sits inside
+`𝔼_{s, rho}`. -/
+theorem kopis1024_unifiedRom_hDFR_of_independence {T : XiphosTypes} [Fintype T.SecretVec]
+    (alg : XiphosAlg T) (secretDist : PMF T.SecretVec) (diversifiers : Fin (10 ^ 6) → T.Div)
+    (genMat : T.Seed → MatR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (genEncSecret : T.FoRand → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eSec : T.SecretVec → VecR (ZMod xiphos1024Params.q) xiphos1024Params.n xiphos1024Params.ℓ)
+    (eMsg : T.Msg ≃ Poly2 xiphos1024Params)
+    (hfail : ∀ s matSeed msg r,
+      alg.pkeDecrypt s (alg.pkeEncrypt r (alg.derivePk s matSeed) msg) ≠ msg ↔
+      pkeDecrypt xiphos1024Params (eSec s)
+        (pkeEncryptFromNonce xiphos1024Params
+          (pkeKeyGenFromSamples xiphos1024Params (genMat matSeed) (eSec s))
+          (eMsg msg) (genEncSecret r)) ≠ eMsg msg)
+    (hInd0 : letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+      ∀ j : Fin (10 ^ 6),
+        KopisDfrIndependenceAssumption xiphos1024Params
+          (prodPMF secretDist (prodPMF (uniform (Fin (10 ^ 6) → T.Seed)) (uniform T.FoRand)))
+          (fun ω => genMat (ω.2.1 j))
+          (fun ω => eSec ω.1)
+          (fun ω => genEncSecret ω.2.2)
+          0) :
+    ∑' s : T.SecretVec, secretDist s *
+      ∑' rho : Fin (10 ^ 6) → T.Seed, uniform (Fin (10 ^ 6) → T.Seed) rho *
+        pkeMaxKeyDfr alg s (fun j => (diversifiers j, alg.derivePk s (rho j))) ≤
+      ((2 : ℝ≥0∞) ^ 145)⁻¹ :=
+  letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
+  kopis1024_unifiedRom_hDFR_of_tail_le alg secretDist diversifiers genMat genEncSecret eSec eMsg
+    hfail fun j => kopis1024_coeffTailBound_of_independence _ _ _ _ 0 (hInd0 j)
 
 /-! ## Classical-ROM and QROM (`implicitHqGoodCoinsPerBitBound`) arithmetic at proved exponents -/
 
