@@ -2585,11 +2585,12 @@ Constructs concrete inhabitants on real Kopis-768 and Kopis-1024 parameters (`M 
 
 **Honest scope:** these are **logical non-vacuity / satisfiability witnesses** confirming that no
 subset of hypotheses is mutually contradictory on the real parameter sizes. They use constant
-`genMat := fun _ => scaledIdMat P`, raw-bit `genSecret`, and always-rejecting `aeadDecrypt`
-(`εFresh = 0`, `ε_aead = 0`). Because `genMat` is constant, `genMatDistAdvantage` is near `1`
-(so the resulting RHS is vacuous as a concrete security bound) and `pkeNoiseQ` has failure
-probability `0`; these witnesses are **not** pseudorandomness proofs for real TurboSHAKE/XOF,
-nor security proofs for a concrete AEAD. -/
+`genMat := fun _ => scaledIdMat P`, raw-bit `genSecret`, `aeadEncrypt := ()` over `Unit` carriers
+(`Ivk = Css = Epk = AeadCt = Note = Unit`, `Plaintext = Bool`), always-rejecting `aeadDecrypt`
+(`εFresh = 0`, `ε_aead = 0`), and `blockUnitariesOf = outProjOf = LinearMap.id`. Because `genMat`
+is constant, `genMatDistAdvantage` is near `1` (so the resulting RHS is vacuous as a concrete
+security bound) and `pkeNoiseQ` has failure probability `0`; these witnesses are **not**
+pseudorandomness proofs for real TurboSHAKE/XOF, nor security proofs for a concrete AEAD. -/
 
 section JointKopisWitnesses
 
