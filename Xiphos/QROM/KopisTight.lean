@@ -22,8 +22,8 @@ Composes `Xiphos.Kopis.SpreadBridge` (restricted to generated admissible matrice
   `PublishedKeyDfrBound` (`2⁻¹¹⁶` for Kopis-768, `2⁻¹⁴⁵` for Kopis-1024 at `M = 10⁶`), and
   `pkeChallengeDfr cfg` (`2⁻¹³⁶` / `2⁻¹⁶⁵` with no `M`-key union loss).
 * Remains conditional on: (1) `hSam` restricted to generated admissible matrices
-  `∀ rho, admissibleKopisMat P τ (br.genMat rho) → ∀ c, …` (parametric in `εSam`, with concrete
-  `γ = 242, εSam ≤ 2⁻²⁴³` corollaries), (2) statistical (non-PPT) `genMatDistAdvantage` inside
+  `∀ rho, admissibleKopisMat P τ (br.genMat rho) → ∀ c, …` (parametric in `εSam`; concrete
+  `γ = 242, εSam ≤ 2⁻²⁴³` corollaries live in `SpreadBridge.lean` and `ImplicitHqTight.lean`), (2) statistical (non-PPT) `genMatDistAdvantage` inside
   `εSpreadUnpub` and `εBadKey`, (3) per-key `KopisCoeffTailBound` at `m = 0` (`2⁻¹⁴⁴` / `2⁻¹⁷³`,
   one-sided marginal tail domination with zero additive XOF slack), (4) explicit `hfail`
   identifying `cfg.alg` decryption failure with algebraic Kopis failure, and (5) `hfresh`, OW,
@@ -34,25 +34,6 @@ namespace Xiphos.QROM
 
 open Xiphos Xiphos.Kopis Xiphos.Kopis.SpreadBridge Xiphos.Oracle Xiphos.Security
 open scoped ENNReal
-
-/-- `implicitHqTightPerBitBound` is monotone in `εSpreadUnpub`, `εSpread`, `εBadKey`, and `εDfr`
-(and in an upper bound replacing `3 * pkeChallengeDfr cfg`). -/
-private theorem implicitHqTightPerBitBound_add_chal_le
-    {T : XiphosTypes} {M m qD : ℕ} {W Secret EncSecret Matrix Sample CtU CtMask CtTag : Type}
-    [Fintype T.Div] [Fintype T.Ct] [Fintype T.Pk] [Fintype T.ClassicalSS]
-    [Fintype T.Epk] [Fintype T.AeadCt] [Fintype T.Note] [Fintype W] [DecidableEq W]
-    [Fintype Sample] [Nonempty Sample] [Fintype CtU] [Nonempty CtU]
-    [Fintype CtMask] [Nonempty CtMask] [Fintype CtTag] [Nonempty CtTag]
-    (cfg : HonestQromConfig T M m)
-    (br : HonestMlwrBridge (Secret := Secret) (EncSecret := EncSecret) (Matrix := Matrix)
-      (Sample := Sample) (CtU := CtU) (CtMask := CtMask) (CtTag := CtTag) cfg)
-    (A : InteractiveXiphosQAdv T M m qD W) (b : Bool)
-    {εSpreadUnpub εSpread εBadKey εDfr εFresh εChal : ℝ}
-    (hchal : pkeChallengeDfr cfg ≤ εChal) :
-    implicitHqTightPerBitBound cfg br A b εSpreadUnpub εSpread εBadKey εDfr εFresh ≤
-      implicitHqTightPerBitBound cfg br A b εSpreadUnpub εSpread εBadKey εDfr εFresh +
-        3 * (εChal - pkeChallengeDfr cfg) := by
-  linarith
 
 private theorem inv_two_pow_ne_top (k : ℕ) : (((2 ^ k : ℕ) : ℝ≥0∞)⁻¹) ≠ ⊤ :=
   ENNReal.inv_ne_top.mpr (by exact_mod_cast (Nat.two_pow_pos k).ne')
