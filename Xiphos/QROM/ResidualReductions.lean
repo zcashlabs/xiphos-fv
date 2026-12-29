@@ -1014,10 +1014,12 @@ structure ReducedLiveHop12Witness {T : XiphosTypes} {M m qD γ : ℕ}
   nonChalDecap : HonestCtxNoKSsKdf T m → DecapQuery T → U12Outcome T.Note
   /-- Unpublished-diversifier step bound from `probHonestGame1NoColl` to `reducedProbNoUnpub`.
   Inhabited for `qRO = 0` on zero-DFR `r0Alg` at `qD = 0` (`reducedLiveHop12_q0_witness_exists`)
-  and `qD = 1` with an active `isDiffEpkForgery` query (`reducedLiveHop12_q1_witness_exists`),
-  but strictly unsatisfiable for `qRO .H_ss ≥ 1` (`reducedLiveHop12_q0_qss1_isEmpty`, even at
-  `qD = 0`) because `canonicalKdfAlg` and `canonicalKdfDecap` read base `ctx.hSs` instead of
-  `programHSs`; nonzero challenge DFR and `nonChalDecap` omitting `ctx.hKdf` also leave
+  and `qD = 1` with an active `isDiffEpkForgery` query (`reducedLiveHop12_q1_witness_exists`).
+  Universal discharge for `qRO .H_ss ≥ 1` is refuted by an explicit counterexample at
+  `r0M1Config` / `r0SsKdfAdv` (`qD = 0, q_ss = 1, b = false, γ = 1`;
+  `reducedLiveHop12_q0_qss1_isEmpty`), where `canonicalKdfAlg` and `canonicalKdfDecap` read base
+  `ctx.hSs` instead of `programHSs`; an adversary with the same query schedule and zero output
+  projector has gap `0`. Nonzero challenge DFR and `nonChalDecap` omitting `ctx.hKdf` also leave
   non-`unpubDivError` gaps at `qD ≥ 1`. -/
   hUnpub : |probHonestGame1NoColl cfg A b - reducedProbNoUnpub cfg A b nonChalDecap| ≤
     unpubDivError M (A.qRO .H_div) (A.qRO .H_pk) qD (2 ^ m) (2 ^ m) γ
@@ -1937,9 +1939,10 @@ theorem canonicalKdfDecap_diffEpk_ne_honestDecapOracle :
     rfl
   exact ⟨hdiff, hcan, hhon, by rw [hcan, hhon]; decide⟩
 
-/-- **`canonicalKdfDecap` uses `smp.programHFO` on `isSameEpkForgery`.** On `r0Config` with
-`b = true`, `rStarBits = 1#1`, and base `hFO = 0#1`, the same-`epk` forgery `q = ⟨0#1, 0#1, ct*⟩`
-returns `.note 0#1`; replacing `hFOProg` with `ctx.hFO` turns it into `.botStage1`. -/
+/-- **`canonicalKdfDecap` on `isSameEpkForgery` returns `.note 0#1` under `programHFO`.**
+On `r0Config` with `b = true`, `rStarBits = 1#1`, and base `hFO = 0#1`, the same-`epk` forgery
+`q = ⟨0#1, 0#1, ct*⟩` returns `.note 0#1`. Dependency on `smp.programHFO` is confirmed by
+mutation `RES-M2` (replacing `hFOProg` with `ctx.hFO` yields `.botStage1`). -/
 theorem canonicalKdfDecap_sameEpk_uses_programHFO :
     let ctx : HonestCtxNoSs r0Types 1 :=
       ⟨0#1, id, 0#1, 1#1, 0#1,
@@ -3600,7 +3603,10 @@ theorem reducedProbNoUnpub_q0_qss1_hUnpub_false
   unfold unpubDivError
   norm_num
 
-/-- **`ReducedLiveHop12Witness` is empty on `r0M1Config` / `r0SsKdfAdv` (`qD = 0, q_ss = 1`).** -/
+/-- **`ReducedLiveHop12Witness` is empty on `r0M1Config` / `r0SsKdfAdv` (`qD = 0, q_ss = 1`,
+`b = false`, `γ = 1`).** Refutes universal discharge of `hUnpub` across all `nonChalDecap` and
+auxiliary types on this specific instance (does not claim every `qRO .H_ss ≥ 1` adversary is
+empty; e.g., zeroing the output projector yields gap `0`). -/
 theorem reducedLiveHop12_q0_qss1_isEmpty
     {X_ext Z_ext α_ext State_ffp : Type}
     [Fintype X_ext] [DecidableEq X_ext] [Fintype Z_ext] [Fintype α_ext] [DecidableEq α_ext]

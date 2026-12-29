@@ -68,6 +68,10 @@ each test actually proves:
    `canonicalWeakFfp_recorded_hybrid_q1_inst` builds a `qD = 1` chain with `roundFailProb 0 = 1 / 2`,
    `hybridProb 0 = 1 / 2 ≠ 0 = hybridProb (Fin.last 1)`, and exact independent-key failure
    probability `δInd = 1 / 2`.
+7. **Wave 13 joint non-vacuity witnesses (`MED-N3`, Kopis-768/1024, `M = 10 ^ 6, m = 256`)**:
+   directly instantiate `kopis{768,1024}_implicit_hq_tight_spread_dfr_discharged_prob_le` and
+   `kopis{768,1024}_unified_rom_spread_discharged_242` with `scaledIdMat`, raw-bit `genSecret`,
+   `kopisDivs1M`, `Unit` AEAD (`aeadDecrypt := none`), and `LinearMap.id` blocks/projectors.
 -/
 
 namespace Xiphos.Meta.InhabitanceTests
@@ -2585,12 +2589,18 @@ Constructs concrete inhabitants on real Kopis-768 and Kopis-1024 parameters (`M 
 
 **Honest scope:** these are **logical non-vacuity / satisfiability witnesses** confirming that no
 subset of hypotheses is mutually contradictory on the real parameter sizes. They use constant
-`genMat := fun _ => scaledIdMat P`, raw-bit `genSecret`, `aeadEncrypt := ()` over `Unit` carriers
-(`Ivk = Css = Epk = AeadCt = Note = Unit`, `Plaintext = Bool`), always-rejecting `aeadDecrypt`
-(`εFresh = 0`, `ε_aead = 0`), and `blockUnitariesOf = outProjOf = LinearMap.id`. Because `genMat`
-is constant, `genMatDistAdvantage` is near `1` (so the resulting RHS is vacuous as a concrete
-security bound) and `pkeNoiseQ` has failure probability `0`; these witnesses are **not**
-pseudorandomness proofs for real TurboSHAKE/XOF, nor security proofs for a concrete AEAD. -/
+`genMat := fun _ => scaledIdMat P` (admissible by construction, so `kopisBadMatDist` and
+`kopisBadMatMultiDist` never fire on the generated side and their `genMatDistAdvantage` terms are
+bounded by the uniform bad-matrix mass `≤ 2 ^ (-923)` / `2 ^ (-903)` for Kopis-768 and
+`≤ 2 ^ (-1205)` / `2 ^ (-1185)` for Kopis-1024 — not near `1`), raw-bit `genSecret`, constant-zero
+`H_*` fields in `kopisWitnessOracles` (unused by `XiphosAlg.ofPrimitives`), `aeadEncrypt := ()`
+over `Unit` carriers (`Ivk = Css = Epk = AeadCt = Note = Unit`, `Plaintext = Bool`),
+always-rejecting `aeadDecrypt` (`εFresh = 0`, `ε_aead = 0`), and `LinearMap.id` blocks/projectors
+(constant-output witness adversaries, so the distinguishing-advantage LHS is trivially `0`).
+No concrete security bound is established for these artificial primitives (constant `genMat` is
+insecure against a general distinguisher, and `pkeNoiseP` stays inside `[-p/4, p/4)` with failure
+probability `0`); these witnesses are **not** pseudorandomness proofs for real TurboSHAKE/XOF,
+nor security proofs for a concrete AEAD. -/
 
 section JointKopisWitnesses
 
@@ -2792,7 +2802,7 @@ private theorem kopis_scaledIdMat_pkeInnerNoiseQ_eq_zero (P : XiphosParams)
     pkeInnerNoiseQ P (scaledIdMat P) s s' = 0 := by
   simp [pkeInnerNoiseQ, matTranspose_scaledIdMat, compressToR10ErrVec_scaledIdMat, vecDot]
 
-/-- Under `scaledIdMat P`, `pkeNoiseQ` never reaches `[-q/4, q/4)` whenever
+/-- Under `scaledIdMat P`, `pkeNoiseP` stays inside `[-p/4, p/4)` whenever
 `shiftPT - 1 < logP - 2` (true for both Kopis-768 and Kopis-1024). -/
 private theorem kopis_scaledIdMat_noiseP_bounds (P : XiphosParams)
     (hshift : P.shiftPT - 1 < P.logP - 2)
@@ -2989,7 +2999,9 @@ noncomputable def kopis1024JointUnifiedConfig :
 Instantiates `kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le` with `εSam = 2 ^ (-256)`,
 `εFresh = 0`, `qD = 1`, and `qRO i = 2` for every oracle `i` (so `0 < qRO .H_FO + qRO .H_ss`).
 Logical satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos768Params`
-gives `genMatDistAdvantage` near `1` and zero PKE failure probability (see section header). -/
+is admissible (`genMatDistAdvantage` is bounded by the uniform bad-matrix mass `≤ 2 ^ (-923)` /
+`2 ^ (-903)`), with zero PKE failure probability and constant-output adversary (see section
+header). -/
 theorem kopis768_implicit_hq_tight_joint_witness :
     let cfg := kopis768JointQromConfig
     let br := kopis768JointMlwrBridge
@@ -3066,7 +3078,9 @@ theorem kopis768_implicit_hq_tight_joint_witness :
 Instantiates `kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le` with `εSam = 2 ^ (-256)`,
 `εFresh = 0`, `qD = 1`, and `qRO i = 2` for every oracle `i` (so `0 < qRO .H_FO + qRO .H_ss`).
 Logical satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos1024Params`
-gives `genMatDistAdvantage` near `1` and zero PKE failure probability (see section header). -/
+is admissible (`genMatDistAdvantage` is bounded by the uniform bad-matrix mass `≤ 2 ^ (-1205)` /
+`2 ^ (-1185)`), with zero PKE failure probability and constant-output adversary (see section
+header). -/
 theorem kopis1024_implicit_hq_tight_joint_witness :
     let cfg := kopis1024JointQromConfig
     let br := kopis1024JointMlwrBridge
@@ -3142,8 +3156,10 @@ theorem kopis1024_implicit_hq_tight_joint_witness :
 /-- **Joint non-vacuity witness for Kopis-768 Classical-ROM capstone at `γ = 242` (`M = 10 ^ 6`).**
 Instantiates `kopis768_unified_rom_spread_discharged_242` with `dfrExp = 116`, `ε_aead = 0`,
 `qH = 1`, and `qD = 1` (calling `O_Dec^{U12}` and all seven random oracles). Logical
-satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos768Params` gives
-`genMatDistAdvantage` near `1` and zero PKE failure probability (see section header). -/
+satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos768Params` is
+admissible (`genMatDistAdvantage` is bounded by the uniform bad-matrix mass `≤ 2 ^ (-923)` /
+`2 ^ (-903)`), with zero PKE failure probability and constant-output adversary (see section
+header). -/
 theorem kopis768_unified_rom_242_joint_witness :
     let ucfg := kopis768JointUnifiedConfig
     let A := kopisWitnessUnifiedAdv xiphos768Params
@@ -3218,8 +3234,10 @@ theorem kopis768_unified_rom_242_joint_witness :
 /-- **Joint non-vacuity witness for Kopis-1024 Classical-ROM capstone at `γ = 242` (`M = 10 ^ 6`).**
 Instantiates `kopis1024_unified_rom_spread_discharged_242` with `dfrExp = 145`, `ε_aead = 0`,
 `qH = 1`, and `qD = 1` (calling `O_Dec^{U12}` and all seven random oracles). Logical
-satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos1024Params` gives
-`genMatDistAdvantage` near `1` and zero PKE failure probability (see section header). -/
+satisfiability witness only: constant `genMat := fun _ => scaledIdMat xiphos1024Params` is
+admissible (`genMatDistAdvantage` is bounded by the uniform bad-matrix mass `≤ 2 ^ (-1205)` /
+`2 ^ (-1185)`), with zero PKE failure probability and constant-output adversary (see section
+header). -/
 theorem kopis1024_unified_rom_242_joint_witness :
     let ucfg := kopis1024JointUnifiedConfig
     let A := kopisWitnessUnifiedAdv xiphos1024Params

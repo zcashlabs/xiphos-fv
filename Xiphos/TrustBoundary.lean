@@ -259,13 +259,6 @@ assert_axioms Xiphos.Meta.InhabitanceTests.compressToR10CT_nonzero_check
 assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_stage1GameLeak_wired_eq
 assert_axioms Xiphos.Meta.InhabitanceTests.romWeak_leakage_augmented_rom_inst
 assert_axioms Xiphos.Meta.InhabitanceTests.canonicalWeakFfp_recorded_hybrid_q1_inst
--- Wave 13 Joint Non-Vacuity Witnesses (MED-N3; Kopis-768/1024, M = 10^6, m = 256; Tier 2)
-assert_axioms Xiphos.Meta.InhabitanceTests.kopisDivs1M_injective
-assert_axioms Xiphos.Meta.InhabitanceTests.kopisWitnessQAdv_qRO
-assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_implicit_hq_tight_joint_witness
-assert_axioms Xiphos.Meta.InhabitanceTests.kopis1024_implicit_hq_tight_joint_witness
-assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_unified_rom_242_joint_witness
-assert_axioms Xiphos.Meta.InhabitanceTests.kopis1024_unified_rom_242_joint_witness
 
 -- ============================================================================
 -- Wave 11 Implicit-H_q(ct) Assumption Predicates & Core Simulator Definitions (Tier 0 audit surface)
@@ -1379,6 +1372,13 @@ assert_axioms Xiphos.QROM.r0Diff_reducedProbGuarded_eq_zero
 assert_axioms Xiphos.QROM.reducedLiveHop12_q1_witness_exists
 assert_axioms Xiphos.QROM.reducedProbNoUnpub_q0_qss1_hUnpub_false
 assert_axioms Xiphos.QROM.reducedLiveHop12_q0_qss1_isEmpty
+-- Wave 13 Joint Non-Vacuity Witnesses (MED-N3; Kopis-768/1024, M = 10^6, m = 256; Tier 2)
+assert_axioms Xiphos.Meta.InhabitanceTests.kopisDivs1M_injective
+assert_axioms Xiphos.Meta.InhabitanceTests.kopisWitnessQAdv_qRO
+assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_implicit_hq_tight_joint_witness
+assert_axioms Xiphos.Meta.InhabitanceTests.kopis1024_implicit_hq_tight_joint_witness
+assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_unified_rom_242_joint_witness
+assert_axioms Xiphos.Meta.InhabitanceTests.kopis1024_unified_rom_242_joint_witness
 
 -- Single-file Audit Entrypoint Aliases for Wave 12 (Xiphos/TrustedDefs.lean; Tier 2)
 assert_axioms Xiphos.TrustedDefs.kopis768_pke_decrypt_fail_prob_le_of_independence_tight
