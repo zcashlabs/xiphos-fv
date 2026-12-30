@@ -30,6 +30,7 @@ public import Xiphos.Fixtures.RustVectors
 public import Xiphos.Capstones
 public import Xiphos.Security.UnifiedROM
 public import Xiphos.Security.PrivateCoinsAndCost
+public import Xiphos.Security.AdaptiveKEM
 public import Xiphos.QROM.Hilbert
 public import Xiphos.QROM.Oracle
 public import Xiphos.QROM.O2H
@@ -1592,6 +1593,18 @@ assert_axioms Xiphos.QROM.transcriptWitnessAdv_compiled_check
 assert_axioms Xiphos.QROM.norm_superposWitnessInit
 assert_axioms Xiphos.QROM.superposWitnessAdv_compiled_check
 assert_axioms Xiphos.QROM.viewWitnessUnlinkAdv_check
+
+-- Wave 14 G1: Adaptive Stateful Phase 1 & Standalone RoR KEM (Xiphos/Security/AdaptiveKEM.lean; Tier 2)
+assert_axioms Xiphos.Security.ccaBind_queryBound
+assert_axioms Xiphos.Security.card_challengeChoice
+assert_axioms Xiphos.Security.adaptivePhase1_to_selective_prob_le
+assert_axioms Xiphos.Security.adaptivePhase1_ind_cca2_u12_prob_le
+assert_axioms Xiphos.Security.compileKemGame2_queryBound
+assert_axioms Xiphos.Security.kemRor_cca2_advantage_le
+assert_axioms Xiphos.Security.kemRorCpa_advantage_le
+assert_axioms Xiphos.Security.adaptiveWitness_depends_on_oracle
+assert_axioms Xiphos.Security.adaptiveWitness_depends_on_pubKey
+assert_axioms Xiphos.Security.adaptiveWitness_phase2_depends_on_state
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_tight_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_poly_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le

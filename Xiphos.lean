@@ -30,6 +30,7 @@ public import Xiphos.Fixtures.RustVectors
 public import Xiphos.Capstones
 public import Xiphos.Security.UnifiedROM
 public import Xiphos.Security.PrivateCoinsAndCost
+public import Xiphos.Security.AdaptiveKEM
 public import Xiphos.QROM.Hilbert
 public import Xiphos.QROM.Oracle
 public import Xiphos.QROM.O2H
