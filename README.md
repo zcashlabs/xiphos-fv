@@ -22,7 +22,9 @@ bash scripts/check_endpoint_census.sh
 bash scripts/check_csimp_census.sh
 bash scripts/check_no_umbrella_imports.sh
 bash scripts/check_build_coverage.sh
-python3 scripts/check_rust_vectors.py
+python3 scripts/check_rust_vectors.py --vectors-json vectors/xiphos768.json --require-ref
+lake env lean scripts/review_inventory.lean
+python3 scripts/check_review_mutations.py
 ```
 
 ## License

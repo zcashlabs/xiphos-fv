@@ -18,3 +18,7 @@ jobs:
         run: ./scripts/check_build_coverage.sh
       - name: Rust vector check (pinned snapshot vectors/xiphos768.json + SHA-256)
         run: python3 scripts/check_rust_vectors.py --vectors-json vectors/xiphos768.json --require-ref
+      - name: Review statement inventory
+        run: lake env lean scripts/review_inventory.lean
+      - name: Review equality mutations
+        run: python3 scripts/check_review_mutations.py
