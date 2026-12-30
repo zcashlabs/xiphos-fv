@@ -1363,6 +1363,22 @@ assert_axioms Xiphos.QROM.r0_pkHashNoColl_nonvacuous
 assert_axioms Xiphos.QROM.r0_probHonestGame1NoColl_lt_one
 assert_axioms Xiphos.QROM.r0ReducedHop12Witness
 assert_axioms Xiphos.QROM.reducedLiveHop12_q0_witness_exists
+-- Wave 13 MED-N4: canonicalKdfDecap / hUnpub analysis and RES-M2/RES-M3 killers (Tier 2)
+assert_axioms Xiphos.QROM.canonicalKdfDecap_diffEpk_ne_honestDecapOracle
+assert_axioms Xiphos.QROM.canonicalKdfDecap_sameEpk_uses_programHFO
+assert_axioms Xiphos.QROM.r0Diff_reducedProbNoUnpub_eq_eighth
+assert_axioms Xiphos.QROM.r0Diff_probHonestGame1NoColl_eq_eighth
+assert_axioms Xiphos.QROM.r0Diff_reducedProbGuarded_eq_zero
+assert_axioms Xiphos.QROM.reducedLiveHop12_q1_witness_exists
+assert_axioms Xiphos.QROM.reducedProbNoUnpub_q0_qss1_hUnpub_false
+assert_axioms Xiphos.QROM.reducedLiveHop12_q0_qss1_isEmpty
+-- Wave 13 Joint Non-Vacuity Witnesses (MED-N3; Kopis-768/1024, M = 10^6, m = 256; Tier 2)
+assert_axioms Xiphos.Meta.InhabitanceTests.kopisDivs1M_injective
+assert_axioms Xiphos.Meta.InhabitanceTests.kopisWitnessQAdv_qRO
+assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_implicit_hq_tight_joint_witness
+assert_axioms Xiphos.Meta.InhabitanceTests.kopis1024_implicit_hq_tight_joint_witness
+assert_axioms Xiphos.Meta.InhabitanceTests.kopis768_unified_rom_242_joint_witness
+assert_axioms Xiphos.Meta.InhabitanceTests.kopis1024_unified_rom_242_joint_witness
 
 -- Single-file Audit Entrypoint Aliases for Wave 12 (Xiphos/TrustedDefs.lean; Tier 2)
 assert_axioms Xiphos.TrustedDefs.kopis768_pke_decrypt_fail_prob_le_of_independence_tight
