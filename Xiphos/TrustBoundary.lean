@@ -29,6 +29,7 @@ public import Xiphos.Fixtures.Vectors
 public import Xiphos.Fixtures.RustVectors
 public import Xiphos.Capstones
 public import Xiphos.Security.UnifiedROM
+public import Xiphos.Security.PrivateCoinsAndCost
 public import Xiphos.QROM.Hilbert
 public import Xiphos.QROM.Oracle
 public import Xiphos.QROM.O2H
@@ -1500,6 +1501,34 @@ assert_axioms Xiphos.QROM.xiphos_shared_table_qrom_unlinkability_exists_worst_ba
 assert_axioms Xiphos.QROM.xiphos_shared_table_qrom_unlinkability_prob_le
 assert_axioms Xiphos.QROM.witness_collision_shared_vs_oracle01
 assert_axioms Xiphos.QROM.witness_diag_pos_and_strictly_gt_noColl
+
+-- Wave 14 M3: Private-Coin Averaging, Cost Accounting & Full-H_FO Split (Xiphos/Security/PrivateCoinsAndCost.lean; Tier 2)
+assert_axioms Xiphos.Security.canonicalFoSimCost_full_eq_two_mul_projected
+assert_axioms Xiphos.Security.pmf_avg_le_iSup
+assert_axioms Xiphos.Security.exists_max_coin_ge_avg
+assert_axioms Xiphos.Security.pmfDist_bind_avg_le
+assert_axioms Xiphos.Security.pmfDist_toReal_eq_abs
+assert_axioms Xiphos.Security.rand_pmfDist_toReal_avg_le
+assert_axioms Xiphos.Security.mlwrAdvantage_coinDist_cancel_le
+assert_axioms Xiphos.Security.unifiedStatTerm_eq_rom_add_scheme
+assert_axioms Xiphos.Security.unifiedStatTerm_mono
+assert_axioms Xiphos.Security.xiphos_unified_rom_comp_add_stat_prob_le
+assert_axioms Xiphos.Security.rand_unified_rom_ind_cca2_u12_prob_le
+assert_axioms Xiphos.Security.rand_unified_rom_ind_cca2_u12_max_coin_prob_le
+assert_axioms Xiphos.Security.rand_adaptive_seeded_unlinkability_prob_le
+assert_axioms Xiphos.Security.unifiedCapTotal_eq_stat_add_comp
+assert_axioms Xiphos.Security.xiphos_unified_rom_stat_vs_comp_prob_le
+assert_axioms Xiphos.Security.fullFo_map_pkeRand_eq_uniform
+assert_axioms Xiphos.Security.fullFo_foOutput_map_pkeRand_eq_uniform
+assert_axioms Xiphos.Security.fullFo_bind_snd_eq
+assert_axioms Xiphos.Security.fullFo_spread_eq_projected
+assert_axioms Xiphos.Security.projFoComp_queryBound
+assert_axioms Xiphos.Security.projFoComp_runRandom_fst_eq
+assert_axioms Xiphos.Security.projFoComp_runRandom_nil_fst_eq
+assert_axioms Xiphos.Security.witness_fixed_coin_game0_eq
+assert_axioms Xiphos.Security.witness_rand_game0_eq_uniform
+assert_axioms Xiphos.Security.witness_rand_strictly_differs_from_fixed_coins
+assert_axioms Xiphos.Security.witness_rand_unified_rom_instantiated
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_tight_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_poly_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le
