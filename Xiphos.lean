@@ -39,6 +39,7 @@ public import Xiphos.QROM.XiphosQROM
 public import Xiphos.QROM.Capstones
 public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
+public import Xiphos.QROM.SharedTableUnlink
 public import Xiphos.QROM.HonestExperiment
 public import Xiphos.QROM.Resampling
 public import Xiphos.QROM.PolyOracle

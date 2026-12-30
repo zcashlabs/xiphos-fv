@@ -39,6 +39,7 @@ public import Xiphos.QROM.XiphosQROM
 public import Xiphos.QROM.Capstones
 public import Xiphos.QROM.MultiOracle
 public import Xiphos.QROM.InteractiveQROM
+public import Xiphos.QROM.SharedTableUnlink
 public import Xiphos.QROM.HonestExperiment
 public import Xiphos.QROM.Resampling
 public import Xiphos.QROM.PolyOracle
@@ -1485,6 +1486,20 @@ assert_axioms Xiphos.Security.draft_three_key_qrom_unlinkability_fixed_prob_le
 assert_axioms Xiphos.Security.draft_three_key_qrom_unlinkability_fixed_raw_prob_le
 assert_axioms Xiphos.Security.draft_three_key_qrom_unlinkability_indep_prob_le
 assert_axioms Xiphos.Security.draft_three_key_qrom_unlinkability_distinct_prob_le
+
+-- Wave 14 G3: Shared-Table QROM Unlinkability with Collisions & Averaging (Xiphos/QROM/SharedTableUnlink.lean; Tier 2)
+assert_axioms Xiphos.QROM.SharedTableUnlinkEnv.rhoOfTable_eq_on_collision
+assert_axioms Xiphos.QROM.SharedTableUnlinkEnv.viewOfTable_eq_viewOfRho
+assert_axioms Xiphos.QROM.SharedTableUnlinkEnv.probQromGuessSharedTable_eq_offDiag_add_diag
+assert_axioms Xiphos.QROM.probQromGuessSharedTable_eq_avg_fixedBase
+assert_axioms Xiphos.QROM.probQromGuessSharedTableFixedBase_le_withBad_one
+assert_axioms Xiphos.QROM.probQromGuessSharedTableFixedBase_le_noColl_add
+assert_axioms Xiphos.QROM.probQromGuessSharedTableFixedBase_le
+assert_axioms Xiphos.QROM.xiphos_shared_table_qrom_unlinkability_avg_prob_le
+assert_axioms Xiphos.QROM.xiphos_shared_table_qrom_unlinkability_exists_worst_base_le
+assert_axioms Xiphos.QROM.xiphos_shared_table_qrom_unlinkability_prob_le
+assert_axioms Xiphos.QROM.witness_collision_shared_vs_oracle01
+assert_axioms Xiphos.QROM.witness_diag_pos_and_strictly_gt_noColl
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_tight_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_poly_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le
