@@ -12,6 +12,7 @@ public import Xiphos.Kopis.Bridge
 public import Xiphos.Kopis.DFR
 public import Xiphos.Kopis.DFRBridge
 public import Xiphos.Kopis.SpreadBridge
+public import Xiphos.Kopis.ConcreteConfigs
 public import Xiphos.Spec
 public import Xiphos.Batch
 public import Xiphos.U12
