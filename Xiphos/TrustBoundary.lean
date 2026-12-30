@@ -60,6 +60,7 @@ public import Xiphos.QROM.ImplicitHqPoly
 public import Xiphos.QROM.SparseDFO
 public import Xiphos.QROM.ImplicitHqActiveTest
 public import Xiphos.QROM.ResidualReductions
+public import Xiphos.QROM.LiveActiveInstance
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge
@@ -1646,6 +1647,41 @@ assert_axioms Xiphos.Security.witnessAnonConfig_inhabited
 assert_axioms Xiphos.Security.witnessAnon_keys_differ
 assert_axioms Xiphos.Security.witnessAnon_distinguishes_recipients
 assert_axioms Xiphos.Security.witnessAnonFixedPt_bound_applies
+
+-- Wave 14 M4: Active Legacy Live-Theorem Instance & εTable13 Lower Bound (Xiphos/QROM/LiveActiveInstance.lean; Tier 2)
+assert_axioms Xiphos.QROM.liveSimOracleFull_eq_canonicalSpec
+assert_axioms Xiphos.QROM.liveSimOracleFull_complete_indep
+assert_axioms Xiphos.QROM.simCandSsSet_card_le_one_of_msg_unique
+assert_axioms Xiphos.QROM.activeMsgEnum_complete
+assert_axioms Xiphos.QROM.activeMsgEnum_nodup
+assert_axioms Xiphos.QROM.activeMsgEnum_nonempty
+assert_axioms Xiphos.QROM.activeMsgEnum_length
+assert_axioms Xiphos.QROM.activeAlg_pkeEncrypt_unique_msg
+assert_axioms Xiphos.QROM.activeCfg_hMatchCap
+assert_axioms Xiphos.QROM.active_probHonestGame1NoColl_false_eq_zero
+assert_axioms Xiphos.QROM.active_probHonestGame1NoColl_true_eq
+assert_axioms Xiphos.QROM.active_probHonestGame2NoColl_eq_zero
+assert_axioms Xiphos.QROM.active_live_sampler_eq_zero
+assert_axioms Xiphos.QROM.active_live_mlwrKeys_eq_zero
+assert_axioms Xiphos.QROM.active_live_mlwrCt_eq_zero
+assert_axioms Xiphos.QROM.active_live_aeadIndCpa_eq_zero
+assert_axioms Xiphos.QROM.activeKdfAlg_avg_eq_game1NoColl
+assert_axioms Xiphos.QROM.active_probSameStart_eq
+assert_axioms Xiphos.QROM.activeLiveHop12Witness_table_gaps
+assert_axioms Xiphos.QROM.active_live_intCtxt_le
+assert_axioms Xiphos.QROM.active_live_ctColl_le
+assert_axioms Xiphos.QROM.active_live_owStep_le
+assert_axioms Xiphos.QROM.honest_live_qrom_active_instance
+assert_axioms Xiphos.QROM.c2GapQd1Adv_qRO
+assert_axioms Xiphos.QROM.c2GapQd1Adv_interactiveProb_eq
+assert_axioms Xiphos.QROM.c2GapQd1_probHonestGame1NoColl_eq_one
+assert_axioms Xiphos.QROM.c2GapQd1_probHonestGame2NoColl_eq_one
+assert_axioms Xiphos.QROM.c2GapQd1_probSameStart_eq
+assert_axioms Xiphos.QROM.c2GapQd1_forced_εTable13_lb
+assert_axioms Xiphos.QROM.c2GapQd1_εTable13_pos_m4
+assert_axioms Xiphos.QROM.c2GapQd1_exact_table_witness
+assert_axioms Xiphos.QROM.r0SsKdfZeroProjAdv_qRO
+assert_axioms Xiphos.QROM.reducedLiveHop12_q0_qss1_zeroProj_witness_exists
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_tight_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_poly_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.honest_implicit_hq_goodCoins_poly_ind_cca2_u12_prob_le

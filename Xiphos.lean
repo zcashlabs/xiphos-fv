@@ -60,6 +60,7 @@ public import Xiphos.QROM.ImplicitHqPoly
 public import Xiphos.QROM.SparseDFO
 public import Xiphos.QROM.ImplicitHqActiveTest
 public import Xiphos.QROM.ResidualReductions
+public import Xiphos.QROM.LiveActiveInstance
 public import Xiphos.Leakage.ConstantTime
 public import Xiphos.Leakage.Stage1CT
 public import Xiphos.Leakage.SideChannelBridge
