@@ -82,7 +82,7 @@ Organized into three explicit audit tiers (Findings M-06, CF-11):
   link, Rust differential vectors, and Berik F-02/F-04/U-12 regression scenarios.
 - **Tier 1 — Headline Security Theorems**:
   every top-level classical-ROM IND-CCA2 + U-12, wire-PK `(ρ, b)` unlinkability, and concrete
-  Kopis DFR capstone (plus the Wave 10 `Xiphos.TrustedDefs.*` single-file audit aliases).
+  Kopis DFR capstone, plus the `Xiphos.TrustedDefs.*` review theorems and compatibility aliases.
 - **Tier 2 — Supporting Lemmas & Conditional QROM Redesign**:
   oracle foundations, intermediate game hops, Hilbert/O2H/compressed-oracle machinery,
   conditional live QROM / Wave 11 implicit-`H_q(ct)` capstones and leakage-transfer theorems,
@@ -341,7 +341,7 @@ assert_axioms Xiphos.Kopis.kopis1024_chernoff_dfr_rom_bridge_error_bound
 assert_axioms Xiphos.Kopis.kopis768_chernoff_dfr_qrom_cliff_error_bound
 assert_axioms Xiphos.Kopis.kopis1024_chernoff_dfr_qrom_cliff_error_bound
 
--- Single-file Audit Entrypoint Aliases (Xiphos/TrustedDefs.lean)
+-- Review theorems and compatibility aliases (Xiphos.ReviewSurface and Xiphos.TrustedDefs)
 assert_axioms Xiphos.TrustedDefs.xiphos_unified_rom_ind_cca2_u12_prob_le
 assert_axioms Xiphos.TrustedDefs.xiphos768_unified_rom_capstone_of_dfr
 assert_axioms Xiphos.TrustedDefs.xiphos1024_unified_rom_capstone_of_dfr

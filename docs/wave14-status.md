@@ -1,5 +1,11 @@
 # Wave 14 Status Ledger (`wave14-game-fidelity`, base `db45f18`)
 
+> **2026-12-30 update.** This ledger records the Wave 14 work before its
+> [merge into main](wave14-gates.md) at `1eb822d`. The branch policy and Part A freeze
+> below applied during that work. The [review entry](review.md) later updated
+> `TrustedDefs.lean` at `fb4abe1` and the README at `9ea8fe5`, preserving the headline theorem types.
+> The separate extensions still have the limitations recorded here.
+
 Wave 14 addresses the formalization findings (`G1–G5`, `M1–M4`) from Astra 6.3's `TrustedDefs`
 review (`/tmp/astra-trusteddefs-review.md`) across 9 new, strictly disjoint Lean modules
 (`+22,443` LOC at R2 prose closeout, `22,439` at `e7cc5c8`, `22,398` at `747ea5f`; **`0` pre-existing proof files modified**, **`+257 / -0` Tier 2 pins**,
@@ -9,8 +15,8 @@ review (`/tmp/astra-trusteddefs-review.md`) across 9 new, strictly disjoint Lean
 vs integration commits separated).
 
 - **Base branch:** `wave13-joint-inhabitant` @ `db45f184f17c3388d1063b8dce82927837fab693` (rebased onto Part A `main` @ `c31316a`; `docs/claims-relabel-gates.md` pushed at `a45e9b0`).
-- **Push policy:** Push `wave14-game-fidelity` **only**; `main` untouched (Wave 13 and Wave 14 are not approved for `main`).
-- **`TrustedDefs.lean` freeze:** Because Wave 14 modifies `0` pre-existing proof files, `Xiphos/TrustedDefs.lean` remains frozen at Part A `c31316a` (importing `0/9` Wave 14 modules). Its `"not formalized"` and `"unresolved"` notes describe the pre-Wave-14 entrypoint until merge approval.
+- During development, pushes went to `wave14-game-fidelity`. The two subsequent merges are logged in [wave14-gates.md](wave14-gates.md).
+- Wave 14 left `Xiphos/TrustedDefs.lean` at Part A `c31316a` (importing `0/9` Wave 14 modules). Its original scope notes described the pre-Wave-14 entry point.
 - **Trust base:** `1,219 → 1,476` pins (`1,262 assert_axioms` [`T0=113, T1=77, T2=1,072`] + `214 assert_computable` [`T0=59, T1=0, T2=155`], `0 +native`). Physical Tier 0 and Tier 1 sections are untouched. All **`257/257`** new pins depend strictly on `[propext, Classical.choice, Quot.sound]`; Carbon independently checked **`3,201/3,201`** kernel constants across the 9 new modules via `Lean.collectAxioms`.
 
 ## 1. Workstream Summary (`9/9` Integrated)
@@ -57,5 +63,5 @@ docstring, and ledger findings are remediated in the follow-up prose-only commit
    - **M1 & M2:** `distinct_wallets_uniform_cond_prob_le` requires `secretDist = uniform` (not CBD); `ConcreteConfigs` and `DraftUnlinkability` QROM unlinkability capstones still inherit `probQromGuessNoColl` / fixed `baseTables` (no wrapped QROM confidentiality capstone over `honestQromCfg`); executable defs in `ConcreteConfigs` lack `assert_computable` pins.
    - **M3:** `projFoComp` lifts `FoHead`-blind computations only (adversaries reading bytes `0..32` of `H_FO` remain unreduced); `∑_c coinDist(c) * Adv(D_c)` bounds non-uniform per-coin advice hardness (not a single hop-commuted coin-sampling reduction); `ResourceBudget`/`ReductionCost`/`UnlinkReductionCost` are inert accounting records, not executable RAM/circuit step semantics.
    - **M4 (not promoted):** legacy `LiveHop12Witness` remains unpromoted — `honest_live_qrom_active_instance`'s `ct*` replay bypasses `msgEnum` (`liveSimOracleFull` exits at its first guard even for `msgEnum := []`, while the theorem separately asserts `activeMsgEnum ≠ []`), `liveSimOracleFull_complete_indep` requires `huniq` (unused by the instance), `c2GapQd1_εTable13_pos_m4` is a lower bound on the separate `c2GapQd1Cfg 4` toy (no upper bound is proved here for real configs), `kdfAlg` stays witness-chosen, and `reducedLiveHop12_q0_qss1_zeroProj_witness_exists` uses `outProjOf := 0` (`0 = 0`).
-   - **I1 / `M5` / `TrustedDefs.lean` / `C4-01..04`:** U-12 remains experimental (not draft-compliant); `M5` compiled-leaf validation remains external; `Xiphos/TrustedDefs.lean` stays frozen at Part A `c31316a` until merge approval; untouched historical docs/internal headers (`README.md`, `docs/xiphos-security-analysis.md`, `docs/audit-report.md`, `ImplicitHq*`/`SpreadBridge` headers, `docs/draft-str4d-*.md`) remain follow-ups outside Wave 14.
+   - **I1 / `M5` / `TrustedDefs.lean` / `C4-01..04`** — U-12 remains experimental. The draft requires different behavior. `M5` compiled-leaf validation remains external. Wave 14 left the Part A index, README, historical analyses, draft files and `ImplicitHq*`/`SpreadBridge` headers for later work.
    - **Optional `LOW` style nits:** `8` anonymous `instance` docstrings in `PrivateCoinsAndCost.lean` and `3` in `AdaptiveKEM.lean`.

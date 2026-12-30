@@ -1,15 +1,18 @@
 # Review surface audit
 
-[Short guide](review.md) · [Checked entry](../Xiphos/ReviewSurface.lean) · [Published child](https://wiki.fastz.cash/doc/xiphos-in-one-sitting-a-cryptographers-guide-to-the-checked-games-lW98RZmhh4)
+[Short guide](review.md) · [Checked entry](../Xiphos/ReviewSurface.lean)
 
 **Verdict.** The restatements preserve the pinned claims. Protocol coverage remains conditional.
-The base is `7162cf8`. The Lean changes are `fb4abe1` and `7757c06`, the check scripts are
-`48e50d2`, and the reviewer guide is `9ea8fe5`. The walkthrough baseline is the Markdown
-at `9b5857f`. Outline adjusts line breaks, so the counts below use Git for both guides.
+The comparison uses base `7162cf8`. The R-numbers and old line ranges refer to
+*What a Cryptographer Still Has to Read*, a separate walkthrough. The snapshot used for
+counting was `docs/blog/human-review-walkthrough.md` at `9b5857f` on `docs/blog-human-review`.
+That snapshot is outside this branch. The guide and crosswalk point to files in this tree
+so readers can follow the claims without that checkout or access to Outline.
 
 ## What took time to read
 
-* The old index had 123 abbreviations in 791 lines and named ten more objects in prose.
+* The old index had 123 abbreviations in 792 lines (including the unterminated final
+  line) and named ten more objects in prose.
   Its nine headline names each forwarded once. The longest chains were inside the inferred
   types. For example, `unifiedCapTotal` hides `Game4AeadState` and then `MLWRInstance`.
   The quantum AEAD test inferred `LiveKdfTbl` and then `LiveKdfDom` for its saved state.
@@ -27,7 +30,7 @@ at `9b5857f`. Outline adjusts line breaks, so the counts below use Git for both 
   This is a shorter reading route. The checked source grew. The 100-line entry and six
   subject modules total 1,747 lines, including 62 definitions, 78 anonymous checks, the
   coefficient-tail equivalence and 14 named bounds. The compatibility index retains 109
-  abbreviations in 701 lines. None of the seven new modules declares an abbreviation.
+  abbreviations in 702 lines. None of the seven new modules declares an abbreviation.
 
 ## Measurements at each review name
 
@@ -37,6 +40,7 @@ The first hop is one if the review name is an abbreviation. Add the maximum numb
 consecutive project abbreviations in its type, following their values until a substantive
 definition, theorem or carrier. Generated projections do not count. This measures alias
 expansions at the statement, not all dependency edges, proof steps or mouse clicks.
+The new `def` bodies count as destinations. Their internal calls still matter to a reviewer.
 “Premises” counts explicit Prop binders, including equalities and budget certificates.
 It excludes instances and properties packed into structures.
 
@@ -57,7 +61,7 @@ It excludes instances and properties packed into structures.
 | `honest_implicit_hq_tight_ind_cca2_u12_prob_le` | 3 | 0 | 5 | `Quantum.game0` and `Quantum.perBit` |
 | `kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le` | 3 | 1 | 5 | Challenge and expected maximum |
 | `kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le` | 3 | 1 | 5 | Same |
-| **All fourteen** | **43** | **8** | **150** | Includes five additional bounds |
+| **All fourteen** | **43** | **8** | **150** | 85 + 2 × 25 + 3 × 5 premises |
 
 The remaining single steps are type vocabulary such as `VecR`, a length-ℓ vector of
 polynomials. Expanding all byte strings, polynomials and finite vectors in place would be
@@ -101,16 +105,22 @@ applies its original theorem. Checking equality of the two proof constants force
 full types to agree. Proof irrelevance then identifies the proofs. This does not check
 agreement between a specification and compiled code.
 
+The fourteen names changed from `abbrev` to `theorem`. The binders retain their names,
+order and implicitness. Some local `let` names and intermediate expressions in the types
+changed. External tactics matching the old syntax may need to unfold a definition or
+reduce a `let` before rewriting.
+
 | Audit | Scope and result |
 |---|---|
 | `fv-preflight` | PASS. At `7757c06` all 14 names and the original results retain their direct pins. No changed census files, new axioms, admits, compiler-trust flags, reduction producers or extra premises. The noncomputable tests model distributions. |
 | `spec-fidelity-audit` | PASS for signature, game and parameter preservation. The original spec and implementation gaps below remain. |
 | `proof-comment-style` | PASS on new modules. The statements describe the game, binder roles and limits. The compatibility index routes readers to them. |
 | Independent auditor | PASS after clarifying wallet priority in `7757c06` and the reply paths in the guide. Compared binders and signatures, checked all 109 remaining aliases, exercised four mutations and checked every guide excerpt. |
-| Local CI | PASS. `lake build --wfail Xiphos MetaCheck CensusCheck`, 3,278 jobs. 319/319 endpoints, 0 csimp, no umbrella imports, 82/82 modules, three default targets. `TrustBoundary.lean` is byte-identical, 1,262 axiom pins, 214 computability pins, zero native allowances. |
-| Mutations at `48e50d2` | `python3 scripts/check_review_mutations.py` passed 21 clean controls and rejected 21 changes, including a change on the model side. The score test isolates equal seeds. Resource exhaustion never counts as a rejection. Earlier wave logs are historical and their separate harness was not committed. |
+| Local CI | PASS. `lake build --wfail Xiphos MetaCheck CensusCheck`, 3,278 jobs. 319/319 endpoints, 0 csimp, no umbrella imports, 82/82 modules, three default targets. Only two comments changed in `TrustBoundary.lean`. All pin declarations match the base, with 1,262 axiom pins, 214 computability pins and zero native allowances. |
+| Review inventory | `lake env lean scripts/review_inventory.lean` totals the 14 rows and checks the axiom dependencies of 116 constants under `Xiphos.Review`, including the helper `coefficientTail_iff`. It uses the standard set from `Xiphos.Meta.AxiomCheck`. The helper has no separate census pin. |
+| Mutations | `python3 scripts/check_review_mutations.py` passed 21 clean controls and rejected 21 changes at the expected checks, including one model change. The original vector test also matched an earlier collision check. Since `9499eb8`, each edit must have a unique target and Lean must report the error at the intended proof. Resource exhaustion never counts as a rejection. CI runs both review scripts. |
 | Vectors | PASS with the pinned JSON, SHA-256 and prototype `e990d64` source anchors. Ten 992-byte public keys and twenty 1,088-byte ciphertexts round-tripped. |
-| Guide at `9ea8fe5` | 14/14 Lean excerpts match the source. Both diagrams rendered with `npx -y --package @mermaid-js/mermaid-cli mmdc`, exit 0, no syntax errors. The local npx rejects the redundant executable argument without `--package`. Verified all 16 blocks after publishing the child. |
+| Guide | 14/14 Lean excerpts match the source. Both diagrams rendered with `npx -y --package @mermaid-js/mermaid-cli mmdc`, exit 0, no syntax errors. The local npx rejects the redundant executable argument without `--package`. Verified all 16 blocks after publishing the child. |
 
 **Spec wrong in a claim, implementation correctly ignores it.** The previous README
 said the separate adaptive, KEM and anonymity games were absent. It now distinguishes

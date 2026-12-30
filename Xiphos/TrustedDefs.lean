@@ -59,11 +59,11 @@ See `docs/review.md` for the short guide and `docs/wave14-status.md` for separat
    `pkeMaxKeyDfr`, HHM22 `CanonicalMFfpNgGame`, `canonicalMFfpNgGameOfCfg`, `LiveHop12Witness`,
    `HonestMlwrBridge`, `liveOwStepBound`, `honestCtCollProb`, `simCandSsSet`, and external
    `Stage1LeafCTContracts`.
-   Unaliased definitions indexed here for auditors (no extra `abbrev` added in this prose-only
-   pass): `UnifiedCcaAdversary`, `AdaptiveSeededUnlinkabilityAdversary`, `InteractiveXiphosQAdv`,
-   `InteractiveSeededUnlinkQAdv`, `InteractiveSeededUnlinkEnv`, `probQromGuessNoColl`,
-   `probQromGuessRaw`, `unlinkRomSeededTrueGuessGame`, `KopisCoeffTailBound`, and
-   `ReducedLiveHop12Witness`.
+   For the four adversary records, start with `Review.ROM.adversary`, `Review.Quantum.adversary`,
+   `Review.Unlink.classicalAdversary` and `Review.Unlink.quantumAdversary`. The wallet games use
+   `Review.Unlink.environment`, `Review.Unlink.romGame` and `Review.Unlink.qromWin`.
+   `Review.coefficientTail` gives the event in `KopisCoeffTailBound`. The alternate experiments
+   retain `probQromGuessRaw` and `ReducedLiveHop12Witness`.
 4. **Experiment Configurations & Canonical ROM / QROM Game 0** — `UnifiedConfig`,
    `HonestQromConfig`, `HonestCtxNoSsKdf`, `unifiedGame0Dist`, `decapU12Game0Comp`,
    `probHonestGame0`, `firstCandidate`, `liveSimOracleFull`, `mkSecretFreeMFfpNgAdv`, and coupled

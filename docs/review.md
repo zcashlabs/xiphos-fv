@@ -8,7 +8,7 @@ Can a wallet rely on this bound? Start by choosing the event you want to bound.
 | Guess which wallet issued a public key | 1, 4, 9–10 | The quantum game gives zero credit on equal master seeds |
 | Distinguish two plaintexts with quantum hash access | 1–5, 8, 11–14 | Conditional reduction, schedule fixed before the view |
 
-The checked entry in the local branch `review/human-entry-point` is `Xiphos/ReviewSurface.lean` at `7757c06`, based on `7162cf8`. The blocks below quote the decisive lines of its imported statements or definitions. Find the complete quantifiers by searching the named file under `Xiphos/Review/`. The proofs reuse the original results.
+Start with `Xiphos/ReviewSurface.lean`. The blocks below quote the decisive lines of its imported statements or definitions. Find the complete quantifiers in the named files under `Xiphos/Review/`. The proofs reuse the original results.
 
 Read `fun x =>` as “given x”, `μ.bind` as “draw from μ and continue”, `∀` as “for every”, `∧` as “and”, and `⨆` as a supremum. A binder like `(hDFR : …)` is a premise the caller supplies. `ℝ≥0∞` permits infinity. Probability gaps use the larger of the two truncated differences.
 
@@ -204,7 +204,7 @@ def adversary (sched : Fin (qD + 1) → List XiphosOracleId)
 
 **Paper.** For each supported secret, message and target ciphertext, unpublished spread averages over (ρ,r). Published spread fixes ρ at a reachable admissible key and averages over r alone. B_bad covers any inadmissible published key.
 
-**Check.** Read `perBit` for the complete cost E_b. It charges B_bad four times per bit and separates challenge failure from 48q_FO²δ. The one-way term vanishes when q_FO + q_ss = 0. Otherwise it uses that bit's success probability under a square root. The two bits need separate accounting. A common one-way budget of 2⁻¹³⁵ at q_FO = q_ss = 2⁶⁴ is a conservative example. That allocation suffices for a total below one if all other terms sum to less than 1 − 1/√2.
+**Check.** Read `perBit` for the complete cost E_b. It charges B_bad four times per bit and separates challenge failure from 48q_FO²δ. The one-way term vanishes when q_FO + q_ss = 0. Otherwise it uses that bit's success probability under a square root. At q_FO = q_ss = 2⁶⁴, allowing one-way success up to 2⁻¹³⁵ for each bit allocates 1/√2 ≈ 0.707 of the bound to those two terms alone. To get a total below one with that allocation, all remaining terms must sum to less than 1 − 1/√2.
 
 ### 13. What still has to be shown about failure?
 
@@ -233,4 +233,4 @@ def adversary (sched : Fin (qD + 1) → List XiphosOracleId)
 
 ## When to leave this guide
 
-Use `docs/wave14-status.md` if the wallet needs adaptive challenge selection, a standalone KEM, recipient anonymity, a shared quantum table, adaptive scheduling, private coins or wire-level replay. These are separate results with their own restrictions. For batch processing, compiled timing and differential tests, use the parent walkthrough’s R-07, R-33 and R-08. Those checks address different claims.
+Use `docs/wave14-status.md` if the wallet needs adaptive challenge selection, a standalone KEM, recipient anonymity, a shared quantum table, adaptive scheduling, private coins or wire-level replay. These are separate results with their own restrictions. Under `Xiphos/`, see `Batch.lean` for batch completion, `Leakage/SideChannelBridge.lean` for the contracts that still need timing validation, and `Fixtures/RustVectors.lean` for differential tests.
