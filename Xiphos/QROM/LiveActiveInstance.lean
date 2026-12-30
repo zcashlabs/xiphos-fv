@@ -69,9 +69,10 @@ boundary of `ReducedLiveHop12Witness.hUnpub`.
   `c2GapQd1Cfg 4` toy instance; no upper bound on `εTable13` or `εTable32` is proved for real
   configurations, and the legacy `LiveHop12Witness` route is not promoted.
 * `activeAdv`'s sole decapsulation query reuses `ct*`, so `liveSimOracleFull` exits at its first
-  guard for any `msgEnum` (even `msgEnum := []` satisfies the theorem; `Nodup`, completeness, and
-  `2 ^ 32` length are not exercised by that query). `liveSimOracleFull_complete_indep` requires
-  completeness and per-key message uniqueness `huniq`, unused by the active instance.
+  guard for any `msgEnum` (including `msgEnum := []`; the active theorem separately asserts
+  `activeMsgEnum ≠ []`, so `Nodup`, completeness, and `2 ^ 32` length are not exercised by that
+  query). `liveSimOracleFull_complete_indep` requires completeness and per-key message uniqueness
+  `huniq`, unused by the active instance.
 * `reducedLiveHop12_q0_qss1_zeroProj_witness_exists` uses `outProjOf := 0`, so every conjunct
   reduces to `0 = 0`; it refutes universal unsatisfiability at `q_ss = 1`, not a nonzero-gap
   instance.

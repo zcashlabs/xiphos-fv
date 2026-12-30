@@ -3971,7 +3971,7 @@ theorem two_recipient_anon_fixed_pt_prob_le
 
 end MainTheorems
 
-/-! ## Exact separation / blocker lemmas and concrete non-vacuity witness -/
+/-! ## Toy attack, schematic helper lemmas, and concrete non-vacuity witness -/
 
 section BlockersAndWitness
 
@@ -4118,12 +4118,13 @@ private theorem toy_runRandom_query_some {α : Type} {i : XiphosOracleId}
     (MultiOracleComp.query i t k).runRandom log = (k r).runRandom log :=
   runRandom_query_some h
 
-/-- **Blocker 1 (malleable AEAD breaks two-recipient anonymity even with `pt0 = pt1`).**
+/-- **Toy attack (malleable AEAD breaks two-recipient anonymity even with `pt0 = pt1`).**
 With `aeadEncrypt k _ = (k, false)` and tag-ignoring `aeadDecrypt k (k', _) = if k = k' then some
 false else none`, flipping the second component yields a distinct query `dq ≠ challenge` that
 passes `O_Dec^{U12}(w0, dq)` with probability `1` when `b = false` and passes only when
 `H_KDF(false, (), ()) = H_KDF(true, (), ())` (probability `1/2`) when `b = true`, giving
-`twoRecipientAnonAdvantage ≥ 1/2`. -/
+`twoRecipientAnonAdvantage ≥ 1/2`. Caveat: this toy config is already broken at `qD = 0` via a
+single `H_KDF` query, so malleability is not isolated as the sole cause. -/
 theorem malleable_aead_breaks_two_recipient_anon :
     let cfg := mkToyAnonConfig (fun k _ => (k, false))
       (fun k c => if k = c.1 then some false else none) false false (fun _ => false)

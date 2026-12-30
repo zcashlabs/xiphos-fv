@@ -1,9 +1,11 @@
 # Wave 14 Gate Log (`wave14-game-fidelity`, base `db45f18`)
 
-Append-only gate record for Wave 14. Every worker-branch commit and every integration commit is
-logged separately below so worker-tree deltas (all 9 branched off `e1c372a` at `1,219` pins) are
-never conflated with cumulative integration-tree totals. Historical mutation outputs and skill
-summaries are recorded inline (separate scripts are not committed).
+Gate record for Wave 14 (restructured into three tables in `e7cc5c8` and appended thereafter;
+historical wording corrections are noted inline). Every worker-branch commit and every integration
+commit is logged separately below so worker-tree pin counts (all 9 branched off `e1c372a` with
+the identical `TrustBoundary.lean` blob and `1,219` pins) are never conflated with pins added at
+integration or cumulative integration-tree totals. Historical mutation outputs and skill summaries
+are recorded inline (separate scripts are not committed).
 
 - **Base branch:** `wave13-joint-inhabitant` @ `db45f184f17c3388d1063b8dce82927837fab693` (rebased onto Part A `main` @ `c31316a`, `docs/claims-relabel-gates.md` updated at `a45e9b0`; Wave 13 CI run [`52639703198`](https://github.com/zcashlabs/xiphos-fv/actions/runs/52639703198) succeeded on `11bc5bd`, Section 5 FV skill runs logged in `db45f18`).
 - **Push policy:** Push `wave14-game-fidelity` **only**; never touch `main` (Wave 13 and Wave 14 are not approved for `main`).
@@ -19,11 +21,12 @@ summaries are recorded inline (separate scripts are not committed).
 
 ## Worker-Branch Commits (all branched off `e1c372a` at `1,219` pins)
 
-Each worker row records the module delta added on its own branch (parent `e1c372a`, `1,219` pins,
-`289` endpoints, `66` modules). Cumulative integration totals belong to the Integration table
-below. `auditor` seqs `81..101` audited the worker diffs listed here.
+Each worker tree has parent `e1c372a` and exactly `1,219` pins (`TrustBoundary.lean` unchanged
+from `e1c372a`; each branch adds only its module). Parenthesized `+N` values below record the
+**pins/endpoints/modules added at integration**, not worker-tree totals. Cumulative totals belong
+to the Integration table below. `auditor` seqs `81..101` audited the worker diffs listed here.
 
-| SHA | Workstream | Module (Parent `e1c372a`, `1,219` base pins) | `fv-preflight` | `proof-comment-style` | `spec-fidelity-audit` | `auditor` (worker diff) | Mutations (worker) | Integrated At | Result |
+| SHA | Workstream | Module (`+N` = pins added at integration; worker tree `1,219` pins) | `fv-preflight` | `proof-comment-style` | `spec-fidelity-audit` | `auditor` (worker diff) | Mutations (worker) | Integrated At | Result |
 |---|---|---|---|---|---|---|---|---|---|
 | `fcd0685` | **M2** (`w14-m2`) | `Xiphos/Kopis/ConcreteConfigs.lean` (`+23` T2 pins, `+4` ep, `+1` mod) | PASS (`0` forb, `0` sopt, `46/46` std axioms) | PASS (`0 >100c`, `60/60` doc, `0` red flags) | PASS (`cbdSecretPMF`, full PK+CT codecs) | PASS (seq `81`, `0/0/0/2 LOW`) | `3/3` sem kills (`encSecretDist`, `encodeCt`, `numDiversifiers`) | `2715612` | **PASS** |
 | `a504a05` | **G5** (`w14-g5`) | `Xiphos/Security/WireDecap.lean` (`+21` T2 pins, `+1` mod) | PASS (`0` forb, `0` sopt, `0` `noncomputable`, std axioms) | PASS (`0 >100c`, `71/71` doc, `0` red flags) | PASS (raw `epkBytes`, `(oldNf, cm)`, `botMalformed`, 4-outcome sep) | PASS (seq `84`, `0/0/0/1 LOW`) | `5/5` sem kills (`M1..M5`) | `f2cad06` | **PASS** |
@@ -57,4 +60,5 @@ checks rather than claiming a separate 4-skill run on each intermediate commit.
 | `6448209` | integration (**G2**) | `0d74a7c` + `Xiphos.lean` + `TrustBoundary.lean` (+38 T2 pins) | PASS (`3,270` jobs) | PASS (`319` ep, `0` csimp, `74` mod) | PASS (`EXTERNAL-REF VERIFIED`) | `1,443` (`1229/214`, `0 +nat`) | `anonCcaBind`, citation nit; worker seq `98` | **PASS** |
 | `747ea5f` | integration (**M4**, full) | `db45f18..747ea5f` (`12` files, `22,398` LOC, `257/257` `#print axioms`) | PASS (`3,271` jobs) | PASS (`319` ep, `0` csimp, `75` mod) | PASS (`EXTERNAL-REF VERIFIED`) | `1,476` (`1262/214`, `0 +nat`) | `fv-preflight` + `spec-fidelity-audit` + `proof-comment-style` PASS; `auditor` seq `103` (`0/0/0/1 LOW`) | **PASS** |
 | `c7a75bd` | docs (status + log) | `docs/wave14-status.md` + integration rows in `docs/wave14-gates.md` | PASS (CI `52652557517`, `2m26s`) | unchanged (`747ea5f`) | unchanged (`747ea5f`) | `1,476` (`1262/214`, `0 +nat`) | Committee R1: Astra `0/0/5/4`, Fable `0/4/6/7`, Carbon `0/1/6/5` (`FIX-BEFORE-MERGE`, `0 CRIT`; Carbon `3,201/3,201` `Lean.collectAxioms` clean) | **PASS** (docs superseded by `e7cc5c8`) |
-| `e7cc5c8` | docs/prose (R1 remediation) | `7` `.lean` files (prose-only vs `c7a75bd`, `22,439` LOC) + `wave14-status.md` + `wave14-gates.md` | PASS (`3,271` jobs) | PASS (`319` ep, `0` csimp, `75` mod) | PASS (`EXTERNAL-REF VERIFIED`) | `1,476` (`1262/214`, `0 +nat`) | `fv-preflight` + `spec-fidelity-audit` + `proof-comment-style` (`7/7` comment-stripped equal, `0 >100c`, `0` red, GFM OK) + `auditor` seq `105` (`0/0/0/2 LOW`, closed in follow-up doc row) | **PASS** |
+| `e7cc5c8` | docs/prose (R1 remediation) | `7` `.lean` files (prose-only vs `c7a75bd`, `22,439` LOC) + `wave14-status.md` + `wave14-gates.md` | PASS (`3,271` jobs) | PASS (`319` ep, `0` csimp, `75` mod) | PASS (`EXTERNAL-REF VERIFIED`) | `1,476` (`1262/214`, `0 +nat`) | `fv-preflight` + `spec-fidelity-audit` + `proof-comment-style` (`7/7` comment-stripped equal, `0 >100c`, `0` red, GFM OK) + `auditor` seq `105` (`0/0/0/2 LOW`, closed in `c4f35d1`) | **PASS** |
+| `c4f35d1` | docs (closeout) | `wave14-status.md` + `wave14-gates.md` (`e7cc5c8` row + `22,439` LOC sync) | PASS (CI `52655895730`, `3m20s`) | PASS (`319` ep, `0` csimp, `75` mod) | PASS (`EXTERNAL-REF VERIFIED`) | `1,476` (`1262/214`, `0 +nat`) | Committee R2: Carbon `MERGE` (`0/0/0/0`), Fable `MERGE` (`0/0/0/4` nits), Astra `FIX-BEFORE-MERGE` (`0/0/1/3` docs nits; fixed in follow-up prose commit) | **PASS** (docs updated next) |

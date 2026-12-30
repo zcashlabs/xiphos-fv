@@ -55,7 +55,8 @@ only the second 32-byte half of `H_FO` in `xiphosOracleSpec`.
 `ResourceBudget`, `FoSimCost`, `ReductionCost`, and `UnlinkReductionCost` are **inert
 accounting records**, not an executable RAM or circuit cost semantics inside `MultiOracleComp`
 or `PMF`: `hkgCalls`, `genSecretCalls`, and `genMatCalls` do not affect `totalTime`, `cost` does
-not affect `StatVsCompBreakdown.total` or appear in `rand_adaptive_seeded_unlinkability_prob_le`,
+not affect `StatVsCompBreakdown.total` or appear in the conclusion of
+`rand_adaptive_seeded_unlinkability_prob_le` (only in its premises),
 and `projFoComp` lifts `FoHead`-blind computations only (adversaries directly reading bytes
 `0..32` of `H_FO` remain unreduced). The `∑_c coinDist(c) * Adv(D_c)` bounds assume per-coin
 (non-uniform advice) hardness rather than a single hop-commuted coin-sampling reduction; for

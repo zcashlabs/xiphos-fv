@@ -23,7 +23,7 @@ public import Xiphos.Spec
 /-!
 # Concrete exported configurations for Xiphos-768 and Xiphos-1024
 
-Exports closed, named parameter-set configurations for both deployed Kopis-based Xiphos suites
+Exports closed, named parameter-set configurations for both proposed Kopis-based Xiphos suites
 (`ConcreteXiphos768MlwrCfg`, `ConcreteXiphos1024MlwrCfg`, `ConcreteXiphos768ByteCodecs`,
 `ConcreteXiphos1024ByteCodecs`) and environment builders parameterized only over external
 unformalized symmetric primitives (`H_kg`, `H_*`, `genMat`, `genSecret`, classical key agreement,
@@ -40,13 +40,14 @@ and AEAD): `ConcreteXiphos768EnvSpec`, `ConcreteXiphos1024EnvSpec`,
   `CBD` peak mass and the deterministic noise scaling `pkeNoiseQ = 8 * pkeNoiseP`.
 - **Full public-key and ciphertext codecs.** Both public-key coordinates (`matSeed` and `vecB`)
   and both ciphertext coordinates (`vecBPrime` and `cm`) satisfy exact round-trip and bijectivity
-  equations at deployed wire lengths `992`/`1088` bytes (768) and `1312`/`1472` bytes (1024),
+  equations at specified wire lengths `992`/`1088` bytes (768) and `1312`/`1472` bytes (1024),
   reusing `Xiphos.Kopis.Serialize`. `ConcreteKopisFullQromWiring` records both ciphertext
   coordinates and projects onto `KopisQromWiring`.
 - **Sampler, encryption, and decryption equations.** `genMat` and `genSecret` bind verbatim to
   `H.samplers`, `samplerDistAdvantage` binds its ideal target to `cbdSecretPMF`, wire-byte
-  `pkeEncrypt` and `pkeDecrypt` match `Xiphos.Kopis.PKE`, and both classical-ROM and QROM
-  unlinkability capstones specialize directly onto the exported configs.
+  `pkeEncrypt` and `pkeDecrypt` match `Xiphos.Kopis.PKE`, and both the classical-ROM and QROM
+  unlinkability capstones (the latter inheriting equal-seed cutoff and fixed `baseTables` /
+  `sched`) specialize directly onto the exported configs.
 - **Sample-count equations tied to config fields.** `mlwrScalarSamples` evaluates directly on
   `numDiversifiers` (`10 ^ 6`) and `numDiversifiers + 1` to `768000000`, `768000768`,
   `1024000000`, and `1024001024`.
