@@ -256,7 +256,7 @@ example (cfg : HonestQromConfig T M m)
 
 /-- The last privacy test saves uniform seed/sample pairs, a uniform ciphertext pair
 and seven independent tables. The last is H_q indexed by ciphertext. The reduction
-handles FO separately and computes the final guess. -/
+handles FO separately and computes the final guess. This specifies its distribution only. -/
 noncomputable def privacyTest (cfg : HonestQromConfig T M m)
     (key : T.Seed → Sample → T.Pk) (ct : CtU × CtTag → T.Ct)
     (A : InteractiveXiphosQAdv T M m qD W) :

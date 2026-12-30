@@ -182,7 +182,8 @@ example : environment E.cfg E.divs E.genMat E.toSeedEquiv E.baseTables = E := rf
 example : quantumAdversary A.sched A.initStateOf A.initStateOf_norm A.blockUnitariesOf
     A.blockUnitariesOf_unitary A.outProjOf A.outProjOf_isProj = A := rfl
 
-/-- H_div uses each wallet’s function ρᵢ on its own row. The other rows stay fixed. -/
+/-- H_div programs each wallet’s row and leaves the other rows fixed. Wallet 0 has
+priority when the rows coincide. The score then discards the win. -/
 def divOracle (ms₀ ms₁ : T.Seed) (ρ₀ ρ₁ : T.Div → T.Seed) (p : T.Seed × T.Div) : BitVec m :=
   if p.1 = ms₀ then E.toSeedEquiv.symm (ρ₀ p.2)
   else if p.1 = ms₁ then E.toSeedEquiv.symm (ρ₁ p.2)
@@ -190,6 +191,15 @@ def divOracle (ms₀ ms₁ : T.Seed) (ρ₀ ρ₁ : T.Div → T.Seed) (p : T.See
 
 example (ms₀ ms₁ : T.Seed) (ρ₀ ρ₁ : T.Div → T.Seed) :
     divOracle E ms₀ ms₁ ρ₀ ρ₁ = E.oracle01 ms₁ ms₀ ρ₁ ρ₀ := rfl
+
+/-- Score a correct guess only on distinct master seeds. Here p is the probability
+that the adversary outputs one. -/
+noncomputable def score {Seed : Type} [DecidableEq Seed] (ms₀ ms₁ : Seed)
+    (b : Bool) (p : ℝ) : ℝ :=
+  if ms₀ = ms₁ then 0 else if b then p else 1 - p
+
+example {Seed : Type} [DecidableEq Seed] (ms : Seed) (b : Bool) (p : ℝ) :
+    score ms ms b p = 0 := by simp [score]
 
 /-- The QROM score averages over two independent functions ρ₀ and ρ₁. Equal master
 seeds contribute zero and still count in the denominator. -/
@@ -204,10 +214,9 @@ noncomputable def qromWin : ℝ :=
     let v := view (x, fun j => E.cfg.roundProd (E.genMat (x j)) s₀)
                   (y, fun j => E.cfg.roundProd (E.genMat (y j)) s₁) b
     (∑ ms₁ : T.Seed, (∑ ms₀ : T.Seed,
-      if ms₀ = ms₁ then 0 else
-        let H := mergeTables .H_div (dropOracle E.baseTables .H_div) (divOracle E ms₀ ms₁ ρ₀ ρ₁)
-        let p := interactiveProb (A.toInteractiveQAlg v) H (fun k => Fin.elim0 k)
-        if b then p else 1 - p) / (Fintype.card T.Seed : ℝ)) / (Fintype.card T.Seed : ℝ)
+      let H := mergeTables .H_div (dropOracle E.baseTables .H_div) (divOracle E ms₀ ms₁ ρ₀ ρ₁)
+      let p := interactiveProb (A.toInteractiveQAlg v) H (fun k => Fin.elim0 k)
+      score ms₀ ms₁ b p) / (Fintype.card T.Seed : ℝ)) / (Fintype.card T.Seed : ℝ)
 
 example : qromWin E A = E.probQromGuessNoColl A := rfl
 
