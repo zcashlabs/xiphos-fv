@@ -1,5 +1,6 @@
 module
 
+public import Xiphos.ReviewSurface
 public import Xiphos.Params
 public import Xiphos.Batch
 public import Xiphos.U12
@@ -35,17 +36,12 @@ public import Xiphos.Leakage.SideChannelBridge
 @[expose] public section
 
 /-!
-# Xiphos Trusted Definitions & Single-File Audit Entrypoint
+# Compatibility index for the full development
 
-Single-file, zero-proof TCB audit entrypoint for the Xiphos formalization (updated for Wave 12).
-Re-exports (via transparent `abbrev` aliases) the primary definitions, bridges, cryptographic
-assumptions, residual hypotheses, negative counterexamples, canonical Game 0 experiments, headline
-classical-ROM theorems, and conditional QROM sub-reduction statements for external review
-(additional unaliased carriers are indexed in item 3 below).
-
-Contains **no `sorry`, no bespoke `axiom`, no `native_decide`, and no proof bodies**.
-See `docs/wave12-status.md` (extending `docs/wave11-status.md` and `docs/wave10-status.md`) for
-the authoritative per-finding status and residual-assumptions ledger.
+Start with `Xiphos.ReviewSurface` for the games and bounds. It declares the headline results
+and selected conditional bounds under the same names in this namespace. The aliases below
+keep the rest of the historical API available, including independent diagnostics.
+See `docs/review.md` for the short guide and `docs/wave14-status.md` for separate extensions.
 
 ## Reading Guide
 
@@ -73,7 +69,7 @@ the authoritative per-finding status and residual-assumptions ledger.
    `probHonestGame0`, `firstCandidate`, `liveSimOracleFull`, `mkSecretFreeMFfpNgAdv`, and coupled
    Stage-1 leakage experiments.
 5. **Headline Theorems (Classical ROM Selective Hybrid Confidentiality + Experimental U-12 &
-   Wire-PK Unlinkability)** — transparent aliases for the headline classical-ROM theorems and
+   Wire-PK Unlinkability)** — imported statements of the classical-ROM theorems and
    wire-PK `(ρ, b)` unlinkability capstones (no adaptive challenge selection, no standalone
    real-or-random KEM experiment, and no ciphertext anonymity endpoint).
 6. **Conditional QROM Sub-Reductions, Arithmetic Checks & Leakage Transfer** — modular live QROM
@@ -95,10 +91,9 @@ the authoritative per-finding status and residual-assumptions ledger.
   **conditional, modular sub-reductions**.
 - **Selective challenge scope (no adaptive Phase 1, no standalone KEM, no ciphertext anonymity)**:
   In both classical-ROM and QROM games, `(pt0, pt1, challengeIdx, epkStar)` are fixed in
-  `UnifiedConfig` / `HonestQromConfig` before sampling and before any oracle query. Adaptive
-  challenge selection, a standalone real-or-random KEM experiment, and two-recipient ciphertext
-  anonymity are **not formalized** (anonymity is an open endpoint; Game 2 → 4 compares plaintext
-  bits at one recipient).
+  `UnifiedConfig` / `HonestQromConfig` before sampling and before any oracle query. Separate
+  modules study adaptive challenge selection, KEM real-or-random security and two-recipient
+  anonymity. The headline games compare plaintext bits at one recipient.
 - **Quantum unlinkability & fixed QROM oracle schedule**:
   `xiphos_interactive_qrom_seeded_unlinkability_prob_le` and
   `xiphos{768,1024}_qrom_unlinkability_capstone` score equal master seeds (`ms0 = ms1`) as `0`
@@ -110,8 +105,8 @@ the authoritative per-finding status and residual-assumptions ledger.
 - **Projected decapsulation queries & experimental U-12**:
   `DecapQuery` is the projected triple `(epk, aeadCt, ctX)` with total `kaAgree`; nullifier and
   commitment are captured only by the fixed `checkNote` callback rather than independent per-query
-  adversary inputs. Wire-output parsing, malformed inputs failing before Stage 1, and full wire
-  replay rules are unresolved. The `Spec ↔ Model` / Game 0 result-equality bridges
+  adversary inputs. The separate wire parser and replay results lack a
+  multi-query reduction to these games. The `Spec ↔ Model` / Game 0 result-equality bridges
   (`decapU12With_ofPrimitives_*`, `decapU12Game0Comp_*`) prove **result equality only** under
   matching functions and tables (fixed-table output is independent of fallback secret `z`; failure
   returns before comparing reconstructed ciphertext), not dummy execution or constant time. The U-12
@@ -398,63 +393,12 @@ noncomputable abbrev unifiedGame0LeakDist := @Xiphos.Leakage.unifiedGame0LeakDis
 `stage1GameLeak` alongside every decapsulation oracle response. -/
 noncomputable abbrev probHonestGame0Leak := @Xiphos.Leakage.probHonestGame0Leak
 
-/-! ## 5. Headline Theorems: Classical ROM Selective Hybrid Confidentiality & Unlinkability -/
+/-! ## 5. Selective hybrid confidentiality and published-key unlinkability
 
-/-- **Headline Abstract Classical-ROM Selective Hybrid Confidentiality + Experimental U-12.**
-Chains real single-`matSeed` `unifiedGame0Dist` through Games `1 → 2 → 3 → 4` with key-averaged
-HHK17 `pkeMaxKeyDfr`, explicit `game01FullErr`, seed-visible MLWR, `genSecret` XOF advantage,
-adaptive post-challenge queries over projected `(epk, aeadCt, ctX)` triples, and selective
-challenge scope (no adaptive Phase 1, standalone KEM, or ciphertext anonymity). ROM only. -/
-abbrev xiphos_unified_rom_ind_cca2_u12_prob_le :=
-  @Xiphos.Security.xiphos_unified_rom_ind_cca2_u12_prob_le
-
-/-- **Xiphos-768 Classical-ROM Selective Hybrid Confidentiality (`M = 10⁶`, generic `dfrExp`).** -/
-abbrev xiphos768_unified_rom_capstone_of_dfr :=
-  @Xiphos.Capstones.xiphos768_unified_rom_capstone_of_dfr
-
-/-- **Xiphos-1024 Classical-ROM Selective Hybrid Confidentiality (`M = 10⁶`, generic `dfrExp`).** -/
-abbrev xiphos1024_unified_rom_capstone_of_dfr :=
-  @Xiphos.Capstones.xiphos1024_unified_rom_capstone_of_dfr
-
-/-- **Concrete Xiphos-768 Classical-ROM Selective Hybrid Confidentiality + U-12 (`M = 10⁶`).**
-Assumes external key-averaged DFR `2⁻¹³⁶` (not proved by `Kopis.DFR`). The `2⁻⁸² / 2⁻⁶⁶`
-conjuncts are config-independent ROM+DFR arithmetic checks excluding `γ`, AEAD, `genSecret`, and
-MLWR. Selective challenge with adaptive post-challenge queries; classical ROM only. -/
-abbrev xiphos768_unified_rom_capstone :=
-  @Xiphos.Capstones.xiphos768_unified_rom_capstone
-
-/-- **Concrete Xiphos-1024 Classical-ROM Selective Hybrid Confidentiality + U-12 (`M = 10⁶`).**
-Assumes external key-averaged DFR `2⁻¹⁶⁵` (not proved by `Kopis.DFR`). The `2⁻¹¹¹ / 2⁻⁹⁵`
-conjuncts are config-independent ROM+DFR arithmetic checks excluding `γ`, AEAD, `genSecret`, and
-MLWR. Selective challenge with adaptive post-challenge queries; classical ROM only. -/
-abbrev xiphos1024_unified_rom_capstone :=
-  @Xiphos.Capstones.xiphos1024_unified_rom_capstone
-
-/-- **Wire-PK `(ρ, b)` Adaptive Classical-ROM Unlinkability Theorem** (CF-10):
-exposes raw seed `ρ` in the public key and reduces directly to two `(M+1)`-block seeded
-Decision-MLWR advantages plus `(2 * q_div + 1) / |Seed|`. Classical ROM only. -/
-abbrev adaptive_seeded_unlinkability_prob_le :=
-  @Xiphos.Security.adaptive_seeded_unlinkability_prob_le
-
-/-- **Wire-PK `(ρ, b)` Interactive QROM Unlinkability Theorem** (CF-06): exposes raw seed `ρ`
-and reduces `probQromGuessNoColl` (**equal master seeds `ms0 = ms1` discarded / scored `0`**;
-non-`H_div` tables and unprogrammed `H_div` rows fixed to `baseTables`; no full shared-table
-collision game) to `1/2 + 1/|Seed| + 4·qDiv/√|Seed| + 2` seeded Decision-MLWR advantages. Fixed
-oracle schedule `sched`. -/
-abbrev xiphos_interactive_qrom_seeded_unlinkability_prob_le :=
-  @Xiphos.QROM.xiphos_interactive_qrom_seeded_unlinkability_prob_le
-
-/-- **Xiphos-768 Wire-PK `(ρ, b)` QROM Unlinkability (`M = 10⁶`, `|Seed| = 2²⁵⁶`).**
-Equal master seeds discarded (`probQromGuessNoColl`), non-`H_div` tables and unprogrammed `H_div`
-rows fixed to `baseTables`, fixed oracle schedule; no full shared-table game or `genMat` gap. -/
-abbrev xiphos768_qrom_unlinkability_capstone :=
-  @Xiphos.QROM.Capstones.xiphos768_qrom_unlinkability_capstone
-
-/-- **Xiphos-1024 Wire-PK `(ρ, b)` QROM Unlinkability (`M = 10⁶`, `|Seed| = 2²⁵⁶`).**
-Equal master seeds discarded (`probQromGuessNoColl`), non-`H_div` tables and unprogrammed `H_div`
-rows fixed to `baseTables`, fixed oracle schedule; no full shared-table game or `genMat` gap. -/
-abbrev xiphos1024_qrom_unlinkability_capstone :=
-  @Xiphos.QROM.Capstones.xiphos1024_qrom_unlinkability_capstone
+The statements are in `Review/Confidentiality.lean` and `Review/Unlinkability.lean`.
+The restricted sampler and conditional quantum bounds are in `Review/Spread.lean`
+and `Review/Quantum.lean`. All four modules are imported by `Xiphos.ReviewSurface`.
+-/
 
 /-! ## 6. Conditional QROM Sub-Reductions, Arithmetic Checks & Leakage Transfer -/
 
@@ -700,20 +644,6 @@ abbrev kopis768_admissibleSeededKeySpreadA4_242 :=
 abbrev kopis1024_admissibleSeededKeySpreadA4_242 :=
   @Xiphos.Kopis.SpreadBridge.kopis1024_admissibleSeededKeySpreadA4_242
 
-/-- Kopis-768 composed tight QROM selective hybrid confidentiality + experimental U-12 bound
-(`M = 10⁶`, `τ = 2⁻⁵¹²`). Discharges spread, `PublishedKeyDfrBound ≤ 2⁻¹¹⁶`, and
-`pkeChallengeDfr ≤ 2⁻¹³⁶` conditional on explicit `hSam`, `hfail`, `hTail0` (`2⁻¹⁴⁴`), `hfresh`,
-and non-PPT `genMatDistAdvantage` (fixed oracle schedule, projected queries). -/
-abbrev kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le :=
-  @Xiphos.QROM.kopis768_implicit_hq_tight_spread_dfr_discharged_prob_le
-
-/-- Kopis-1024 composed tight QROM selective hybrid confidentiality + experimental U-12 bound
-(`M = 10⁶`, `τ = 2⁻⁵¹²`). Discharges spread, `PublishedKeyDfrBound ≤ 2⁻¹⁴⁵`, and
-`pkeChallengeDfr ≤ 2⁻¹⁶⁵` conditional on explicit `hSam`, `hfail`, `hTail0` (`2⁻¹⁷³`), `hfresh`,
-and non-PPT `genMatDistAdvantage` (fixed oracle schedule, projected queries). -/
-abbrev kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le :=
-  @Xiphos.QROM.kopis1024_implicit_hq_tight_spread_dfr_discharged_prob_le
-
 /-- Kopis-768 QROM selective hybrid confidentiality + experimental U-12 bound with spread and
 `εBadKey` discharged via `SpreadBridge` (explicit `hSam` on generated admissible matrices,
 `hfresh`, DFR, and statistical `genMatDistAdvantage`; fixed oracle schedule, projected queries). -/
@@ -725,26 +655,6 @@ abbrev kopis768_implicit_hq_goodCoins_spread_discharged_prob_le :=
 `hfresh`, DFR, and statistical `genMatDistAdvantage`; fixed oracle schedule, projected queries). -/
 abbrev kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le :=
   @Xiphos.Kopis.SpreadBridge.kopis1024_implicit_hq_goodCoins_spread_discharged_prob_le
-
-/-- Kopis-768 classical-ROM selective hybrid confidentiality + experimental U-12 bound with spread
-discharged at `γ = 242` (`εSamVec ≤ 2⁻²⁴³`, `εSamEmb ≤ 2⁻²⁵⁶`, restricted to generated admissible
-matrices), explicit `hDFR`/`hAead`/`genMatDistAdvantage`, and all 15 computational terms in
-`unifiedCapTotal` coupled back to real unclamped `ucfg`. -/
-abbrev kopis768_unified_rom_spread_discharged_242 :=
-  @Xiphos.Kopis.SpreadBridge.kopis768_unified_rom_spread_discharged_242
-
-/-- Kopis-1024 classical-ROM selective hybrid confidentiality + experimental U-12 bound with spread
-discharged at `γ = 242` (`εSamVec ≤ 2⁻²⁴³`, `εSamEmb ≤ 2⁻²⁵⁶`, restricted to generated admissible
-matrices), explicit `hDFR`/`hAead`/`genMatDistAdvantage`, and all 15 computational terms in
-`unifiedCapTotal` coupled back to real unclamped `ucfg`. -/
-abbrev kopis1024_unified_rom_spread_discharged_242 :=
-  @Xiphos.Kopis.SpreadBridge.kopis1024_unified_rom_spread_discharged_242
-
-/-- Tightened implicit-`H_q(ct)` QROM selective hybrid confidentiality + experimental U-12 theorem
-eliminating `2(M+1)·q_ss` from `Qct³` and `M` and `q_ss` from `goodCoins` (`48·q_FO²·εDfr`, pays
-`4·εBadKey`; fixed oracle schedule, projected queries). -/
-abbrev honest_implicit_hq_tight_ind_cca2_u12_prob_le :=
-  @Xiphos.QROM.honest_implicit_hq_tight_ind_cca2_u12_prob_le
 
 /-- End-to-end `*Poly` implicit-`H_q(ct)` selective hybrid confidentiality + experimental U-12
 replacing all 7 non-`H_FO` random oracles across all 6 Game 3/4 reductions with explicit
