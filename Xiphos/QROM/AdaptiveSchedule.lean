@@ -1851,7 +1851,9 @@ theorem classSchedUnlink_sim_eq
 
 /-- **Adaptive-schedule wire-PK `(ρ, b)` unlinkability bound.** Applies
 `xiphos_interactive_qrom_seeded_unlinkability_prob_le` to the compiled fixed-schedule adversary;
-only `.H_div` count `A.budget 0` enters the O2H term (`1×` on `.H_div`, `7×` total padded calls). -/
+the O2H term uses `A.budget 0` (`1×` the total adaptive slot budget across all seven oracles,
+`7×` total padded calls). Inherits `ms0 = ms1` scored as `0` and fixed `baseTables` from
+`InteractiveQROM` (see `SharedTableUnlink` for the shared-table extension). -/
 theorem adaptiveSchedUnlink_seeded_prob_le {Secret MatrixE : Type}
     [Fintype Secret] [DecidableEq T.Div]
     [Fintype MatrixE] [Nonempty MatrixE] [Fintype Sample] [Nonempty Sample]

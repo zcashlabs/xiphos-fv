@@ -56,20 +56,29 @@ single-recipient game hops of `UnifiedROM.lean`, `Game234.lean`, and `MLWR.lean`
    `pt0 = pt1`), and apply the symmetric reduction to `cfg.swap` for `b = true`
    (`two_recipient_anon_prob_le`, `two_recipient_anon_fixed_pt_prob_le`).
 
-## Exact blockers and scope limits
+## Scope limits and schematic blockers
 
-* **Malleable AEAD breaks anonymity:** `malleable_aead_breaks_two_recipient_anon` proves that a
-  tag-ignoring AEAD gives advantage at least `1/2` even with `pt0 = pt1` and exact-replay exclusion.
-* **Compromised `ss_X*` with exposed `ivkC` breaks anonymity:**
-  `leaked_ss_and_ivk_breaks_two_recipient_anon` shows exposed `ivkC0, ivkC1` immediately identify
-  the recipient if `ss_X*` leaks (so hiding `m*` / `ss_X*` is essential under PQ ECDLP loss).
-* **Recipient-dependent `epk` breaks anonymity:** `distinct_epk_breaks_two_recipient_anon` shows
-  that fixing a recipient-independent `epkStar` is necessary; real Zcash
-  `epk = esk · DiversifyHash(d)` is outside this abstract model.
+* **Malleable AEAD toy attack:** `malleable_aead_breaks_two_recipient_anon` proves advantage at
+  least `1/2` on a toy config with tag-ignoring AEAD (`pt0 = pt1`, exact-replay exclusion). Note
+  that this toy config is already broken at `qD = 0` via a single `H_KDF` query, so the witness
+  does not isolate malleability as the sole cause.
+* **Schematic helper (leaked `ss_X*` with exposed `ivkC`):**
+  `leaked_ss_and_ivk_breaks_two_recipient_anon` is a standalone Boolean check (no game, adversary,
+  or probability bound) showing that given `hcorr0` and `hrej1`, trial decryption separates the
+  two derived keys.
+* **Schematic helper (distinct fixed `epk` values):** `distinct_epk_breaks_two_recipient_anon`
+  proves `pmfDist (pure false) (pure true) = 1` for two fixed unequal values; it does not prove
+  necessity of recipient-independent `epkStar` for arbitrary randomized distributions. For real
+  Zcash `epk = [esk] DiversifyHash(d)`, freshly uniform `esk` in a prime-order group gives
+  identically uniform marginals across `d0` and `d1` even against an ECDLP break; the real gap
+  is joint per-encryption `(rseed, esk)` coupling across `epk`, `pt_b`, and Stage-2 `checkNote`.
 * **Other residual scope:** `H_ss` and `H_KDF` omit `pkh_d` (matching `Xiphos/Spec.lean`),
-  target indices and plaintexts are selective (fixed before the view), `H_kg` expansion is
-  idealized as independent `(s, matSeed, z)`, `pkSeed_encodePk` assumes wire keys carry their
-  matrix seed verbatim, MLWR assumptions are seed-visible, and QROM security is out of scope.
+  target indices, `epkStar`, and plaintexts are selective (fixed before the view) with a
+  single-stage adversary, averaged reductions in `anonSideBound` carry hard-coded values
+  (non-uniform per-sample advice), `H_kg` expansion is idealized as independent
+  `(s, matSeed, z)`, `pkSeed_encodePk` assumes wire keys carry their matrix seed verbatim, MLWR
+  assumptions are seed-visible, `witnessAnonFixedPt_bound_applies` has RHS `≥ 1` on toy types
+  (satisfiability only), and QROM security is out of scope.
 -/
 
 namespace Xiphos.Security
@@ -4400,11 +4409,10 @@ theorem malleable_aead_breaks_two_recipient_anon :
   rw [hfalse, tsub_zero]
   exact htrue
 
-/-- **Blocker 2 (exposed `ivkC0, ivkC1` with leaked `ss_X*` immediately breaks anonymity).**
-Whenever the adversary receives `ss*` alongside `ivkC0, ivkC1`, oracle table `O` separates the two
-derived keys `k0 = O .H_KDF (kaAgree ivkC0 epkStar, epkStar, ss*) ≠ k1`, and `aeadDecrypt` accepts
-`aeadEncrypt k_b pt_b` under `k_b` while rejecting `aeadEncrypt k1 pt1` under `k0`, the 1-query
-trial-decryption test outputs `false` when `b = false` and `true` when `b = true`. -/
+/-- **Schematic helper (exposed `ivkC0, ivkC1` with leaked `ss_X*`).** Standalone Boolean lemma
+(outside `twoRecipientAnonGameDist`, with no game, adversary, or probability bound): assuming
+`hcorr0` and `hrej1` directly, the trial-decryption expression evaluates to `false` on `pt0`
+and `true` on `pt1`. -/
 theorem leaked_ss_and_ivk_breaks_two_recipient_anon
     {T : XiphosTypes} (alg : XiphosAlg T) (O : (xiphosOracleSpec T).Tables)
     (ivkC0 ivkC1 : T.ClassicalIvk) (epkStar : T.Epk) (ssStar : T.SharedSecret)
@@ -4420,9 +4428,10 @@ theorem leaked_ss_and_ivk_breaks_two_recipient_anon
     trial (alg.aeadEncrypt (O .H_KDF (alg.kaAgree ivkC1 epkStar, epkStar, ssStar)) pt1) = true := by
   simp [hcorr0, hrej1]
 
-/-- **Blocker 3 (recipient-dependent `epk` immediately breaks anonymity).** If recipient `w0` uses
-`epk0` and recipient `w1` uses `epk1 ≠ epk0` (modeling unblinded `epk = esk · DiversifyHash(d)`
-with `d0 ≠ d1`), comparing the challenge `epk` against `epk0` achieves distinguishing gap `1`. -/
+/-- **Schematic helper (distinct fixed `epk` values).** Standalone `pmfDist` identity (outside
+`twoRecipientAnonGameDist`): comparing two fixed unequal values `epk0 ≠ epk1` against `epk0`
+gives distance `1`. Does not apply directly to randomized `epk = [esk] DiversifyHash(d)` with
+fresh uniform `esk`, whose marginals coincide for `d0` and `d1` (see the module docstring). -/
 theorem distinct_epk_breaks_two_recipient_anon {Epk : Type*} [DecidableEq Epk]
     (epk0 epk1 : Epk) (hne : epk0 ≠ epk1) :
     pmfDist (PMF.pure (decide (epk0 ≠ epk0))) (PMF.pure (decide (epk1 ≠ epk0))) = 1 := by

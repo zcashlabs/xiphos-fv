@@ -26,15 +26,17 @@ KDF separate from the parsed curve point `epk : T.Epk`, and passes per-query not
 ## Main results
 
 * `wireDecapU12_eq_decapU12With_of_parse` and `wireDecapOracle_projected_eq_decapU12Oracle` —
-  *proven* result-equality projections to `decapU12With` and `decapU12Oracle` under canonical
-  `epkBytes`, matching KDF values, and matching Stage-2 validation (not constant-time evidence).
+  *proven* single-query result-equality projections to `decapU12With` and `decapU12Oracle` under
+  canonical `epkBytes`, matching KDF values, and `hCheck` (not constant-time evidence).
 * `wireDecapU12Comp_malformed_eq` — *proven* zero-oracle-query rejection on `botMalformed`.
+* `exactWireReplayRel_implies_projectedTriple` — *proven* when `qStar` parses cleanly.
 * `wire_exact_to_projected_toOption_prob_le` — *proven* two-sided distinguishing bound between
-  `exactWireReplayRel` and `projectedTripleReplayRel` under `toOption` (collapsing `botStage1`,
-  `botStage2`, and `botMalformed` to `none`), bounded by explicit note-context forgery and
-  non-canonical encoding events (`εNoteBind + εEpkNonCanon + εFieldNonCanon`).
+  two wire-level replay rules (`exactWireReplayRel` vs `projectedTripleReplayRel`) under
+  `toOption` (collapsing `botStage1`, `botStage2`, and `botMalformed` to `none`), bounded by
+  `εNoteBind + εEpkNonCanon + εFieldNonCanon`.
 * `wire_exact_to_projectedStage2_prob_le` — *proven* 4-outcome analogue when context-mutated
-  challenge replays return `botStage2` instead of `botStage1`.
+  challenge replays return `botStage2` instead of `botStage1` (its `hNoteBind` charges every
+  outcome other than `botStage2`, including `botStage1` challenge Stage-1 rejection).
 * `wire_exact_ne_projected_stage1_on_mutated_ctx` — *proven* separation showing that for 4-outcome
   experimental U-12, mutating `(oldNf, cm)` on a Stage-1-valid challenge yields `botStage2` under
   `exactWireReplayRel` versus `botStage1` under `projectedTripleReplayRel`, even with canonical
@@ -45,10 +47,15 @@ KDF separate from the parsed curve point `epk : T.Epk`, and passes per-query not
 ## Scope and honest gaps
 
 Result equality only: this module does not model constant-time execution, dummy fallback queries
-for `H_fb`, or the drafted pre-validation closure order. The probabilistic replay bounds are
-parameterized by arbitrary static environment distributions `envDist` (covering fixed keys,
-`wireKdf`, and oracle tables jointly) and explicit bad-event upper bounds rather than reducing
-non-canonical decoding or note-context binding to concrete Zcash cryptographic primitives.
+for `H_fb`, or the drafted pre-validation closure order. The projection equalities are
+single-query lemmas: `alg.checkNote` omits `(oldNf, cm)`, so `hCheck` cannot hold across two
+queries with distinct `(oldNf, cm)` when Stage-2 validation binds context. `WireCcaAdversary`
+receives no public view or challenge, `roQuery` takes `(xiphosOracleSpec T).domain` (parsed
+`T.Epk` on `.H_KDF`, not raw `epkBytes`), and `formatTag` is adversary-supplied rather than
+derived from bytes. The probabilistic replay bounds compare two wire-level replay rules over
+arbitrary static `envDist` distributions (no multi-query reduction to `Model.CcaAdversary` or
+`UnifiedROM`) and leave non-canonical decoding and note-context binding as explicit bad events
+rather than reducing them to concrete Zcash cryptographic primitives.
 -/
 
 namespace Xiphos.Security
@@ -948,7 +955,9 @@ theorem wire_exact_to_projected_toOption_prob_le {T : XiphosTypes}
 Across any static environment distribution `envDist`, replacing `exactWireReplayRel` with
 `wireDecapProjectedStage2Oracle` shifts the output probability by at most
 `εNoteBind + εEpkNonCanon + εFieldNonCanon` while preserving `botMalformed`, `botStage1`,
-`botStage2`, and `note`. -/
+`botStage2`, and `note`. Note: `hNoteBind` charges every outcome other than `botStage2` on
+context-mutated replays, including `botStage1` (challenge Stage-1 / DFR failure, not only
+`note` forgery), so it applies in Game 0 prior to challenge replacement. -/
 theorem wire_exact_to_projectedStage2_prob_le {T : XiphosTypes}
     {EpkBytes Nf Cm AeadCtBytes CtXBytes : Type}
     [DecidableEq EpkBytes] [DecidableEq Nf] [DecidableEq Cm]

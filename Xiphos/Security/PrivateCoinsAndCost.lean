@@ -41,9 +41,10 @@ only the second 32-byte half of `H_FO` in `xiphosOracleSpec`.
   bound term into pure ROM counting bounds, external statistical scheme properties (`δ_DFR`,
   `γ`, `ε_aead`), and computational advantages tagged with `ReductionCost`.
 * **Full-64B `H_FO` half-split:** `fullFo_map_pkeRand_eq_uniform`,
-  `xiphosFullFoOracleSpec`, `projFoComp`, and `projFoComp_runRandom_fst_eq` relate the full
-  `(FoHead × FoRand)` oracle to the projected `FoRand` oracle with exact marginal equality,
-  while `canonicalFoSimCost_full_eq_two_mul_projected` records the `2×` output storage cost.
+  `xiphosFullFoOracleSpec`, `projFoComp`, and `projFoComp_runRandom_fst_eq` lift `FoHead`-blind
+  computations over the projected `FoRand` oracle into the full `(FoHead × FoRand)` oracle with
+  exact marginal equality, while `canonicalFoSimCost_full_eq_two_mul_projected` records the
+  `2×` output storage identity (`n * (32 + 32) = 2 * (n * 32)`).
 * **Non-vacuity witnesses:** `flipRandAdv` over `witnessUcfg` exhibits a fair-coin adversary
   whose expected acceptance probability (`1/2`) strictly differs from every fixed coin (`0` or
   `1`), strictly separates `pmfDist (𝔼_c p0) (𝔼_c p1) = 0` from `𝔼_c [pmfDist p0 p1] = 1`, and
@@ -51,13 +52,17 @@ only the second 32-byte half of `H_FO` in `xiphosOracleSpec`.
 
 ## Honest scope and remaining gaps
 
-`ResourceBudget`, `FoSimCost`, `ReductionCost`, and `UnlinkReductionCost` are **accounting
-records**, not an executable RAM or circuit cost semantics inside `MultiOracleComp` or `PMF`.
-For the `∃ c` / `⨆ c` max-coin corollaries, computing `argmax_c` is generally not PPT; a PPT
-reduction must *sample* `c ← coinDist` and pay `coinSampleCost`. Deployed deterministic `H_kg`
-pseudorandomness remains external (represented by `hkgCalls`), and `δ_DFR`, `γ`, `ε_aead`,
-MLWR, `genSecret`, AEAD IND-CPA, and AEAD INT-CTXT remain external assumptions inherited from
-`UnifiedROM` and `Unlinkability`.
+`ResourceBudget`, `FoSimCost`, `ReductionCost`, and `UnlinkReductionCost` are **inert
+accounting records**, not an executable RAM or circuit cost semantics inside `MultiOracleComp`
+or `PMF`: `hkgCalls`, `genSecretCalls`, and `genMatCalls` do not affect `totalTime`, `cost` does
+not affect `StatVsCompBreakdown.total` or appear in `rand_adaptive_seeded_unlinkability_prob_le`,
+and `projFoComp` lifts `FoHead`-blind computations only (adversaries directly reading bytes
+`0..32` of `H_FO` remain unreduced). The `∑_c coinDist(c) * Adv(D_c)` bounds assume per-coin
+(non-uniform advice) hardness rather than a single hop-commuted coin-sampling reduction; for
+the `∃ c` / `⨆ c` max-coin corollaries, computing `argmax_c` is generally not PPT. Deployed
+deterministic `H_kg` pseudorandomness remains external (represented by `hkgCalls`), and
+`δ_DFR`, `γ`, `ε_aead`, MLWR, `genSecret`, AEAD IND-CPA, and AEAD INT-CTXT remain external
+assumptions inherited from `UnifiedROM` and `Unlinkability`.
 -/
 
 namespace Xiphos.Security
@@ -253,9 +258,11 @@ noncomputable def randMlwrDistinguisher {Coin Matrix Sample : Type*} {M : ℕ}
   run inst := coinDist.bind fun c => (D c).run inst
 
 /-- **Sign-cancellation direction lemma.** Averaging private coins *inside* `mlwrAdvantage`
-can only decrease the distinguishing gap (`adv(𝔼_c[D c]) ≤ 𝔼_c[adv(D c)]`), never increase it.
-Hence lifting a fixed-coin reduction honestly must keep each coin-indexed adversary inside the
-expectation rather than pulling `coinDist.bind` inside `mlwrAdvantage`. -/
+can only decrease the distinguishing gap (`adv(𝔼_c[D c]) ≤ 𝔼_c[adv(D c)]`). This is the
+opposite inequality from bounding `∑_c coinDist(c) * adv(D c)` by `adv(randMlwrDistinguisher)`:
+the coin-indexed expectation lifts assume per-coin (non-uniform advice) hardness, whereas a
+single uniform coin-sampling reduction must commute `coinDist.bind` through the game hops before
+taking `|real - uniform|` (as `DraftUnlinkability` and `SharedTableUnlink` do). -/
 theorem mlwrAdvantage_coinDist_cancel_le {Coin Secret Matrix Sample : Type*}
     [Fintype Coin] [Fintype Matrix] [Nonempty Matrix] [Fintype Sample] [Nonempty Sample]
     (cfg : MLWRConfig Secret Matrix Sample) (M : ℕ)
@@ -518,10 +525,10 @@ theorem xiphos_unified_rom_comp_add_stat_prob_le
 
 /-- **Private-coin averaging lift for unified classical-ROM confidentiality + U-12 (exact
 coin-indexed expectation form).** Averages `xiphos_unified_rom_ind_cca2_u12_prob_le` over
-`c ← A.coinDist`, keeping every coin-indexed reduction adversary inside the expectation (honest
-form; see `mlwrAdvantage_coinDist_cancel_le` for why `coinDist.bind` cannot be pushed inside
-`mlwrAdvantage` without possible sign cancellation). The statistical tail is also bounded by the
-uniform cap `(A.qRO, A.qD)`. -/
+`c ← A.coinDist`, keeping every coin-indexed reduction adversary inside the expectation. This
+bounds hardness against each fixed-coin adversary (non-uniform coin advice), not a single
+uniform coin-sampling reduction; see `mlwrAdvantage_coinDist_cancel_le`. The statistical tail
+is bounded by the uniform cap `(A.qRO, A.qD)`. -/
 theorem rand_unified_rom_ind_cca2_u12_prob_le
     {T : XiphosTypes} {EncSecret Matrix Sample CtU CtMask CtTag : Type}
     [Fintype Sample] [Nonempty Sample]
@@ -643,9 +650,10 @@ noncomputable def randUnlinkRomSeededTrueGuessGame {T : XiphosTypes}
 
 /-- **Private-coin averaging lift for wire-PK `(ρ, b)` adaptive `M`-key unlinkability.**
 Averages `adaptive_seeded_unlinkability_prob_le` over `c ← A.coinDist`, keeping both
-coin-indexed `(M + 1)`-block seeded MLWR distinguishers inside the expectation and carrying an
-explicit `UnlinkReductionCost` record (note: accounting only; `coinSampleCost` charges sampling
-`c ← A.coinDist`, not `argmax_c`). Also provides the `∃ c*` / `⨆ c` max-coin bound. -/
+coin-indexed `(M + 1)`-block seeded MLWR distinguishers inside the expectation (per-coin
+non-uniform advice hardness; see `mlwrAdvantage_coinDist_cancel_le`). The `cost` and `_hcostQ`
+parameters are inert accounting inputs that do not enter the conclusion. Also provides the
+`∃ c*` / `⨆ c` max-coin bound. -/
 theorem rand_adaptive_seeded_unlinkability_prob_le {T : XiphosTypes}
     {Secret Matrix Sample : Type*} [Fintype Sample] [Nonempty Sample] {M : ℕ}
     (divs : UnlinkabilityDiversifiers T.Div M)
@@ -928,9 +936,9 @@ def projFoEntry {T : XiphosTypes} {FoHead : Type}
     Σ x : (xiphosOracleSpec T).Query, (xiphosOracleSpec T).range x.1 :=
   ⟨e.1, projFoRange e.1.1 e.2⟩
 
-/-- Lift a computation over the projected `FoRand` oracle to one that queries the full
-`(FoHead × FoRand)` oracle and discards the first half `FoHead`. A reduction simulating the full
-64-byte oracle must therefore sample and store both halves (`canonicalFoSimCost`). -/
+/-- Lift a `FoHead`-blind computation over the projected `FoRand` oracle to one that queries
+the full `(FoHead × FoRand)` oracle and discards the first half `FoHead`. Does not cover
+adversaries that directly inspect bytes `0..32` (`FoHead`) of `H_FO`. -/
 def projFoComp {T : XiphosTypes} {FoHead α : Type} :
     MultiOracleComp (xiphosOracleSpec T) α →
       MultiOracleComp (xiphosFullFoOracleSpec T FoHead) α

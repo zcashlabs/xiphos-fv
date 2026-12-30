@@ -65,7 +65,16 @@ boundary of `ReducedLiveHop12Witness.hUnpub`.
   (see `colliding_pke_simCandSsSet_ge_two`).
 * `c2GapQd1Adv` uses `q_pk = 1` (since `H_FO` is keyed by `pkh* = H_pk(pk*)`); it refutes a
   universal zero-gap theorem on `q_FO = 1, q_ss = 0, qD = 1` rather than claiming `εTable13 > 0`
-  for `q_pk = 0` adversaries.
+  for `q_pk = 0` adversaries. Its `1 / 4 ≤ εTable13` lower bound applies to the separate
+  `c2GapQd1Cfg 4` toy instance; no upper bound on `εTable13` or `εTable32` is proved for real
+  configurations, and the legacy `LiveHop12Witness` route is not promoted.
+* `activeAdv`'s sole decapsulation query reuses `ct*`, so `liveSimOracleFull` exits at its first
+  guard for any `msgEnum` (even `msgEnum := []` satisfies the theorem; `Nodup`, completeness, and
+  `2 ^ 32` length are not exercised by that query). `liveSimOracleFull_complete_indep` requires
+  completeness and per-key message uniqueness `huniq`, unused by the active instance.
+* `reducedLiveHop12_q0_qss1_zeroProj_witness_exists` uses `outProjOf := 0`, so every conjunct
+  reduces to `0 = 0`; it refutes universal unsatisfiability at `q_ss = 1`, not a nonzero-gap
+  instance.
 -/
 
 namespace Xiphos.QROM

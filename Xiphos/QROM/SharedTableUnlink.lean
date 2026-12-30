@@ -53,7 +53,9 @@ oracles, including on equal master seeds `ms0 = ms1`.
   sign of `real - uniform` can vary with `baseTables`.
 * In `xiphos_shared_table_qrom_unlinkability_prob_le`, the single reduction
   `unlinkSharedTableMlwrAdv` avoids non-uniform table fixing by sampling a full random 7-oracle
-  table internally (domain-size work unless implemented lazily), and still runs `A` once.
+  table internally (domain-size work; classical lazy sampling collapses quantum superpositions,
+  so polynomial-time quantum simulation requires `2q`-wise independent polynomials or
+  compressed-oracle tables), and still runs `A` once.
 * Seeded Decision-MLWR hardness over `E.cfg.ofSeeded E.genMat` remains a residual assumption.
 -/
 
@@ -766,7 +768,8 @@ Bounds the true shared-table guessing probability `probQromGuessSharedTable` (wi
 scored normally, not discarded) by `1 / 2 + |T.Seed|⁻¹ + 4 * qDiv / √|T.Seed|` plus the two
 `(M + 1)`-block seeded Decision-MLWR advantages of the single adversary
 `unlinkSharedTableMlwrAdv E A`, avoiding non-uniform table fixing (cost note: sampling a full
-random table is domain-size work unless implemented lazily; see the module docstring). -/
+random table is domain-size work; quantum-safe poly-time simulation requires `2q`-wise
+independent polynomials or compressed-oracle tables; see the module docstring). -/
 theorem xiphos_shared_table_qrom_unlinkability_prob_le :
     letI : Fintype T.Seed := T.fintypeSeed; letI : Nonempty T.Seed := T.nonemptySeed
     E.probQromGuessSharedTable A ≤

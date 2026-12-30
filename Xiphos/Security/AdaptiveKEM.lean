@@ -24,10 +24,11 @@ This module complements `Xiphos.Security.UnifiedROM` in three directions:
   `(pt0, pt1, challengeIdx, epkStar)`. Challenge generation and Phase 2 then continue from `St`
   on the same oracle log, excluding `dq = challenge` in Phase 2, with budgets `q₁ + q₂ ≤ q`.
 * **Standalone real-or-random KEM (`KemRorConfig`, `KemRorAdversary`, `kemRorRealDist`,
-  `kemRorRandDist`, `kemRorAdvantage`).** Models `Xiphos.Spec.XiphosEncap` directly by handing
-  out `(ct*, K_b)` with `K_0 = H_ss(m*, H_ct(ct*))` and `K_1 ← uniform T.SharedSecret`, together
-  with all seven random oracles and an explicit-rejection `O_Dec^{KEM}(d, ct)` oracle excluding
-  `(d, ct) = (d_{j*}, ct*)`.
+  `kemRorRandDist`, `kemRorAdvantage`).** Fixes `diversifiers` and `challengeIdx` selectively,
+  mirroring `Xiphos.Spec.XiphosEncap` by manual alignment (this module does not import
+  `Xiphos.Spec`): hands out `(ct*, K_b)` with `K_0 = H_ss(m*, H_ct(ct*))` and
+  `K_1 ← uniform T.SharedSecret`, together with all seven random oracles and an
+  explicit-rejection `O_Dec^{KEM}(d, ct)` oracle excluding `(d, ct) = (d_{j*}, ct*)`.
 * **Concrete non-vacuity witness (`adaptiveWitnessAdversary`).** Demonstrates that Phase 1
   genuinely inspects both `PreChallengeView` and an oracle reply to select all four components
   of `ChallengeChoice` and that Phase 2 genuinely depends on the carried state `St`.
@@ -4828,9 +4829,9 @@ def runWitnessPhase1 (O : (xiphosOracleSpec adaptiveWitnessTypes).Tables)
   (compileCcaGame0NoChal adaptiveWitnessAlg false false false false
     (adaptiveWitnessAdversary.phase1 preView)).runTables O
 
-/-- **Non-vacuity (oracle dependence):** two oracle tables differing only at
-`H_pk (preView.pubKeys 0)` cause `adaptiveWitnessAdversary.phase1` to output distinct `pt0`,
-`pt1`, `challengeIdx`, `epkStar`, and carried state `st`. -/
+/-- **Non-vacuity (oracle dependence):** two oracle tables differing at both Boolean `H_pk`
+inputs cause `adaptiveWitnessAdversary.phase1` to output distinct `pt0`, `pt1`, `challengeIdx`,
+`epkStar`, and carried state `st`. -/
 theorem adaptiveWitness_depends_on_oracle (preView : PreChallengeView adaptiveWitnessTypes 2) :
     let o0 := runWitnessPhase1 (witnessTables (fun _ => false) (fun _ => false)) preView
     let o1 := runWitnessPhase1 (witnessTables (fun _ => true) (fun _ => false)) preView
